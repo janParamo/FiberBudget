@@ -546,3 +546,6 @@ route_calibration:
   walking_gain: 0.85
   direct_max_m: 150
   direct_detour_factor: 3.0
+
+# «Elaborado por» of the Excel: blank for every user, except the super administrator, whose budgets carry this name.
+prepared_by_super_admin: "Jan Paramo"
