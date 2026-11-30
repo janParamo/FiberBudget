@@ -848,6 +848,7 @@ def _generar_presupuesto_con(req: TicketRequest, visio_con: Any, *, output_dir: 
     # 4) Excel quantities, materials and technical route header.
     excel_data = {
         "budget_id": secrets.token_hex(16),
+        "prepared_by": ruta_lugares.elaborado_por(dueno_lugares, rules),
         "ticket_id": req.ticket_id,
         "client_name": req.client_name,
         "raw_comment": req.raw_comment,

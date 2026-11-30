@@ -124,7 +124,7 @@ def test_success_generates_excel(client):
 
     route_sheet = workbook["Ruta proyectada"]
     assert route_sheet["A5"].value == "Origen de Tráfico (Nodo): Pendiente de validar"
-    assert route_sheet["A6"].value == "Elaborado por: Fiber_Budget"
+    assert route_sheet["A6"].value == "Elaborado por:"
     assert route_sheet["A7"].value == "Ejecutivo de ventas: Ana López"
     assert route_sheet["A8"].value == "Código cliente: 4521"
     assert route_sheet["A9"].value == "Contactos: Roxana Lopez"
@@ -134,7 +134,7 @@ def test_success_generates_excel(client):
         '&"/"&YEAR(TODAY()-A1))')
     # Client name goes where the title formula reads it (G81); comment into the box below the label.
     assert budget_sheet["G81"].value == "Juan Pérez / Ferretería"
-    assert budget_sheet["H8"].value == "Fiber_Budget"          # beside "Elaborado por:" (F8:G8)
+    assert budget_sheet["H8"].value in (None, "")          # beside "Elaborado por:" (F8:G8)
     assert budget_sheet["F4"].value == '=CONCATENATE("PRESUPUESTO DE OBRA"," - ",G81)'
     assert budget_sheet["C63"].value == "Comentarios:   "
     assert budget_sheet["C64"].value == (
@@ -735,3 +735,22 @@ def test_metro_with_an_unknown_node_name_is_404_and_suggests_the_similar_ones(cl
     response = client.post("/presupuesto", json={**BODY, "ticket_id": "T-METRO-MAL", "technology": "metro", "node_name": "Matagalpas"}, headers=HEADERS)
     assert response.status_code == 404
     assert "Matagalpas" in response.json()["detail"] and "NODO MATAGALPA" in response.json()["detail"]
+
+
+def test_prepared_by_is_blank_except_for_the_super_administrator(monkeypatch):
+    import ruta_lugares
+    from visor_rutas.redes import lugares_presupuesto
+
+    class Servicio:
+        def __init__(self, rol):
+            self.rol = rol
+
+        def rol_de(self, **kw):
+            return self.rol
+
+    reglas = {"prepared_by_super_admin": "Jan Paramo"}
+    dueno = {"usuario_windows": "x"}
+    for rol, esperado in (("super_administrador", "Jan Paramo"), ("administrador", ""), ("editor", ""), ("guest", "")):
+        monkeypatch.setattr(lugares_presupuesto, "_servicio_redes", lambda rol=rol: Servicio(rol))
+        assert ruta_lugares.elaborado_por(dueno, reglas) == esperado
+    assert ruta_lugares.elaborado_por(None, reglas) == ""

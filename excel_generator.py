@@ -30,7 +30,7 @@ XML_NS = "http://www.w3.org/XML/1998/namespace"
 TITLE_TEXT = "PRESUPUESTO DE OBRA"
 COMMENT_LABEL = "comentarios"
 COMMENT_SEPARATOR = "--- Comentario original del ticket ---"
-PREPARED_BY = "Fiber_Budget"
+PREPARED_BY = ""                                  # «Elaborado por:» is left blank: the person who sends the budget writes it
 EXCEL_CELL_MAX_CHARS = 32767
 # TEXT() date codes depend on Excel's language (Spanish Excel expects "aaaa", so "yyyy"
 # prints literally). Such calls are rewritten with DAY/MONTH/YEAR, which work in any locale.
@@ -106,7 +106,7 @@ def _route_assignment(ws: Any, labels: list[str], value: Any) -> tuple[str, Any]
     current_value = str(label_cell.value or "")
     if ":" in current_value:
         prefix = current_value.split(":", 1)[0].rstrip()
-        return label_cell.coordinate, f"{prefix}: {value}"
+        return label_cell.coordinate, f"{prefix}: {value}".rstrip() if value in (None, "") else f"{prefix}: {value}"
     for column in range(label_cell.column + 1, ws.max_column + 6):
         cell = ws.cell(label_cell.row, column)
         if isinstance(cell, MergedCell):
@@ -167,6 +167,16 @@ def _prepared_by_cell(ws: Any) -> str | None:
                 target = ws.cell(cell.row, column)
                 return target.coordinate if target.value in (None, "") else None
     return None
+
+
+def _prepared_by_beside(ws: Any) -> str:
+    """Cell right of the "Elaborado por:" label (past its merged range)."""
+    for row in ws.iter_rows():
+        for cell in row:
+            if _normalized(cell.value).startswith(PREPARED_BY_LABEL):
+                label = next((rng for rng in ws.merged_cells.ranges if cell.coordinate in rng), None)
+                return ws.cell(cell.row, (label.max_col if label else cell.column) + 1).coordinate
+    raise ValueError("label not found")
 
 
 def _prepared_by_filled(ws: Any) -> bool:
@@ -717,9 +727,9 @@ def generar_excel(data: dict[str, Any], rules: dict[str, Any], template_path: Pa
     # A template that already names the author (the current one: "Jan Paramo") keeps it; the service only fills an empty cell.
     prepared_by_cell = _prepared_by_cell(budget_sheet)
     if prepared_by_cell:
-        assignments_by_sheet["Presupuesto"][prepared_by_cell] = PREPARED_BY
-    elif not _prepared_by_filled(budget_sheet):
-        warnings.append('"Elaborado por:" not filled on Presupuesto (label or empty cell not found)')
+        assignments_by_sheet["Presupuesto"][prepared_by_cell] = data.get("prepared_by", PREPARED_BY)
+    elif _prepared_by_filled(budget_sheet):                # the template names an author: cleared, the field comes blank
+        assignments_by_sheet["Presupuesto"][_prepared_by_beside(budget_sheet)] = data.get("prepared_by", PREPARED_BY)
 
     _validate_labor_assignments(assignments_by_sheet["Presupuesto"],
                                 {client_name_cell, comment_cell} | ({prepared_by_cell} - {None}))
@@ -740,14 +750,10 @@ def generar_excel(data: dict[str, Any], rules: dict[str, Any], template_path: Pa
         raise ValueError(f"Required route sheet is missing: {route_sheet_name}")
     route_sheet = wb[route_sheet_name]
     route_assignments = {}
-    route_fields = {"prepared_by": PREPARED_BY, **data.get("route_fields", {})}
+    route_fields = {"prepared_by": data.get("prepared_by", PREPARED_BY), **data.get("route_fields", {})}
     for field_name, value in route_fields.items():
         if field_name not in route_config["fields"]:
             raise ValueError(f"Unknown route-sheet field: {field_name}")
-        if field_name == "prepared_by":                       # "Elaborado por: Jan Paramo" written in the template stays as it is
-            etiqueta = _find_route_label(route_sheet, route_config["fields"][field_name])
-            if ":" in str(etiqueta.value or "") and str(etiqueta.value).split(":", 1)[1].strip():
-                continue
         coordinate, assigned_value = _route_assignment(
             route_sheet, route_config["fields"][field_name], value)
         if coordinate in route_assignments:
