@@ -754,3 +754,17 @@ def test_prepared_by_is_blank_except_for_the_super_administrator(monkeypatch):
         monkeypatch.setattr(lugares_presupuesto, "_servicio_redes", lambda rol=rol: Servicio(rol))
         assert ruta_lugares.elaborado_por(dueno, reglas) == esperado
     assert ruta_lugares.elaborado_por(None, reglas) == ""
+
+
+def test_template_that_already_names_an_author_comes_out_blank(client):
+    import config
+    ruta = config.get_settings().template_path
+    wb = load_workbook(ruta)
+    wb["Presupuesto"]["H8"] = "Jan Paramo"
+    wb["Ruta proyectada"]["A6"] = "Elaborado por: Jan Paramo"
+    wb.save(ruta)
+    r = client.post("/presupuesto", json=BODY, headers=HEADERS)
+    assert r.status_code == 200, r.text
+    out = load_workbook(r.json()["excel_path"])
+    assert out["Presupuesto"]["H8"].value in (None, "")
+    assert out["Ruta proyectada"]["A6"].value == "Elaborado por:"

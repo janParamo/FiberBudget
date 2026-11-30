@@ -728,8 +728,9 @@ def generar_excel(data: dict[str, Any], rules: dict[str, Any], template_path: Pa
     prepared_by_cell = _prepared_by_cell(budget_sheet)
     if prepared_by_cell:
         assignments_by_sheet["Presupuesto"][prepared_by_cell] = data.get("prepared_by", PREPARED_BY)
-    elif _prepared_by_filled(budget_sheet):                # the template names an author: cleared, the field comes blank
-        assignments_by_sheet["Presupuesto"][_prepared_by_beside(budget_sheet)] = data.get("prepared_by", PREPARED_BY)
+    elif _prepared_by_filled(budget_sheet):                # the template names an author: replaced, the field comes blank (or with the super administrator's name)
+        prepared_by_cell = _prepared_by_beside(budget_sheet)
+        assignments_by_sheet["Presupuesto"][prepared_by_cell] = data.get("prepared_by", PREPARED_BY)
 
     _validate_labor_assignments(assignments_by_sheet["Presupuesto"],
                                 {client_name_cell, comment_cell} | ({prepared_by_cell} - {None}))
