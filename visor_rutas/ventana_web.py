@@ -1,19 +1,7 @@
-"""Ventana del visor de rutas en HTML + Leaflet dentro de pywebview (WebView2).
+"""La clase Api del visor: la lógica de cada acción de la página (calcular rutas, presupuestos, red, lotes...).
 
-Sin servidor HTTP ni puertos: carga visor_rutas/web/visor.html como file:// y expone a
-JavaScript la clase Api (js_api). pywebview ejecuta cada llamada de js_api en su propio hilo,
-así que el cálculo no congela la ventana.
-
-Dos modos (config_visor.py, %APPDATA%\\VisorRutas\\config.json):
-  - local:  los métodos de Api calculan aquí (calculo.py, fusion.py, red.py, presupuesto_visor.py)
-            con las bases y Google de esta PC, como siempre;
-  - remoto: cada método de Api llama al mismo método de remoto.ProveedorRemoto, que pide lo mismo
-            a la API del servidor (/visor/*, visor_api.py) por la red interna.
-La página (visor.html / visor.js) es la misma en los dos modos.
-
-El código local se importa dentro de un try: el .exe del modo remoto no lo incluye (ni main.py,
-ni bases, ni .env) y entonces el visor solo puede funcionar en modo remoto.
-`import webview` va dentro de abrir(): este módulo (y Api) se puede importar y probar sin pywebview.
+La versión web la llama por POST /api/<método> (visor_rutas/api_web.py, con lista blanca y roles). El resto del código local (calculo.py, fusion.py,
+red.py, presupuesto_visor.py) se importa dentro de un try.
 """
 import base64
 import ctypes
@@ -55,57 +43,7 @@ except Exception as _exc:          # ImportError in the .exe; RuntimeError when 
     LOCAL_DISPONIBLE, MOTIVO_SIN_LOCAL = False, f"{type(_exc).__name__}: {_exc}"
     log.info("Local mode not available (%s): remote mode only", MOTIVO_SIN_LOCAL)
 
-TITULO = "Visor de rutas – Fiber Budget"
 HTML = Path(__file__).resolve().parent / "web" / "visor.html"
-# How the window names itself to the web. It does not start with «Mozilla» on purpose: a tunnel in front of the server (ngrok free plan) put a warning page («You are about to visit…») before the
-# site for anything that looks like a browser, and inside the visor (the Planificación view is the app of the server in a frame) its «Visit Site» button does nothing.
-# The rest is what Edge sends, so the libraries of the page keep recognising a Chromium.
-AGENTE_VENTANA = "VisorRutas/1.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
-ICONO = Path(__file__).resolve().parent / "web" / "fiber_budget.ico"          # herramientas/icono_fiber_budget.py lo genera
-APP_ID = "IDEAY.FiberBudget.Visor"
-
-
-def identidad_windows() -> None:
-    """Makes Windows treat the viewer as its own program («Fiber Budget»), not as python: its icon in the taskbar is the one of the shortcut, not Python's. Before the first window."""
-    try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)        # type: ignore[attr-defined]  # only exists on Windows
-    except Exception:                                                                # noqa: BLE001 - another system: nothing to do
-        pass
-
-
-def _icono_en_ventana(titulo: str, espera_s: float = 15.0) -> bool:
-    """Puts the Fiber Budget icon on the window with that title (title bar, Alt+Tab). It only POSTS the messages to the window: it never waits for its thread, so
-    it cannot freeze a window that is still being built. False if the window did not show up (or this is not Windows)."""
-    if not ICONO.is_file() or os.name != "nt":
-        return False
-    usuario32 = ctypes.windll.user32                                                  # type: ignore[attr-defined]  # Windows only
-    usuario32.FindWindowW.restype = ctypes.c_void_p
-    usuario32.LoadImageW.restype = ctypes.c_void_p
-    limite = time.time() + espera_s
-    ventana = None
-    while time.time() < limite:
-        ventana = usuario32.FindWindowW(None, titulo)
-        if ventana:
-            break
-        time.sleep(0.2)
-    if not ventana:
-        return False
-    for grande, metrica in ((1, 11), (0, 49)):                                         # ICON_BIG (SM_CXICON), ICON_SMALL (SM_CXSMICON)
-        lado = usuario32.GetSystemMetrics(metrica)
-        icono = usuario32.LoadImageW(None, str(ICONO), 1, lado, lado, 0x10)            # IMAGE_ICON, LR_LOADFROMFILE
-        if icono:
-            usuario32.PostMessageW(ctypes.c_void_p(ventana), 0x0080, grande, ctypes.c_void_p(icono))   # WM_SETICON
-    return True
-
-
-def poner_icono(titulo: str) -> None:
-    """The icon of Fiber Budget on the window called `titulo`, from a thread of its own (the window is built meanwhile). Whatever fails leaves the default icon."""
-    def _poner() -> None:
-        try:
-            _icono_en_ventana(titulo)
-        except Exception as exc:                                                     # noqa: BLE001 - the icon is only decoration
-            log.debug("Visor web: no se pudo poner el icono de la ventana (%s)", exc)
-    threading.Thread(target=_poner, name="visor-icono", daemon=True).start()
 
 # "Calles": Esri World Street Map. OpenStreetMap was tried first (as in the Tkinter window), but
 # WebView2 sends no Referer from file:// pages and OSM answers every tile with an
@@ -1344,7 +1282,6 @@ class Api:
             # The parameters go after «#»: with «?» WebView2 takes it as part of the file name of a file:// URL (ERR_FILE_NOT_FOUND).
             webview.create_window(titulo, url=HTML.as_uri() + "#" + urlencode(consulta), js_api=self, width=1100, height=820,
                                   min_size=(640, 420), text_select=True)
-            poner_icono(titulo)
         except Exception as exc:                                    # noqa: BLE001
             log.warning("Visor web: window %s could not be opened (%s)", tipo, exc)
             return {"ok": False, "error": f"No se pudo abrir la ventana: {exc}"}
@@ -1368,38 +1305,3 @@ class Api:
             log.warning("Visor web: clipboard failed (%s)", exc)
             return {"ok": False, "error": f"No se pudo copiar: {exc}"}
         return {"ok": True}
-
-
-def abrir(forzar_remoto: bool = False) -> None:
-    """Open the maximized pywebview window; returns when it is closed.
-
-    Raises if pywebview or WebView2 is not available (the caller falls back to Tkinter, or the
-    .exe shows a message). gui="edgechromium" on purpose: without it pywebview silently falls
-    back to the old Internet Explorer engine, where Leaflet does not work.
-    """
-    import webview
-
-    if not HTML.is_file():
-        raise FileNotFoundError(f"No se encontró {HTML}")
-    identidad_windows()
-    api = Api(config_visor.leer(), forzar_remoto=forzar_remoto)
-    log.info("Visor mode: %s%s", api._modo, f" ({api._remoto.servidor})" if api._remoto else "")
-    ventana = webview.create_window(TITULO, url=HTML.as_uri(), js_api=api, maximized=True,
-                                    min_size=(900, 600), text_select=True)
-    assert ventana is not None
-    poner_icono(TITULO)
-    api._ventana = ventana               # save dialogs ("Guardar Excel / PDF como…")
-    if LOCAL_DISPONIBLE:
-        # Visor budgets older than OUTPUT_RETENTION_DAYS (output/visor only; never the API's files).
-        threading.Thread(target=presupuesto_visor.limpiar_archivos_viejos, daemon=True).start()
-    ventana.events.shown += lambda: ventana.maximize()   # maximized=True is not always honoured
-
-    def cerrar_aparte() -> None:         # the windows of abrir_ventana go with the main one (webview.start returns when all are closed)
-        for otra in list(webview.windows):
-            if otra is not ventana:
-                try:
-                    otra.destroy()
-                except Exception:        # noqa: BLE001
-                    pass
-    ventana.events.closed += cerrar_aparte
-    webview.start(gui="edgechromium", http_server=False, debug=False, user_agent=AGENTE_VENTANA)

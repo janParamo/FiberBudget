@@ -163,7 +163,7 @@ _VISOR = "/visor"
 # guest: the map, the routes and the budgets and nothing else (the methods of the network module have their own list: redes.api.PERMITIDOS_GUEST)
 _GUEST = (
     ("GET", r"/(info|mufas|mufas_cerca|mufa/\d+|red/[\w-]+|kmz/(arbol|indice|capa/[^/]+|archivo/.+)|diagramas/buscar|diagrama/[0-9a-fA-F]+/(buscar|\d+)"
-            r"|presupuestos(/[^/]+)?|archivo/[^/]+|pdf/carpetas|pdf/[^/]+|masivas/[^/]+|actualizacion(/paquete)?)"),
+            r"|presupuestos(/[^/]+)?|archivo/[^/]+|pdf/carpetas|pdf/[^/]+|masivas/[^/]+)"),
     ("POST", r"/(ruta|ruta_editada|estimacion|medicion|presupuesto|subidas(/[^/]+(/\d+|/fin))?|masivas/(leer|iniciar)|masivas/[^/]+/(cancelar|pdf|descargar)|pdf/convertir|pdf/[^/]+/descargar|redes/[a-z_]+)"),
     ("PUT", r"/presupuestos/[^/]+/excel"),
 )
@@ -568,30 +568,6 @@ def historial_del_ticket(kayako_id: int = PathParam(ge=1, le=2_000_000_000), per
     """The comments and notes of a ticket of «Incidencias masivas» / «Instalaciones» (the server reads Kayako; read only)."""
     with _registro(persona, f"tickets/{kayako_id}/historial") as estado:
         return _resultado_ok(_para_remoto(api_local().ticket_historial(kayako_id)), estado)
-
-
-def _carpeta_actualizaciones() -> Path:
-    """Where the published viewer is (VisorRutas.zip + version.json): the folder `actualizaciones` of the project (a mounted folder in the container)."""
-    return Path(os.getenv("VISOR_ACTUALIZACIONES_DIR") or Path(__file__).resolve().parent / "actualizaciones")
-
-
-@router.get("/actualizacion")
-def actualizacion_vigente(persona: str = Depends(persona_visor)) -> dict[str, Any]:
-    """The newest version of the viewer (VisorRutas.exe) the server offers, so the viewer can update itself when it opens (visor_rutas/actualizador.py)."""
-    from visor_rutas import actualizador
-    publicada = actualizador.leer_publicada(_carpeta_actualizaciones())
-    return {"ok": True, "disponible": publicada is not None, **(publicada or {})}
-
-
-@router.get("/actualizacion/paquete")
-def actualizacion_paquete(persona: str = Depends(persona_visor)) -> FileResponse:
-    """The package (VisorRutas.zip) of the version that /visor/actualizacion offers."""
-    from visor_rutas import actualizador
-    carpeta = _carpeta_actualizaciones()
-    if actualizador.leer_publicada(carpeta) is None:
-        raise HTTPException(404, "No hay una actualización publicada")
-    with _registro(persona, "actualizacion"):
-        return FileResponse(carpeta / actualizador.ARCHIVO_PAQUETE, media_type="application/zip", filename=actualizador.ARCHIVO_PAQUETE)
 
 
 class PdfPedido(BaseModel):

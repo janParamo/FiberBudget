@@ -143,35 +143,3 @@ def test_html_carga_solo_librerias_locales(web):
 
 
 # --------------------------------------------------------------------------- __main__
-
-def test_sin_pywebview_se_elige_tkinter(monkeypatch):
-    from visor_rutas import __main__ as arranque
-
-    monkeypatch.setitem(sys.modules, "webview", None)            # import webview -> ImportError
-    assert arranque.elegir_interfaz([]) == "tk"
-
-
-def test_con_pywebview_se_elige_web_salvo_con_tk(monkeypatch):
-    from visor_rutas import __main__ as arranque
-
-    monkeypatch.setitem(sys.modules, "webview", types.ModuleType("webview"))
-    assert arranque.elegir_interfaz([]) == "web"
-    assert arranque.elegir_interfaz(["--tk"]) == "tk"
-
-
-def test_si_la_ventana_web_falla_se_abre_tkinter(web, monkeypatch):
-    from visor_rutas import __main__ as arranque
-
-    abiertas = []
-    monkeypatch.setattr(arranque, "_preparar_log", lambda: arranque.log)
-    monkeypatch.setattr(arranque.os, "chdir", lambda path: None)
-    monkeypatch.setattr(arranque, "elegir_interfaz", lambda argv: "web")
-    monkeypatch.setattr(web, "abrir", lambda: (_ for _ in ()).throw(RuntimeError("WebView2 no disponible")))
-    monkeypatch.setattr(arranque, "_abrir_tk", lambda: abiertas.append("tk"))
-    arranque.main([])
-    assert abiertas == ["tk"]
-
-    abiertas.clear()
-    monkeypatch.setattr(web, "abrir", lambda: abiertas.append("web"))
-    arranque.main([])
-    assert abiertas == ["web"]                                   # closed normally: no Tkinter after it

@@ -29,9 +29,6 @@ services:
       - ${DIR_OUTPUT:-./volumenes/output}:/app/output
       - ${DIR_LOGS:-./volumenes/logs}:/app/logs
       - ${DIR_RESPALDOS:-./volumenes/respaldos}:/respaldos
-      # El visor .exe nuevo (VisorRutas.zip + version.json): lo sube herramientas\publicar_visor.bat con scp y los visores se actualizan solos al abrirse.
-      # Crear antes, con el usuario de la VM (no con sudo):  mkdir -p actualizaciones
-      - ./actualizaciones:/app/actualizaciones:ro
     # El unico puerto que se publica: 5730 (ESCUCHAR_EN=0.0.0.0 en el .env lo abre a la red interna; 127.0.0.1 lo deja solo en la VM, detras del proxy HTTPS de abajo).
     ports:
       - "${ESCUCHAR_EN:-0.0.0.0}:${PUERTO:-5730}:5730"

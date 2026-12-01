@@ -85,7 +85,7 @@ def test_the_templates_of_the_configuration_carry_no_secret_ip_or_windows_path()
 
 
 def test_the_code_has_no_address_or_windows_folder_of_the_company_written_in_it():
-    permitido = {"herramientas/empaquetar_visor.py", "herramientas/comprobar_libreoffice.py"}                # the build of the desktop .exe (it goes with the .exe, a later phase)
+    permitido = {"herramientas/comprobar_libreoffice.py"}                                                  # it names the Windows path of LibreOffice only as an example in its help
     for ruta in list(RAIZ.glob("*.py")) + list((RAIZ / "visor_rutas").rglob("*.py")) + list((RAIZ / "herramientas").glob("*.py")) + list((RAIZ / "red_fibra").glob("*.py")):
         relativa = ruta.relative_to(RAIZ).as_posix()
         if relativa in permitido:

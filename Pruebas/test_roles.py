@@ -124,8 +124,7 @@ def test_the_lists_only_name_methods_that_exist_and_prueba_reads_what_it_names()
 
 @pytest.mark.parametrize("metodo,ruta,guest,prueba", [
     ("GET", "/visor/info", True, True), ("GET", "/visor/red/postes", True, True), ("GET", "/visor/kmz/arbol", True, True), ("GET", "/visor/mufa/12", True, True),
-    ("GET", "/visor/diagramas/buscar", True, True), ("GET", "/visor/presupuestos", True, True), ("GET", "/visor/archivo/x.xlsx", True, True), ("GET", "/visor/actualizacion", True, True),
-    ("POST", "/visor/ruta", True, True), ("POST", "/visor/ruta_editada", True, True), ("POST", "/visor/estimacion", True, True), ("POST", "/visor/medicion", True, True),
+    ("GET", "/visor/diagramas/buscar", True, True), ("GET", "/visor/presupuestos", True, True), ("GET", "/visor/archivo/x.xlsx", True, True), ("POST", "/visor/ruta", True, True), ("POST", "/visor/ruta_editada", True, True), ("POST", "/visor/estimacion", True, True), ("POST", "/visor/medicion", True, True),
     ("POST", "/visor/presupuesto", True, True), ("POST", "/visor/masivas/leer", True, True), ("POST", "/visor/masivas/iniciar", True, True), ("POST", "/visor/redes/estado", True, True),
     ("GET", "/visor/tickets", False, True), ("GET", "/visor/tickets/carpeta/instalaciones", False, True), ("GET", "/visor/tickets/55/historial", False, True),
     ("POST", "/visor/fusion/exportar", False, False), ("POST", "/visor/fusion/redactar", False, True), ("POST", "/visor/otra_cosa", False, False), ("DELETE", "/visor/presupuestos/x", False, False),

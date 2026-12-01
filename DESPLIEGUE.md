@@ -69,7 +69,7 @@ nano .env
 Las carpetas que no se pierden:
 
 ```bash
-mkdir -p volumenes/{datos/kmz,output,logs,respaldos/db} actualizaciones
+mkdir -p volumenes/{datos/kmz,output,logs,respaldos/db}
 sudo chown -R 1000:1000 volumenes          # 1000 es el usuario con el que corre el contenedor
 ```
 

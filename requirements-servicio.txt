@@ -1,5 +1,5 @@
 # Lo que necesita el CONTENEDOR (el servicio, el visor remoto y la app de campo). Mismas versiones que requirements.txt.
-# Sin pytest, sin pywebview / tkinter (visor de escritorio) ni pyinstaller: eso es de Windows.
+# Sin pytest: solo lo que necesita el contenedor.
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4

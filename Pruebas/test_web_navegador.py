@@ -125,3 +125,63 @@ def test_login_then_the_viewer_works_in_a_real_browser(mundo):
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))
+
+
+async def _con_gesto(p, js: str):
+    """Runs `js` as if it came from a click (the browser only lets a page open a window when the person acted: it is what the real button gives)."""
+    r = await p.enviar("Runtime.evaluate", expression=js, awaitPromise=True, returnByValue=True, userGesture=True)
+    return r["result"].get("value")
+
+
+def _destino(cdp: int, contiene: str, segundos: int = 20) -> dict | None:
+    """The page target of the browser whose address contains `contiene` (a window opened by the page)."""
+    limite = time.time() + segundos
+    while time.time() < limite:
+        for o in json.load(urllib.request.urlopen(f"http://127.0.0.1:{cdp}/json")):
+            if o["type"] == "page" and contiene in o.get("url", ""):
+                return o
+        time.sleep(0.3)
+    return None
+
+
+def test_the_windows_of_a_diagram_a_mufa_and_a_zone_open_in_their_own_browser_window_and_close(mundo):
+    """In the desktop viewer a click on a Visio diagram or on a mufa opened a window of its own; in the web it opens a window of the browser with the same page in
+    «window mode» (only that diagram / mufa / zone), with the session of the main window, and its close button closes it."""
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.getElementById('form')", 20)
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa", 40)
+            # a real window.open from the page, as the button does through window.visor.abrirVentana
+            r = await _con_gesto(p, "window.visor.abrirVentana('diagrama', {nombre: 'MF Centro', indice: 0})")
+            assert r["ok"] is True
+            destino = _destino(CDP, "ventana=diagrama")
+            assert destino is not None, "el navegador no abrió la ventana del diagrama"
+            async with websockets.connect(destino["webSocketDebuggerUrl"], max_size=64 * 1024 * 1024) as ws:
+                v = Pagina(ws)
+                tarea = asyncio.create_task(v._leer())
+                for dominio in ("Page", "Runtime"):
+                    await v.enviar(f"{dominio}.enable")
+                await v.esperar("document.readyState === 'complete' && window.visor && window.visor.aparte === 'diagrama'", 30)       # the page is in window mode (nothing of the map)
+                assert await v.evaluar("document.body.classList.contains('ventana-aparte')") is True
+                assert await v.evaluar("document.title") == "Diagrama Visio · MF Centro – Fiber Budget"
+                assert await v.evaluar("getComputedStyle(document.getElementById('mapa')).display") == "none"
+                assert await v.evaluar("location.pathname") == "/"                                            # it did not go to the login: it shares the session
+                await asyncio.sleep(1.0)
+                assert [e for e in await v.errores() if "EXC" in e] == []
+                tarea.cancel()
+            # the mufa and the zone windows (same mechanism, other kind)
+            for tipo, params in (("mufa", "{nombre: 'MF Centro', id: 7}"), ("esquema", "{nombre: 'Zona Norte', id: 3}")):
+                assert (await _con_gesto(p, f"window.visor.abrirVentana('{tipo}', {params})"))["ok"] is True
+                assert _destino(CDP, f"ventana={tipo}") is not None, tipo
+            # and the same window is not opened twice: the browser brings the first one forward (same window name)
+            antes = len([o for o in json.load(urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json")) if o["type"] == "page"])
+            await _con_gesto(p, "window.visor.abrirVentana('diagrama', {nombre: 'MF Centro', indice: 0})")
+            await asyncio.sleep(1.0)
+            despues = len([o for o in json.load(urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json")) if o["type"] == "page"])
+            assert despues == antes
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))

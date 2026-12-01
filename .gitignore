@@ -10,7 +10,6 @@ build/
 dist/
 output/
 logs/
-VisorRutas.zip
 
 # Datos de la empresa: no se publican (pueden contener clientes y la topologia de la red).
 # Todo lo que no es codigo vive en datos/ (ver datos/LEEME.md): KMZ, Visio originales, libro de fusiones, fotos de campo y cachés.
@@ -38,5 +37,4 @@ cert.pem
 
 # Docker: carpetas de datos de la VM (si se prueba en esta PC)
 volumenes/
-actualizaciones/
 .env.docker
