@@ -2,6 +2,7 @@ fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
 psycopg[binary]==3.2.3
+psycopg-pool==3.3.3        # pool de conexiones del servidor web (visor_rutas/redes/db.py)
 pymysql==1.1.1          # lectura (solo SELECT) de la base de Kayako: visor_rutas/kayako.py
 python-dotenv==1.0.1
 requests==2.32.3
@@ -9,7 +10,7 @@ tenacity==9.0.0
 polyline==2.0.2
 openpyxl==3.1.5
 PyYAML==6.0.2
-ngrok==1.7.0
+argon2-cffi==25.1.0       # contraseñas de la versión web (visor_rutas/auth.py)
 staticmap==0.5.7
 Pillow==12.3.0
 # --- tests ---

@@ -94,13 +94,16 @@ def test_a_zip_with_many_files_replaces_the_ones_that_exist_and_adds_the_others(
         actualizar_visio.subir_visio(con, actor, subida_id=_subir("roto.zip", b"PK\x03\x04no-es-un-zip"))
 
 
-def test_only_an_administrator_and_not_while_updating(origen, admin, con_redes):
+def test_administrators_and_verifiers_but_not_a_lector_and_not_while_updating(origen, admin, con_redes):
     con, actor = admin
     ana = usuarios.identificar(con, persona_visor="ana")
     for accion in (lambda: actualizar_visio.estado(con, ana), lambda: actualizar_visio.subir_visio(con, ana, subida_id="x"), lambda: actualizar_visio.actualizar_diagramas(con, ana),
                    lambda: actualizar_visio.progreso(con, ana)):
         with pytest.raises(db.SinPermiso):
             accion()
+    con.execute("UPDATE redes.usuarios SET rol = 'editor' WHERE id = %s", (ana["id"],))
+    ana = usuarios.identificar(con, persona_visor="ana")                                          # a verifier (editor) may upload and update the diagrams
+    assert actualizar_visio.estado(con, ana)["archivos"] == 1 and actualizar_visio.progreso(con, ana)["actualizacion"] is None
     e = actualizar_visio.estado(con, actor)
     assert e["archivos"] == 1 and e["visio"] == 1 and e["carpeta"] == str(origen) and e["actualizacion"] is None
     for m in ("visio_estado", "visio_subir", "visio_actualizar", "visio_progreso"):

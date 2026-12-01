@@ -1,6 +1,6 @@
 """Configuración del visor en esta PC: %APPDATA%\\VisorRutas\\config.json.
 
-  {"modo": "local" | "remoto", "url": "https://....ngrok-free.dev", "clave_dpapi": "<base64>"}
+  {"modo": "local" | "remoto", "url": "http://servidor:5730", "clave_dpapi": "<base64>"}
 
 La clave X-Visor-Key se guarda cifrada con DPAPI de Windows (CryptProtectData): solo el mismo
 usuario de Windows en la misma PC puede descifrarla; copiar el archivo a otra PC no sirve.
@@ -83,10 +83,13 @@ class ConfigVisor:
 
 
 def normalizar_url(url: str) -> str:
-    """"broken-snowy....ngrok-free.dev" -> "https://broken-snowy....ngrok-free.dev" (sin / final)."""
+    """"servidor:5730" -> "http://servidor:5730"; "servidor.empresa.com" -> "https://servidor.empresa.com" (sin / final).
+    Sin esquema: una IP, un puerto o «localhost» (la red interna) es http; un nombre de dominio sin puerto es https."""
     url = (url or "").strip().rstrip("/")
     if url and "://" not in url:
-        url = "https://" + url
+        servidor = url.split("/", 1)[0]
+        interna = ":" in servidor or servidor.lower() == "localhost" or servidor.replace(".", "").isdigit()
+        url = ("http://" if interna else "https://") + url
     return url
 
 

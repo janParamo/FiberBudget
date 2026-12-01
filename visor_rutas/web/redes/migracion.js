@@ -72,7 +72,7 @@
   }
 
   // ------------------------------------------------------------------ actualizar los diagramas Visio subiendo los archivos
-  const esAdmin = () => !!(window.Redes && Redes.estado && Redes.estado.puede && Redes.estado.puede.administrar);
+  const puedeSubir = () => !!(window.Redes && Redes.estado && Redes.estado.puede && Redes.estado.puede.subir);          // administrators and verifiers
   const vis = { subidos: { reemplazados: [], nuevos: [], rechazados: [] }, sondeo: null, ocupado: false, visio: 0 };          // visio: how many Visio files the folder has
   const avisoVisio = (t, tipo) => Redes.estadoEn($("mg-visio-estado"), t, tipo);
 
@@ -175,6 +175,6 @@
   if (document.readyState !== "loading") conectar();
 
   window.RedesVistas = window.RedesVistas || {};
-  window.RedesVistas.migracion = { mostrar() { conectar(); $("mg-visio").hidden = !esAdmin(); cargar(); } };
+  window.RedesVistas.migracion = { mostrar() { conectar(); $("mg-visio").hidden = !puedeSubir(); cargar(); } };
   window.MigracionVisio = { _st: st, cargar, _subirVisio: subirVisio, abrir() { conectar(); return abrirVisio(); } };
 })();

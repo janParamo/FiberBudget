@@ -313,12 +313,12 @@ def _servicio_redes() -> Any:
     with _candado:
         if _servicio is None:
             from visor_rutas.redes.api import ServicioRedes
-            _servicio = ServicioRedes()
+            _servicio = ServicioRedes.compartido()
         return _servicio
 
 
 def guardar_de(quien: dict[str, str], *, servicio: Any = None, **datos: Any) -> dict[str, Any]:
-    """`guardar_ruta` for whoever generated the budget: `quien` = {"persona_visor": …} or {"usuario_windows": …} (the user is created if new)."""
+    """`guardar_ruta` for whoever generated the budget: `quien` = {"usuario_id": …} (the web session), {"persona_visor": …} or {"usuario_windows": …} (the user is created if new)."""
     servicio = servicio or _servicio_redes()
     return servicio.ejecutar(lambda con, actor, **kw: guardar_ruta(con, actor, **kw), datos, persona_visor=quien.get("persona_visor"),
-                             usuario_windows=quien.get("usuario_windows"))
+                             usuario_windows=quien.get("usuario_windows"), usuario_id=quien.get("usuario_id"))

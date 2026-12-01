@@ -18,6 +18,10 @@ red_fibra/cache_diagramas
 visor_rutas/datos_kmz
 visor_rutas/datos_kmz_iconos_google
 herramientas/cloudflared
+herramientas/cloudflared.exe
+**/.cloudflared
+**/cert.pem
+**/*cloudflared*.json
 herramientas/*.bat
 herramientas/*.iss
 herramientas/*.exe

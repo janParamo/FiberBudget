@@ -14,8 +14,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-import ngrok
 from compresion_json import GzipJson
+from visor_rutas import web_auth
+from visor_rutas.web_auth import SesionWeb
 import psycopg
 import requests
 from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Query, Request
@@ -107,38 +108,17 @@ def _clean_old_output_files() -> None:
         _save_budget_index(current_index)
 
 
-async def connect_ngrok() -> None:
-    """Expose the local API through ngrok. Skipped when NGROK_DOMAIN is empty;
-    the auth token is read from NGROK_AUTHTOKEN. Inside a running event loop
-    ngrok returns a Task, so it must be awaited."""
-    if not settings.ngrok_domain:
-        return
-    forwarder = await ngrok.forward(  # type: ignore[misc]  # stubs omit the Task
-        f"{settings.api_host}:{settings.api_port}",
-        authtoken_from_env=True,
-        domain=settings.ngrok_domain,
-    )
-    log.info("Available at: %s", forwarder.url())
-
-
-async def disconnect_ngrok() -> None:
-    if settings.ngrok_domain:
-        await ngrok.disconnect()  # type: ignore[misc]
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _clean_old_output_files()
-    await connect_ngrok()
     if settings.campo_url_publica:
-        log.info("Field app: %s/campo/ (needs HTTPS: the Cloudflare tunnel, see docs/campo/CLOUDFLARE.md)", settings.campo_url_publica)
-    try:
-        yield
-    finally:
-        await disconnect_ngrok()
+        log.info("Field app: %s/campo/ (needs HTTPS for the GPS and the offline mode)", settings.campo_url_publica)
+    yield
 
 
 app = FastAPI(title="Fiber budget service", lifespan=lifespan)
+app.add_middleware(SesionWeb)                                      # login: everything but /visor/*, /presupuesto*, /health and the login itself needs a session (visor_rutas/web_auth.py)
+app.include_router(web_auth.router)
 app.add_middleware(GzipJson)                                       # the big JSON answers (Mis lugares, a KMZ folder) go compressed: they were cut off in the tunnel
 
 # Desktop route viewer on other computers (/visor/*, own X-Visor-Key; 404 when VISOR_API_KEYS is
@@ -221,8 +201,11 @@ class TicketRequest(BaseModel):
 
 
 def verify_api_key(x_api_key: str | None = Header(default=None)) -> None:
-    """Reject requests without the correct X-API-Key (constant-time compare)."""
-    if not x_api_key or not secrets.compare_digest(x_api_key, settings.service_api_key):
+    """The endpoints of n8n (/presupuesto*, /origen): switched off (404, as if they did not exist) unless N8N_API_ACTIVA=1; then they need the right X-API-Key
+    (constant-time compare). The web viewer does not use them: it has its own login."""
+    if not settings.n8n_api_activa:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not x_api_key or not settings.service_api_key or not secrets.compare_digest(x_api_key, settings.service_api_key):
         log.warning("Rejected request: bad or missing API key")
         raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
 
@@ -246,6 +229,11 @@ async def unexpected_handler(request: Request, exc: Exception) -> JSONResponse:
     """Last-resort handler: log the traceback, return a generic 500."""
     log.error("Unhandled error (%s)", type(exc).__name__)
     return JSONResponse(status_code=500, content={"error": "internal_error", "detail": "Internal server error"})
+
+
+# The web version of the viewer: POST /api/<method> (whitelist), the page in «/» and its files in «/estatico/». After TicketRequest: presupuesto_visor needs it.
+from visor_rutas import api_web  # noqa: E402
+app.include_router(api_web.router)
 
 
 @app.get("/health")

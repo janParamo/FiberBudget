@@ -29,10 +29,12 @@ EjemploRutaFusiones/
 datos_campo/
 cloudflared/
 
-# Tunel de Cloudflare (binario, configuracion con credenciales)
+# Ya no se usa Cloudflare ni ngrok. Por si alguien deja por aqui un binario o credenciales viejas: nunca al repositorio.
 herramientas/cloudflared.exe
-herramientas/cloudflared/config.yml
-herramientas/cloudflared/*.json
+herramientas/cloudflared/
+.cloudflared/
+cert.pem
+*cloudflared*.json
 
 # Docker: carpetas de datos de la VM (si se prueba en esta PC)
 volumenes/

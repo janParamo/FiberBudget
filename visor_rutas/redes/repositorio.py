@@ -14,7 +14,7 @@ from visor_rutas.redes.db import ConflictoVersion, NoEncontrado
 
 # Columns of each table that services may write (anything else is never interpolated in SQL).
 COLUMNAS = {
-    "usuarios": {"nombre", "correo", "rol", "persona_visor", "usuario_windows", "borrado_en"},
+    "usuarios": {"nombre", "correo", "rol", "persona_visor", "usuario_windows", "usuario", "borrado_en"},
     "proyectos": {"codigo", "nombre", "descripcion", "padre_id", "ubicacion", "area", "imagen", "imagen_tipo",
                   "miniatura", "es_red_base", "zona", "borrado_en"},
     "elementos": {"proyecto_id", "tipo", "subtipo", "nombre", "codigo", "ubicacion", "propiedades", "ref_externa",

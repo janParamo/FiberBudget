@@ -50,7 +50,7 @@
 
   /* Una petición al servidor: { estado, datos } (estado 0 = sin conexión). */
   async function pedir(clave, metodo, ruta, cuerpo, tipo) {
-    const cabeceras = { "X-Visor-Key": clave, "ngrok-skip-browser-warning": "1" };
+    const cabeceras = { "X-Visor-Key": clave };
     let body;
     if (tipo) { body = cuerpo; cabeceras["Content-Type"] = tipo; }
     else { body = JSON.stringify(cuerpo); cabeceras["Content-Type"] = "application/json"; }

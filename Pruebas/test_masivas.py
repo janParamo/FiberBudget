@@ -177,7 +177,7 @@ def test_one_batch_at_a_time_a_limit_of_points_and_cancel(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="No hay coordenadas válidas"):
         g.iniciar("a.txt", [dict(_punto(1), incluir=False)], tmp_path, 30, 2, threading.Lock(), CacheFalsa)
     lote = g.iniciar("a.txt", [_punto(1), _punto(2), _punto(3)], tmp_path, 30, 10, threading.Lock(), CacheFalsa)
-    with pytest.raises(ValueError, match="Ya hay un lote en curso"):
+    with pytest.raises(ValueError, match="Ya tiene un lote en curso"):
         g.iniciar("b.txt", [_punto(1)], tmp_path, 30, 10, threading.Lock(), CacheFalsa)
     with pytest.raises(ValueError, match="todavía está calculando"):
         g.comprimir(lote.id)

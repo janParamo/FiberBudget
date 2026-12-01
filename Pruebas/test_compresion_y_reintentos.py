@@ -69,7 +69,9 @@ def test_nothing_else_is_touched_small_json_streams_files_already_compressed_or_
     assert ya[1]["content-encoding"] == "br" and ya[2] == GRANDE
 
 
-def test_the_service_answers_compressed_json_and_the_client_reads_it_without_noticing(entorno):
+def test_the_service_answers_compressed_json_and_the_client_reads_it_without_noticing(entorno, monkeypatch):
+    from visor_rutas import web_auth
+    monkeypatch.setattr(web_auth, "es_exenta", lambda ruta: True)               # the login is tested in test_login.py; here only the compression
     _, _, cliente, _, _ = entorno
     r = cliente.get("/openapi.json", headers={"Accept-Encoding": "gzip"})                                         # a big JSON of the service itself
     assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"                                   # TestClient (httpx) opens it as requests does

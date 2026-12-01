@@ -11,6 +11,9 @@ guest (mapa, rutas y presupuestos: nada más) y prueba (solo lectura en todo, pa
 Desactivar un usuario es borrado lógico (borrado_en): se puede reactivar.
 """
 import re
+import secrets
+import string
+from datetime import datetime, timezone
 from typing import Any
 
 from visor_rutas.redes import repositorio
@@ -18,15 +21,19 @@ from visor_rutas.redes.db import DatosInvalidos, NoEncontrado, SinPermiso
 
 ROLES = ("super_administrador", "administrador", "editor", "lector", "tecnico", "guest", "prueba")
 ROLES_ADMIN = ("super_administrador", "administrador")
+PREFIJO_SESION = "#id:"           # «#id:12» = the user 12 of a web session (visor_api uses it where it names the person by the viewer key)
 _CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _IDENTIFICADOR = re.compile(r"^[\w.@-]{1,64}$")
-PUBLICOS = ("id", "nombre", "correo", "rol", "persona_visor", "usuario_windows", "version",
+PUBLICOS = ("id", "usuario", "nombre", "correo", "rol", "persona_visor", "usuario_windows", "ultimo_acceso", "bloqueado_hasta", "cambiar_password", "version",
             "creado_en", "actualizado_en", "borrado_en")
 
 
 def publico(fila: dict[str, Any]) -> dict[str, Any]:
     datos = {k: fila.get(k) for k in PUBLICOS}
     datos["activo"] = fila.get("borrado_en") is None
+    bloqueo = fila.get("bloqueado_hasta")
+    datos["bloqueado"] = bool(bloqueo is not None and bloqueo > datetime.now(timezone.utc))        # too many wrong passwords: locked for a few minutes
+    datos["tiene_password"] = bool(fila.get("password_hash"))
     return datos
 
 
@@ -37,6 +44,16 @@ def es_admin(actor: dict[str, Any]) -> bool:
 
 def es_super(actor: dict[str, Any]) -> bool:
     return actor.get("rol") == "super_administrador" and actor.get("borrado_en") is None
+
+
+def puede_subir(actor: dict[str, Any]) -> bool:
+    """Who may upload the files that update the network (Visio, the rings Excel, the KMZ): administrators and verifiers (role «editor»)."""
+    return actor.get("rol") in (*ROLES_ADMIN, "editor") and actor.get("borrado_en") is None
+
+
+def exigir_subir(actor: dict[str, Any]) -> None:
+    if not puede_subir(actor):
+        raise SinPermiso("Solo un administrador o un verificador puede subir archivos de actualización")
 
 
 def puede_editar(actor: dict[str, Any]) -> bool:
@@ -50,10 +67,24 @@ def exigir_admin(actor: dict[str, Any]) -> None:
 
 # --------------------------------------------------------------------------- identificación
 
-def identificar(con: Any, *, persona_visor: str | None = None, usuario_windows: str | None = None, rol_inicial: str | None = None) -> dict[str, Any]:
+def identificar(con: Any, *, persona_visor: str | None = None, usuario_windows: str | None = None, rol_inicial: str | None = None,
+                usuario_id: int | None = None) -> dict[str, Any]:
     """The user making the call (created the first time). SinPermiso if deactivated.
+    `usuario_id`: the person of a web session (login): it is read as it is, never created.
     `rol_inicial`: the role of a NEW remote person (a technician's own key creates «tecnico»); never changes an existing user and never
     makes a remote person an administrator."""
+    if usuario_id is None and persona_visor and str(persona_visor).startswith(PREFIJO_SESION):
+        try:
+            usuario_id = int(str(persona_visor)[len(PREFIJO_SESION):])      # the person of a web session, as visor_api names them
+        except ValueError:
+            raise SinPermiso("No se pudo identificar al usuario") from None
+    if usuario_id is not None:
+        fila = con.execute("SELECT * FROM redes.usuarios WHERE id = %s", (usuario_id,)).fetchone()
+        if fila is None:
+            raise SinPermiso("No se pudo identificar al usuario")
+        if fila["borrado_en"] is not None:
+            raise SinPermiso(f"El usuario {fila['nombre']} está desactivado. Pida a un administrador que lo reactive.")
+        return fila
     if persona_visor:
         campo, valor, origen = "persona_visor", str(persona_visor).strip(), "visor"
     elif usuario_windows:
@@ -98,7 +129,8 @@ def _validar(datos: dict[str, Any]) -> dict[str, Any]:
     valores = {"nombre": _limpio(datos.get("nombre")), "correo": _limpio(datos.get("correo")),
                "rol": _limpio(datos.get("rol")) or "lector",
                "persona_visor": _limpio(datos.get("persona_visor")),
-               "usuario_windows": _limpio(datos.get("usuario_windows"))}
+               "usuario_windows": _limpio(datos.get("usuario_windows")),
+               "usuario": _limpio(datos.get("usuario"))}
     if not valores["nombre"]:
         errores["nombre"] = "Campo obligatorio"
     elif len(valores["nombre"]) > 120:
@@ -107,7 +139,7 @@ def _validar(datos: dict[str, Any]) -> dict[str, Any]:
         errores["correo"] = "Correo no válido"
     if valores["rol"] not in ROLES:
         errores["rol"] = "Elija un rol de la lista"
-    for campo in ("persona_visor", "usuario_windows"):
+    for campo in ("persona_visor", "usuario_windows", "usuario"):
         if valores[campo] and not _IDENTIFICADOR.match(valores[campo]):
             errores[campo] = "Solo letras, números, punto, guion y @ (sin espacios)"
     if errores:
@@ -119,7 +151,8 @@ def _duplicados(con: Any, valores: dict[str, Any], id_: int | None) -> None:
     errores = {}
     for campo, texto in (("correo", "Ya hay un usuario con ese correo"),
                          ("persona_visor", "Esa persona del visor ya está asignada a otro usuario"),
-                         ("usuario_windows", "Ese usuario de Windows ya está asignado a otro usuario")):
+                         ("usuario_windows", "Ese usuario de Windows ya está asignado a otro usuario"),
+                         ("usuario", "Ya hay una persona con ese usuario")):
         if valores[campo] and con.execute(
                 f"SELECT 1 FROM redes.usuarios WHERE lower({campo}) = lower(%s) AND id IS DISTINCT FROM %s",
                 (valores[campo], id_)).fetchone():
@@ -157,23 +190,38 @@ def _proteger_ultimos(con: Any, actual: dict[str, Any], rol_nuevo: str | None) -
 
 
 def guardar(con: Any, actor: dict[str, Any], *, datos: dict[str, Any]) -> dict[str, Any]:
-    """Creates (no id) or edits (id + version) a user. Administrators only."""
+    """Creates (no id) or edits (id + version) a user. Administrators only. On creation `password` (optional) is the first password: the person must change it
+    when they sign in. To change the password of someone who exists use `resetear_password`."""
+    from visor_rutas import auth
     exigir_admin(actor)
     datos = dict(datos or {})
     valores = _validar(datos)
     id_ = datos.get("id")
+    password = datos.get("password")
+    if id_ and password:
+        raise DatosInvalidos({"password": "Para cambiar la contraseña de alguien use «Resetear contraseña»"})
+    if password and not valores["usuario"]:
+        raise DatosInvalidos({"usuario": "Escriba el usuario con el que entrará (es obligatorio si le pone contraseña)"})
+    if password:
+        auth.validar_password(str(password), valores["usuario"] or "")
     with con.transaction():
         _duplicados(con, valores, int(id_) if id_ else None)
         if not id_:
             _exigir_gestion(con, actor, None, valores["rol"])
             fila = repositorio.insertar(con, "usuarios", valores, actor["id"])
             repositorio.registrar(con, actor["id"], "usuario", fila["id"], "crear", repositorio.diferencias(None, fila))
+            if password:
+                auth.poner_password(con, fila["id"], str(password), cambiar_al_entrar=True, actor=actor)
+                fila = repositorio.obtener(con, "usuarios", fila["id"])
+            auth.registrar(con, "usuario_creado", actor, {"usuario_id": fila["id"], "usuario": fila.get("usuario"), "rol": fila["rol"]})
         else:
             actual = repositorio.obtener(con, "usuarios", int(id_), bloquear=True)
             _exigir_gestion(con, actor, actual["rol"], valores["rol"])
             _proteger_ultimos(con, actual, valores["rol"])
             antes, fila = repositorio.actualizar(con, "usuarios", int(id_), int(datos.get("version") or 0), valores, actor["id"])
             repositorio.registrar(con, actor["id"], "usuario", fila["id"], "editar", repositorio.diferencias(antes, fila))
+            if antes["rol"] != fila["rol"]:
+                auth.registrar(con, "rol_cambiado", actor, {"usuario_id": fila["id"], "de": antes["rol"], "a": fila["rol"]})
     return {"usuario": publico(fila)}
 
 
@@ -196,6 +244,10 @@ def cambiar_estado(con: Any, actor: dict[str, Any], *, id: int, version: int, ac
         antes, fila = repositorio.actualizar(con, "usuarios", int(id), int(version), {"borrado_en": valor}, actor["id"])
         repositorio.registrar(con, actor["id"], "usuario", fila["id"], "restaurar" if activo else "eliminar",
                               repositorio.diferencias(antes, fila))
+        if not activo:
+            con.execute("DELETE FROM redes.sesiones WHERE usuario_id = %s", (fila["id"],))          # whoever was inside is out right now
+        from visor_rutas import auth
+        auth.registrar(con, "usuario_reactivado" if activo else "usuario_desactivado", actor, {"usuario_id": fila["id"], "usuario": fila.get("usuario") or fila["nombre"]})
     return {"usuario": publico(fila)}
 
 
@@ -208,3 +260,61 @@ def historial(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
         "LEFT JOIN redes.usuarios u ON u.id = h.usuario_id WHERE h.entidad = 'usuario' AND h.entidad_id = %s "
         "ORDER BY h.fecha DESC, h.id DESC LIMIT 200", (int(id),)).fetchall()
     return {"historial": [{**f, "fecha": f["fecha"].isoformat()} for f in filas]}
+
+
+def _clave_temporal() -> str:
+    """A 12-character password without look-alike characters, with letters and digits (it passes the policy)."""
+    alfabeto = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lIo")
+    while True:
+        clave = "".join(secrets.choice(alfabeto) for _ in range(12))
+        if re.search(r"[A-Za-z]", clave) and re.search(r"\d", clave):
+            return clave
+
+
+def resetear_password(con: Any, actor: dict[str, Any], *, id: int, password: str | None = None) -> dict[str, Any]:
+    """The administrator gives someone a new password (the one given, or a temporary one that is returned ONCE): the person must choose their own when they sign in, their
+    sessions end and the lock is lifted. Only the super administrator does it to administrators."""
+    from visor_rutas import auth
+    exigir_admin(actor)
+    with con.transaction():
+        actual = repositorio.obtener(con, "usuarios", int(id), bloquear=True)
+        _exigir_gestion(con, actor, actual["rol"], actual["rol"])
+        if not actual.get("usuario"):
+            raise DatosInvalidos({"usuario": "Esta persona no tiene un usuario para entrar: edítela y escríbale uno"})
+        if actual["borrado_en"] is not None:
+            raise DatosInvalidos({"usuario": "Está desactivada: reactívela primero"})
+        generada = not password
+        clave = password or _clave_temporal()
+        auth.poner_password(con, actual["id"], str(clave), cambiar_al_entrar=True, actor=actor)
+        fila = repositorio.obtener(con, "usuarios", actual["id"])
+    return {"usuario": publico(fila), **({"password_temporal": clave} if generada else {})}
+
+
+def desbloquear(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
+    """Lifts the lock of a user blocked by too many wrong passwords."""
+    from visor_rutas import auth
+    exigir_admin(actor)
+    with con.transaction():
+        actual = repositorio.obtener(con, "usuarios", int(id), bloquear=True)
+        _exigir_gestion(con, actor, actual["rol"], actual["rol"])
+        con.execute("UPDATE redes.usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = %s", (actual["id"],))
+        auth.registrar(con, "usuario_desbloqueado", actor, {"usuario_id": actual["id"], "usuario": actual.get("usuario") or actual["nombre"]})
+        fila = repositorio.obtener(con, "usuarios", actual["id"])
+    return {"usuario": publico(fila)}
+
+
+def auditoria(con: Any, actor: dict[str, Any], *, limite: int = 200, usuario_id: int | None = None, accion: str | None = None) -> dict[str, Any]:
+    """Who did what and when: entries, failed attempts, budgets, uploads, user changes. Administrators only."""
+    exigir_admin(actor)
+    condiciones, parametros = [], []
+    if usuario_id:
+        condiciones.append("usuario_id = %s")
+        parametros.append(int(usuario_id))
+    if accion:
+        condiciones.append("accion = %s")
+        parametros.append(str(accion)[:60])
+    limite = max(1, min(int(limite or 200), 1000))
+    filas = con.execute("SELECT id, creado_en, usuario_id, usuario, accion, detalle, ip FROM redes.auditoria"
+                        + (" WHERE " + " AND ".join(condiciones) if condiciones else "") + " ORDER BY id DESC LIMIT %s", (*parametros, limite)).fetchall()
+    acciones = [f["accion"] for f in con.execute("SELECT DISTINCT accion FROM redes.auditoria ORDER BY accion").fetchall()]
+    return {"auditoria": [{**f, "creado_en": f["creado_en"].isoformat()} for f in filas], "acciones": acciones}

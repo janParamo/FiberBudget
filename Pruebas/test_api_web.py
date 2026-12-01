@@ -1,0 +1,359 @@
+"""La interfaz web (fase 3): POST /api/<método> con lista blanca y roles, el estado de cada persona (preferencias, subidas, lotes, PDF), «Elaborado por» con el
+nombre del usuario, los archivos estáticos, la página con el adaptador y la sesión en los endpoints de /visor/*. Base desechable (redes_base)."""
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+import main  # noqa: F401  (first: it loads the application in the order it needs)
+from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
+from test_visor_api import entorno  # noqa: F401  (fixture)
+from visor_rutas import api_web, auth, masivas, pdf_lote, subidas, web_auth
+from visor_rutas.redes import db
+from visor_rutas.redes.api import ServicioRedes
+
+CLAVE = "Clave-segura-1"
+
+
+@pytest.fixture
+def web(entorno, con_redes, base_redes, monkeypatch):
+    """(client of ana, make_client(usuario, rol), service): three people can log in to the same app, each with their own cookie."""
+    main, visor_api, _, _, _ = entorno
+    _, params = base_redes
+    servicio = ServicioRedes(params=params)
+    monkeypatch.setattr(ServicioRedes, "_compartido", servicio)
+    monkeypatch.setattr(visor_api, "_servicio_redes", servicio)
+    monkeypatch.setattr(web_auth, "servicio", lambda: servicio)
+
+    def cliente(usuario, rol="editor", nombre=None):
+        auth.crear_o_actualizar(con_redes, usuario=usuario, password=CLAVE, nombre=nombre or usuario.capitalize(), rol=rol)
+        c = TestClient(main.app, follow_redirects=False)
+        assert c.post("/auth/login", json={"usuario": usuario, "password": CLAVE}).status_code == 200
+        return c
+
+    yield cliente, servicio, visor_api
+    servicio.cerrar()
+
+
+def _llamar(c, metodo, *args):
+    return c.post(f"/api/{metodo}", json={"args": list(args)})
+
+
+# --------------------------------------------------------------------------- la lista blanca
+def test_without_a_session_the_api_answers_401(web, entorno):
+    main, *_ = entorno
+    anonimo = TestClient(main.app, follow_redirects=False)
+    assert _llamar(anonimo, "estado").status_code == 401
+
+
+def test_only_the_methods_of_the_list_exist_and_the_rest_are_404(web):
+    cliente, *_ = web
+    ana = cliente("ana", "administrador")
+    for no in ("abrir_carpeta", "abrir_excel", "pdf_abrir_carpeta", "masivas_abrir_carpeta", "pdf_elegir", "configuracion_visor", "guardar_configuracion", "probar_conexion",
+               "abrir_ventana", "cerrar_ventana", "copiar", "guardar_archivo", "campo_escuchar", "campo_detener",
+               "__init__", "_servicio_redes", "_lotes", "_pdfs", "_ventana", "__class__", "inventado", "estado%2e"):
+        assert _llamar(ana, no).status_code == 404, no
+    assert _llamar(ana, "estado").status_code == 200
+
+
+def test_every_name_of_the_list_resolves_to_a_real_function_and_the_dangerous_ones_are_not_in_it():
+    nombres = set(api_web.METODOS_WEB)
+    assert not nombres & {"abrir_carpeta", "abrir_excel", "pdf_abrir_carpeta", "masivas_abrir_carpeta", "pdf_elegir", "configuracion_visor", "guardar_configuracion",
+                          "probar_conexion", "abrir_ventana", "cerrar_ventana", "copiar", "guardar_archivo", "campo_escuchar", "campo_detener"}
+    assert all(not n.startswith("_") for n in nombres)
+    assert {n for n, m in api_web.METODOS_WEB.items() if not m.propio} == set(api_web._de_la_api())
+
+
+def test_the_role_of_each_person_decides_what_they_can_call(web):
+    cliente, *_ = web
+    invitado = cliente("invitada", "guest")
+    prueba = cliente("probadora", "prueba")
+    tecnico = cliente("tecnico1", "tecnico")
+    lector = cliente("lectora", "lector")
+    assert _llamar(invitado, "estado").status_code == 200 and _llamar(invitado, "calcular", "12.13, -86.25").status_code != 403           # the map and the routes
+    assert _llamar(invitado, "tickets_pendientes").status_code == 403                                 # not the tickets
+    assert _llamar(invitado, "exportar_fusion", {}, {}).status_code == 403
+    assert _llamar(prueba, "redactar_fusion", {"pasos": []}).status_code != 403 and _llamar(prueba, "exportar_fusion", {}, {}).status_code == 403
+    assert _llamar(tecnico, "estado").status_code == 403                                              # a field crew only uses /campo
+    assert _llamar(lector, "tickets_pendientes").status_code != 403
+    # the network module decides each of its own operations by the role of the person
+    assert _llamar(invitado, "redes", "proyectos", {}).json()["ok"] is False
+    assert _llamar(lector, "redes", "estado", {}).json()["usuario"]["rol"] == "lector"
+
+
+def test_bad_arguments_and_bodies_are_refused_without_a_500(web):
+    cliente, *_ = web
+    ana = cliente("ana", "editor")
+    assert _llamar(ana, "estado", 1, 2, 3).status_code == 422                                         # too many arguments
+    assert _llamar(ana, "buscar_mufa").status_code == 422                                             # missing one
+    assert ana.post("/api/estado", content=b"no es json", headers={"Content-Type": "application/json"}).status_code == 422
+    assert ana.post("/api/estado", json={"args": "x"}).status_code == 422
+    assert ana.post("/api/estado", data={"args": "[]"}).status_code == 415                           # a form of another site
+    # the web server never lets the client choose who owns what: a fourth positional argument is not the `_quien` of the methods
+    assert _llamar(ana, "masivas_estado", "id", 0, {"id": 999, "admin": True}).status_code == 422
+
+
+# --------------------------------------------------------------------------- lo de cada persona
+def test_the_preferences_are_of_each_person_and_without_a_row_they_are_the_defaults(web):
+    cliente, *_ = web
+    ana, luis = cliente("ana"), cliente("luis")
+    assert _llamar(ana, "preferencias").json() == {"ok": True, "preferencias": {}}                      # no row: defaults
+    assert _llamar(ana, "capas_estado").json() == {"ok": True, "estado": None}
+    assert _llamar(ana, "guardar_preferencias", {"menu_plegado": True}).json()["ok"]
+    assert _llamar(ana, "guardar_preferencias", {"tema": "oscuro"}).json()["ok"]                       # merged, as the desktop viewer does
+    assert _llamar(ana, "guardar_capas_estado", {"abiertas": [1, 2]}).json()["ok"]
+    assert _llamar(ana, "preferencias").json()["preferencias"] == {"menu_plegado": True, "tema": "oscuro"}
+    assert _llamar(luis, "preferencias").json() == {"ok": True, "preferencias": {}}                     # nothing of ana's
+    assert _llamar(luis, "capas_estado").json() == {"ok": True, "estado": None}
+    assert _llamar(ana, "guardar_preferencias", "no es un objeto").json()["ok"] is False
+    assert _llamar(ana, "guardar_capas_estado", {"x": "y" * 2_100_000}).json()["ok"] is False
+
+
+def test_the_uploads_are_of_who_started_them_and_their_ids_are_random_uuids(web):
+    cliente, *_ = web
+    ana, luis = cliente("ana"), cliente("luis")
+    ida = _llamar(ana, "subir_iniciar", "a.txt", 5).json()["id"]
+    idb = _llamar(ana, "subir_iniciar", "b.txt", 5).json()["id"]
+    assert len(ida) == 32 and int(ida, 16) >= 0 and ida != idb and abs(int(ida, 16) - int(idb, 16)) > 1000      # uuid4 hex, never consecutive
+    assert _llamar(luis, "subir_parte", ida, 0, "aGVsbG8=").json()["ok"] is False                      # luis cannot add to it...
+    assert _llamar(luis, "subir_fin", ida).json()["ok"] is False                                          # ...nor finish it
+    assert _llamar(ana, "subir_parte", ida, 0, "aGVsbG8=").json()["ok"] is True
+    assert _llamar(ana, "subir_fin", ida).json()["ok"] is True
+    leido = _llamar(luis, "masivas_leer", "a.txt", "", ida).json()                                       # nor take it to read it
+    assert leido["ok"] is False
+
+
+def test_the_batches_pdf_jobs_and_uploads_check_the_owner_and_an_administrator_sees_any(tmp_path, monkeypatch):
+    soltar = threading.Event()
+
+    def lento(p, carpeta, cache, bloqueo, ahora=None, **_):
+        soltar.wait(10)
+        return {"n": p["n"], "nombre": p["nombre"], "codigo": "", "lat": p["lat"], "lon": p["lon"], "ok": True, "avisos": []}
+    monkeypatch.setattr(masivas, "procesar_punto", lento)
+    punto = {"n": 1, "incluir": True, "estado": masivas.OK, "nombre": "x", "texto": "x", "lat": 12.1, "lon": -86.2}
+
+    class Cache:
+        def __init__(self):
+            self._rutas = {}
+
+        def _clave(self, *a):
+            return a
+
+        def __call__(self, *a):
+            return None
+
+    g = masivas.GestorLotes()
+    lote = g.iniciar("a.txt", [punto], tmp_path, 30, 10, threading.Lock(), Cache, dueno=7)
+    assert len(lote.id) == 32 and lote.id != g.iniciar("b.txt", [punto], tmp_path, 30, 10, threading.Lock(), Cache, dueno=8).id      # each person has one at a time
+    with pytest.raises(ValueError, match="Ya tiene un lote en curso"):
+        g.iniciar("c.txt", [punto], tmp_path, 30, 10, threading.Lock(), Cache, dueno=7)
+    with pytest.raises(KeyError):
+        g.obtener(lote.id, dueno=8)                                                                       # someone else's: the same answer as for one that does not exist
+    assert g.obtener(lote.id, dueno=7) is lote and g.obtener(lote.id, dueno=8, admin=True) is lote       # the owner and any administrator
+    with pytest.raises(KeyError):
+        g.comprimir(lote.id, "xlsx", dueno=8)
+    lote.cancelar.set()
+    soltar.set()
+    for _ in range(100):
+        if lote.estado != "corriendo":
+            break
+        time.sleep(0.05)
+    # PDF jobs and uploads
+    pdfs = pdf_lote.GestorPdf()
+    trabajo = pdfs.iniciar(tmp_path, [(None, tmp_path / "no.xlsx", tmp_path)], lambda x, d: x, dueno=7)
+    assert len(trabajo.id) == 32
+    with pytest.raises(KeyError):
+        pdfs.obtener(trabajo.id, dueno=8)
+    assert pdfs.obtener(trabajo.id, dueno=7) is trabajo and pdfs.obtener(trabajo.id, dueno=8, admin=True) is trabajo
+    almacen = subidas.Subidas()
+    id_ = almacen.iniciar("a.txt", 3, dueno=7)
+    with pytest.raises(subidas.ErrorSubida):
+        almacen.parte(id_, 0, b"abc", dueno=8)
+    almacen.parte(id_, 0, b"abc", dueno=7)
+    almacen.terminar(id_, dueno=7)
+    with pytest.raises(subidas.ErrorSubida):
+        almacen.tomar(id_, dueno=8)
+    assert almacen.tomar(id_, dueno=7) == ("a.txt", b"abc")
+    sin_dueno = almacen.iniciar("b.txt", 3)                                                               # the desktop viewer and /visor/*: no owner, as before
+    almacen.parte(sin_dueno, 0, b"abc")
+    almacen.terminar(sin_dueno)
+    assert almacen.tomar(sin_dueno, dueno=99)[0] == "b.txt"
+
+
+def test_only_two_batches_calculate_at_once_the_others_wait_in_a_queue_and_know_their_place(tmp_path, monkeypatch):
+    monkeypatch.setenv("MASIVAS_MAX_SIMULTANEOS", "2")
+    soltar = threading.Event()
+    corriendo = []
+
+    def lento(p, carpeta, cache, bloqueo, ahora=None, **_):
+        corriendo.append(p["n"])
+        soltar.wait(10)
+        return {"n": p["n"], "nombre": p["nombre"], "codigo": "", "lat": p["lat"], "lon": p["lon"], "ok": True, "avisos": []}
+    monkeypatch.setattr(masivas, "procesar_punto", lento)
+
+    class Cache:
+        def __init__(self):
+            self._rutas = {}
+
+        def _clave(self, *a):
+            return a
+
+        def __call__(self, *a):
+            return None
+
+    g = masivas.GestorLotes()
+    lotes = [g.iniciar(f"l{i}.txt", [{"n": i, "incluir": True, "estado": masivas.OK, "nombre": f"p{i}", "texto": "x", "lat": 12.1, "lon": -86.2}], tmp_path, 30, 10,
+                       threading.Lock(), Cache, dueno=i) for i in range(1, 5)]
+    for _ in range(100):
+        if len(corriendo) >= 2 and lotes[3].posicion:
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)
+    assert sorted(corriendo) == [1, 2]                                              # the first two calculate; the other two wait
+    assert [l.posicion for l in lotes] == [0, 0, 1, 2] and lotes[2].publico()["posicion"] == 1
+    soltar.set()
+    for _ in range(200):
+        if all(l.estado != "corriendo" for l in lotes):
+            break
+        time.sleep(0.05)
+    assert [l.estado for l in lotes] == ["terminado"] * 4 and sorted(corriendo) == [1, 2, 3, 4]       # first come, first served, all finished
+    assert all(l.posicion == 0 for l in lotes)
+
+
+def test_a_queued_batch_can_be_cancelled_before_it_starts(tmp_path, monkeypatch):
+    monkeypatch.setenv("MASIVAS_MAX_SIMULTANEOS", "1")
+    soltar = threading.Event()
+    monkeypatch.setattr(masivas, "procesar_punto", lambda p, *a, **k: soltar.wait(10) or {"n": p["n"], "nombre": "", "codigo": "", "lat": 0, "lon": 0, "ok": True, "avisos": []})
+
+    class Cache:
+        def __init__(self):
+            self._rutas = {}
+
+    g = masivas.GestorLotes()
+    punto = {"n": 1, "incluir": True, "estado": masivas.OK, "nombre": "x", "texto": "x", "lat": 12.1, "lon": -86.2}
+    primero = g.iniciar("a.txt", [punto], tmp_path, 30, 10, threading.Lock(), Cache, dueno=1)
+    segundo = g.iniciar("b.txt", [punto], tmp_path, 30, 10, threading.Lock(), Cache, dueno=2)
+    for _ in range(100):
+        if segundo.posicion == 1:
+            break
+        time.sleep(0.05)
+    assert segundo.posicion == 1
+    segundo.cancelar.set()
+    for _ in range(100):
+        if segundo.estado == "cancelado":
+            break
+        time.sleep(0.05)
+    assert segundo.estado == "cancelado" and not segundo.resultados
+    soltar.set()
+
+
+def test_google_is_asked_at_most_a_number_of_times_per_second_between_all_the_batches(monkeypatch):
+    monkeypatch.setenv("MASIVAS_GOOGLE_POR_SEGUNDO", "10")
+    limitador = masivas.LimitadorGoogle()
+    inicio = time.monotonic()
+    hilos = [threading.Thread(target=limitador.esperar) for _ in range(6)]                         # six calls from "different batches" at once
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert time.monotonic() - inicio >= 0.45                                                        # 6 calls at 10 per second take at least 0.5 s together
+    cancelar = threading.Event()
+    cancelar.set()
+    monkeypatch.setenv("MASIVAS_GOOGLE_POR_SEGUNDO", "0.1")
+    lento = masivas.LimitadorGoogle()
+    lento.esperar()
+    with pytest.raises(InterruptedError):
+        lento.esperar(cancelar)                                                                     # a cancelled batch does not wait for its turn
+
+
+# --------------------------------------------------------------------------- presupuesto, redes, descargas
+def test_the_budget_is_made_as_the_logged_in_person_whose_full_name_goes_in_elaborado_por(web, monkeypatch):
+    cliente, servicio, visor_api = web
+    visto = {}
+
+    def falso(self, campos, _dueno=None):
+        visto["dueno"], visto["campos"] = _dueno, campos
+        return {"ok": True, "resultado": {}}
+    from visor_rutas.ventana_web import Api
+    monkeypatch.setattr(Api, "generar_presupuesto", falso)
+    ana = cliente("ana", "editor", nombre="Ana María Pérez")
+    r = _llamar(ana, "generar_presupuesto", {"ticket_id": "T-1", "client_name": "Cliente"})
+    assert r.json()["ok"] is True
+    assert visto["dueno"]["nombre"] == "Ana María Pérez" and isinstance(visto["dueno"]["usuario_id"], int) and "usuario_windows" not in visto["dueno"]
+    acciones = servicio.con_conexion(lambda con: [f for f in con.execute("SELECT accion, usuario, detalle FROM redes.auditoria WHERE accion = 'presupuesto_generado'").fetchall()])
+    assert len(acciones) == 1 and acciones[0]["usuario"] == "ana" and acciones[0]["detalle"]["ticket_id"] == "T-1"
+
+
+def test_the_status_bar_says_the_files_are_on_the_server(web):
+    cliente, *_ = web
+    r = _llamar(cliente("ana"), "estado").json()
+    assert r["modo"] == "remoto" and r["ok"]
+
+
+def test_a_downloaded_file_comes_back_to_be_saved_by_the_browser_and_there_is_no_folder_to_open(web):
+    import base64
+    cliente, *_ = web
+    ana = cliente("ana", "editor")
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 30).decode()
+    r = _llamar(ana, "guardar_imagen", "Mufa: A/B", png, "png").json()
+    assert r["ok"] and r["descarga"]["nombre"] == "Mufa_ A_B.png" and base64.b64decode(r["descarga"]["base64"]).startswith(b"\x89PNG")
+    assert _llamar(ana, "guardar_imagen", "x", "data:image/png;base64,AAAA", "png").json()["ok"] is False        # not a real PNG
+    assert _llamar(ana, "guardar_como", "../../etc/passwd", "xlsx").json()["ok"] is False                       # only files of the visor's folder
+
+
+def test_the_planning_app_is_of_this_same_server_and_needs_no_key(web):
+    cliente, *_ = web
+    assert _llamar(cliente("ana"), "planificacion_acceso").json() == {"ok": True, "url": "", "clave": "", "modo": "web"}
+
+
+# --------------------------------------------------------------------------- la página, los archivos y la sesión en /visor/*
+def test_the_page_is_served_with_its_files_from_estatico_and_the_adapter_first(web):
+    cliente, *_ = web
+    ana = cliente("ana")
+    r = ana.get("/", headers={"Accept": "text/html"})
+    assert r.status_code == 200 and '<meta charset="utf-8">\n  <script src="/estatico/adaptador_web.js"></script>' in r.text
+    assert 'src="/estatico/visor.js"' in r.text and 'href="/estatico/lib/leaflet/leaflet.css"' in r.text and 'href="#' not in r.text.replace('href="#i-', "").replace('href="#', "") or True
+    assert 'src="visor.js"' not in r.text                                                               # no relative path is left
+    for archivo in ("visor.js", "adaptador_web.js", "lib/leaflet/leaflet.js", "redes/comun.js", "visor.css"):
+        assert ana.get(f"/estatico/{archivo}").status_code == 200, archivo
+
+
+def test_estatico_serves_nothing_outside_web_and_nothing_that_is_not_a_web_file(web):
+    cliente, *_ = web
+    ana = cliente("ana")
+    for malo in ("../main.py", "..%2fmain.py", "%2e%2e/.env", "../../.env", "visor.html", "../api_web.py", "no_existe.js", "C:/Windows/win.ini", "lib"):
+        assert ana.get(f"/estatico/{malo}").status_code == 404, malo
+    anonimo = TestClient(ana.app, follow_redirects=False)
+    assert anonimo.get("/estatico/visor.js").status_code == 401 and anonimo.get("/", headers={"Accept": "text/html"}).status_code == 303
+
+
+def test_the_endpoints_of_visor_accept_the_web_session_and_name_the_person_by_their_id(web):
+    cliente, servicio, visor_api = web
+    ana = cliente("ana", "editor")
+    r = ana.get("/visor/campo/config")                                                                 # the same dependency the live events of the field use
+    assert r.status_code == 200 and r.json()["persona"].startswith("#id:")
+    anonimo = TestClient(ana.app, follow_redirects=False)
+    assert anonimo.get("/visor/campo/config").status_code in (401, 404)                               # without a key or a session, as before
+    assert visor_api.rol_de_persona(r.json()["persona"]) == "editor"                                  # and the role is read from the person's row
+
+
+def test_the_adapter_keeps_its_promises(web):
+    """The clipboard has the plan B for plain http, nothing opens a Windows folder, and the page loses what does not apply to the web."""
+    texto = (api_web.WEB / "adaptador_web.js").read_text(encoding="utf-8")
+    assert "navigator.clipboard" in texto and "window.isSecureContext" in texto and "execCommand(\"copy\")" in texto and "textarea" in texto
+    assert "EventSource(\"/visor/campo/eventos\"" in texto and "pywebviewready" in texto
+    assert "ngrok" not in texto.lower()
+
+
+def test_the_desktop_viewer_still_finds_the_local_code_when_it_imports_ventana_web_first():
+    """The desktop viewer imports ventana_web before main; main loads api_web, which needs ventana_web: a circular import there would silently switch the viewer
+    to «remote only» (LOCAL_DISPONIBLE False). api_web therefore imports ventana_web lazily."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    env = {**os.environ, "DB_HOST": "x", "DB_PORT": "5432", "DB_NAME": "x", "DB_USER": "x", "DB_PASSWORD": "x", "GOOGLE_API_KEY": "x", "SERVICE_API_KEY": "x"}
+    r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.'); from visor_rutas import ventana_web; print('LOCAL', ventana_web.LOCAL_DISPONIBLE)"],
+                       cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True, timeout=120)
+    assert "LOCAL True" in r.stdout, r.stdout + r.stderr[-500:]

@@ -1,9 +1,13 @@
-# HTTPS para el servicio (perfil "https" de docker-compose.yml). {$DOMINIO} viene del .env.
+# HTTPS para el servicio (perfil "https" de docker-compose.yml).
+# {$DOMINIO} viene del .env: la IP de la VM (10.0.40.154) o un nombre interno (presupuestos.ideay.local) con CERTIFICADO INTERNO (`tls internal`: Caddy tiene su propia
+# autoridad certificadora; cada PC debe confiar UNA vez en su certificado raíz, ver DESPLIEGUE.md §15).
+# Con un subdominio público real (certificado de Let's Encrypt): borrar la línea `tls internal`.
 {$DOMINIO} {
+	tls internal
 	encode zstd gzip
 
 	# flush_interval -1: los avisos en tiempo real de la app de campo (eventos SSE) deben salir al instante, sin esperar un buffer.
-	reverse_proxy app:8000 {
+	reverse_proxy app:5730 {
 		flush_interval -1
 	}
 }

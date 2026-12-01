@@ -135,10 +135,18 @@ def test_it_refuses_to_remove_most_of_the_base_with_a_wrong_file(mundo, presupue
     assert ar.sincronizar(con, admin)["eliminados"] == {"puntos": 0, "lineas": 0}                                 # adding is still fine
 
 
-def test_only_administrators_touch_the_network(mundo, presupuesto):
+def test_verifiers_upload_and_compare_but_only_administrators_change_the_budget_base(mundo, presupuesto):
     con, _, editor, _ = mundo
-    for f, args in ((ar.estado, {}), (ar.comparar, {}), (ar.sincronizar, {}), (ar.subir_kmz, {"subida_id": "x"}), (ar.revertir_sincronizacion, {"id": "x"})):
+    lector = usuarios.identificar(con, persona_visor="lec")                                         # a new person is a lector
+    for f, args in ((ar.estado, {}), (ar.comparar, {}), (ar.subir_kmz, {"subida_id": "x"}), (ar.sincronizar, {}), (ar.revertir_sincronizacion, {"id": "x"})):
         with pytest.raises(db.SinPermiso):
+            f(con, lector, **args)
+    assert ar.estado(con, editor)["sincronizaciones"] == []                                         # the verifier sees the KMZ in force, not the synchronizations
+    assert "resumen" in ar.comparar(con, editor)                                                     # and compares (it writes nothing)
+    with pytest.raises(db.DatosInvalidos):
+        ar.subir_kmz(con, editor, subida_id="x")                                                   # allowed: it only fails because there is no such upload
+    for f, args in ((ar.sincronizar, {}), (ar.sincronizaciones, {}), (ar.revertir_sincronizacion, {"id": "x"})):
+        with pytest.raises(db.SinPermiso):                                                          # what changes the budget base is for administrators
             f(con, editor, **args)
     for nombre in ("estado_actualizar_red", "subir_kmz_red", "comparar_red_presupuesto", "sincronizar_red_presupuesto", "revertir_sincronizacion_red"):
         assert nombre in METODOS

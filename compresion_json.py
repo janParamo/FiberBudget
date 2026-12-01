@@ -1,6 +1,6 @@
 """Compresion gzip de las respuestas JSON del servicio.
 
-Una carga grande (Mis lugares ~1 MB, una carpeta del KMZ) por el tunel de ngrok se cortaba a mitad de camino y el visor decia «No se pudo conectar con el servidor». Comprimida
+Una carga grande (Mis lugares ~1 MB, una carpeta del KMZ) por un tunel se cortaba a mitad de camino y el visor decia «No se pudo conectar con el servidor». Comprimida
 queda en una decima parte: menos tiempo en el aire, menos probabilidad de que se corte y menos datos del tunel.
 
 Solo comprime lo que es application/json y llega entero (no los avisos en tiempo real —text/event-stream—, ni las fotos, los Excel, los PDF o el paquete del visor, que ya van

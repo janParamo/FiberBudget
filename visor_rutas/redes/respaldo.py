@@ -50,13 +50,11 @@ def carpeta() -> Path:
 
 
 def pg_dump() -> str | None:
-    """pg_dump.exe of the PostgreSQL installation (newest version first), or on the PATH."""
+    """pg_dump: the file named in REDES_PG_DUMP of the .env, else the one on the PATH (the Docker image carries it)."""
     explicito = os.environ.get("REDES_PG_DUMP")
     if explicito and Path(explicito).is_file():
         return explicito
-    candidatos = sorted(Path(os.environ.get("ProgramFiles", r"C:\Program Files")).glob("PostgreSQL/*/bin/pg_dump.exe"),
-                        key=lambda p: int(p.parts[-3]) if p.parts[-3].isdigit() else 0, reverse=True)
-    return str(candidatos[0]) if candidatos else shutil.which("pg_dump")
+    return shutil.which("pg_dump")
 
 
 def _exigir_admin(actor: dict[str, Any]) -> None:

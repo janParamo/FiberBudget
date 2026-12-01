@@ -6,9 +6,9 @@ servicio con un id que no se puede adivinar. Quien lo usa (importar un KMZ a la 
 
 En modo local la página hace lo mismo contra este módulo; en modo remoto, contra `/visor/subidas/*` (visor_api.py) con la X-Visor-Key.
 """
-import secrets
 import threading
 import time
+import uuid
 from typing import Any
 
 MAX_ARCHIVO = 40 * 1024 * 1024
@@ -30,13 +30,14 @@ class Subidas:
         for id_ in [k for k, s in self._subidas.items() if ahora - s["creada"] > CADUCA_S]:
             del self._subidas[id_]
 
-    def _obtener(self, id_: str) -> dict[str, Any]:
+    def _obtener(self, id_: str, dueno: Any = None) -> dict[str, Any]:
+        """The upload `id_`. With an owner (the person of a web session) only that person finds it: another one gets the same answer as for an id that does not exist."""
         s = self._subidas.get(str(id_))
-        if s is None:
+        if s is None or (s.get("dueno") is not None and dueno != s["dueno"]):
             raise ErrorSubida("La subida ya no existe (caducó o se reinició el servicio): vuelva a elegir el archivo")
         return s
 
-    def iniciar(self, nombre: str, tamano: int) -> str:
+    def iniciar(self, nombre: str, tamano: int, dueno: Any = None) -> str:
         try:
             tamano = int(tamano)
         except (TypeError, ValueError):
@@ -48,16 +49,16 @@ class Subidas:
             self._limpiar(ahora)
             if len(self._subidas) >= MAX_ACTIVAS:
                 raise ErrorSubida("Hay demasiadas subidas en curso: espere unos minutos")
-            id_ = secrets.token_urlsafe(12)
-            self._subidas[id_] = {"nombre": str(nombre or "")[:200], "tamano": tamano, "partes": {}, "recibido": 0, "lista": False, "creada": ahora}
+            id_ = uuid.uuid4().hex                                           # random, never consecutive
+            self._subidas[id_] = {"nombre": str(nombre or "")[:200], "tamano": tamano, "partes": {}, "recibido": 0, "lista": False, "creada": ahora, "dueno": dueno}
             return id_
 
-    def parte(self, id_: str, numero: int, datos: bytes) -> int:
+    def parte(self, id_: str, numero: int, datos: bytes, dueno: Any = None) -> int:
         """Stores part `numero` (0, 1, 2…); returns the bytes received so far. A part sent twice replaces the first."""
         if not datos or len(datos) > MAX_PARTE:
             raise ErrorSubida(f"Cada parte debe pesar hasta {MAX_PARTE // (1024 * 1024)} MB")
         with self._lock:
-            s = self._obtener(id_)
+            s = self._obtener(id_, dueno)
             if s["lista"]:
                 raise ErrorSubida("La subida ya terminó")
             numero = int(numero)
@@ -69,10 +70,10 @@ class Subidas:
             s["partes"][numero] = bytes(datos)
             return s["recibido"]
 
-    def terminar(self, id_: str) -> dict[str, Any]:
+    def terminar(self, id_: str, dueno: Any = None) -> dict[str, Any]:
         """Joins the parts (they must be 0..N-1 and add up to the announced size). The file is ready for `tomar`."""
         with self._lock:
-            s = self._obtener(id_)
+            s = self._obtener(id_, dueno)
             numeros = sorted(s["partes"])
             if numeros != list(range(len(numeros))):
                 raise ErrorSubida("Faltan partes del archivo: vuelva a subirlo")
@@ -82,10 +83,10 @@ class Subidas:
             s.update(partes={}, datos=junto, lista=True)
             return {"id": str(id_), "nombre": s["nombre"], "tamano": s["tamano"]}
 
-    def tomar(self, id_: str) -> tuple[str, bytes]:
+    def tomar(self, id_: str, dueno: Any = None) -> tuple[str, bytes]:
         """(name, bytes) of a finished upload; it is handed over once and forgotten."""
         with self._lock:
-            s = self._obtener(id_)
+            s = self._obtener(id_, dueno)
             if not s["lista"]:
                 raise ErrorSubida("La subida todavía no terminó")
             del self._subidas[str(id_)]

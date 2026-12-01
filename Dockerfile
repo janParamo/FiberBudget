@@ -54,16 +54,16 @@ RUN DB_HOST=x DB_PORT=5432 DB_NAME=x DB_USER=x DB_PASSWORD=x GOOGLE_API_KEY=x SE
 
 # Dentro del contenedor escucha en todas las interfaces; quien lo publica (docker-compose.yml) lo deja solo en la VM o detras del proxy HTTPS.
 ENV API_HOST=0.0.0.0 \
-    API_PORT=8000 \
+    API_PORT=5730 \
     REDES_RESPALDOS_DIR=/respaldos
 
-EXPOSE 8000
+EXPOSE 5730
 VOLUME ["/app/output", "/app/datos", "/app/logs", "/respaldos"]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
+    CMD curl -fsS http://127.0.0.1:5730/health || exit 1
 
 # Un solo proceso (--workers 1): el indice de tickets y los avisos en tiempo real no admiten varios.
-# --forwarded-allow-ips "*": el contenedor solo es alcanzable por el proxy (Caddy) o por el tunel de ngrok que abre el propio servicio.
+# --forwarded-allow-ips "*": el contenedor solo es alcanzable por el proxy (Caddy) o por la red interna (VPN).
 ENTRYPOINT ["tini", "--"]
-CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5730", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "*"]

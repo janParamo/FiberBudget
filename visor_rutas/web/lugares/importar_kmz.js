@@ -25,6 +25,7 @@
   const aviso = (t, tipo) => ik.ctx.aviso(t, tipo);
   const puedeEditar = () => !!(window.Redes && window.Redes.estado && window.Redes.estado.puede && window.Redes.estado.puede.editar);
   const esAdmin = () => !!(window.Redes && window.Redes.estado && window.Redes.estado.puede && window.Redes.estado.puede.administrar);
+  const puedeSubir = () => !!(window.Redes && window.Redes.estado && window.Redes.estado.puede && window.Redes.estado.puede.subir);        // administrators and verifiers
   const corta = (ruta) => String(ruta || "").split("/").slice(-2).join(" / ");
   const num = (n) => Number(n).toLocaleString("en-US");
 
@@ -244,9 +245,9 @@
       <h3 class="ik-titulo">Importaciones</h3><ul class="ik-lista">${filas || '<li class="nota">Todavía no se importó nada.</li>'}</ul>${htmlActualizarRed()}`;
   }
 
-  // ------------------------------------------------------------------ actualizar la red (administradores): KMZ nuevo + base del presupuesto
+  // ------------------------------------------------------------------ actualizar la red (administradores y verificadores): KMZ nuevo; poner al día la base del presupuesto: solo administradores
   function htmlActualizarRed() {
-    if (!esAdmin()) return "";
+    if (!puedeSubir()) return "";
     const r = ik.red, k = r.estado && r.estado.kmz, c = r.resumen;
     const lista = (t) => (t || []).map((x) => `<li>${esc(x.nombre || "(sin nombre)")} <span class="nota">${esc(x.carpeta)}</span></li>`).join("");
     const comparacion = c ? `<ul class="ik-resumen">
@@ -255,17 +256,17 @@
         <li><b>${num(c.sobran.puntos)}</b> puntos y <b>${num(c.sobran.lineas)}</b> líneas del presupuesto ya no están en el KMZ</li>
         ${Object.keys(c.sin_categoria).length ? `<li class="nota">Carpetas del KMZ sin equivalente en el presupuesto (no se pasan): ${esc(Object.keys(c.sin_categoria).join(", "))}</li>` : ""}
         ${c.ejemplos_nuevos.length ? `<li class="nota">Ejemplos nuevos:<ul>${lista(c.ejemplos_nuevos)}</ul></li>` : ""}</ul>
-      <label class="nota"><input type="checkbox" data-ik="red_quitar" ${r.quitar ? "checked" : ""}> También quitar del presupuesto lo que el KMZ ya no trae</label>
-      <button type="button" class="btn btn-primario" data-ik="red_sincronizar" ${ik.ocupado || (!c.nuevos.puntos && !c.nuevos.lineas && !(r.quitar && (c.sobran.puntos || c.sobran.lineas))) ? "disabled" : ""}>Poner el presupuesto al día</button>` : "";
+      ${esAdmin() ? `<label class="nota"><input type="checkbox" data-ik="red_quitar" ${r.quitar ? "checked" : ""}> También quitar del presupuesto lo que el KMZ ya no trae</label>
+      <button type="button" class="btn btn-primario" data-ik="red_sincronizar" ${ik.ocupado || (!c.nuevos.puntos && !c.nuevos.lineas && !(r.quitar && (c.sobran.puntos || c.sobran.lineas))) ? "disabled" : ""}>Poner el presupuesto al día</button>` : ""}` : "";
     const ultima = (r.estado && r.estado.sincronizaciones || []).find((s) => !s.revertida);
-    return `<h3 class="ik-titulo">Actualizar la red <span class="nota">(administrador)</span></h3>
+    return `<h3 class="ik-titulo">Actualizar la red <span class="nota">(${esAdmin() ? "administrador" : "verificador: sube y compara; poner al día lo hace un administrador"})</span></h3>
       <p class="ik-ayuda">El mapa muestra el KMZ, pero la <b>ruta y el presupuesto usan la base del presupuesto</b>. Si subes un KMZ nuevo, después hay que ponerla al día o los postes y mufas nuevos no se tomarán en cuenta.</p>
       <p class="nota">KMZ vigente: <b>${esc(k ? (k.archivo || "ninguno") : "…")}</b>${k && k.modificado ? " · " + esc(k.modificado.replace("T", " ")) : ""}</p>
       <div class="ik-botones"><button type="button" class="btn" data-ik="red_subir" ${ik.ocupado ? "disabled" : ""}>Subir KMZ nuevo (reemplaza la red)…</button>
         <button type="button" class="btn" data-ik="red_comparar" ${ik.ocupado ? "disabled" : ""}>Comparar con el presupuesto</button></div>
       ${comparacion}
-      ${htmlIncorporar()}
-      ${ultima ? `<p class="nota">Última sincronización: ${esc(ultima.archivo)} (+${num(ultima.insertados.puntos + ultima.insertados.lineas)} / −${num(ultima.eliminados.puntos + ultima.eliminados.lineas)})
+      ${esAdmin() ? htmlIncorporar() : ""}
+      ${ultima && esAdmin() ? `<p class="nota">Última sincronización: ${esc(ultima.archivo)} (+${num(ultima.insertados.puntos + ultima.insertados.lineas)} / −${num(ultima.eliminados.puntos + ultima.eliminados.lineas)})
         <button type="button" class="btn btn-chico" data-ik="red_revertir" data-id="${esc(ultima.id)}">Revertir</button></p>` : ""}`;
   }
 
@@ -283,10 +284,12 @@
   }
 
   async function cargarEstadoRed() {
-    if (!esAdmin()) return;
+    if (!puedeSubir()) return;
     const r = await llamar("estado_actualizar_red", {});
-    const inc = await llamar("incorporar_previa_kmz", {});
-    if (inc.ok) ik.red.incorporar = inc;
+    if (esAdmin()) {
+      const inc = await llamar("incorporar_previa_kmz", {});
+      if (inc.ok) ik.red.incorporar = inc;
+    }
     if (r.ok) { ik.red.estado = r; pintar(); }
   }
 

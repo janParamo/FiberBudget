@@ -1,4 +1,4 @@
-"""Visor en modo remoto: los cálculos los hace la API de la PC del servidor por el túnel de ngrok.
+"""Visor en modo remoto: los cálculos los hace la API de la PC del servidor por la red interna.
 
 ProveedorRemoto tiene los mismos métodos (y devuelve los mismos dict) que la Api local de
 ventana_web.py, pero llamando a /visor/* de la API (visor_api.py) con requests. En la PC del
@@ -33,7 +33,7 @@ SIN_CONEXION = ("No se pudo conectar con el servidor de presupuestos. Verifique 
                 "esté encendido en la PC del servidor y que la URL sea correcta.")
 # The methods of the network module that only read (what the viewer asks when it opens): repeating them after a dropped connection changes nothing.
 # When it opens the viewer asks for dozens of things at once (every folder of the KMZ, Mis lugares, the field data...). Each one used to open its own connection (the pool kept 10 and
-# threw the rest away), and the tunnel of ngrok cuts the bursts of new connections (SSLError): only MAX_SIMULTANEAS go at a time and the connections are kept and reused.
+# threw the rest away), and the network cuts the bursts of new connections (SSLError): only MAX_SIMULTANEAS go at a time and the connections are kept and reused.
 MAX_SIMULTANEAS = 5
 CONEXIONES_GUARDADAS = 8
 LECTURAS_REDES = frozenset({"estado", "lugares", "lugar", "cambios_kmz", "estilos_kmz", "capa_importados_kmz", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "acometida_mufas", "nodo", "nodo_imagen", "mufa_existente", "proyectos", "proyecto",
@@ -89,7 +89,7 @@ class ProveedorRemoto:
         if not self.url:
             raise ErrorRemoto("Falta configurar el servidor (☰ → Configuración)")
         intentos = intentos or (3 if metodo == "GET" else 2)
-        headers = {"X-Visor-Key": self._clave, "ngrok-skip-browser-warning": "1", "User-Agent": AGENTE}
+        headers = {"X-Visor-Key": self._clave, "User-Agent": AGENTE}
         for intento in range(1, intentos + 1):
             ultimo = intento == intentos
             try:
@@ -125,8 +125,8 @@ class ProveedorRemoto:
         if codigo < 400:
             return respuesta
         detalle = self._detalle(respuesta)
-        if respuesta.headers.get("ngrok-error-code") or (codigo in (404, 502, 503, 504) and not detalle):
-            raise ErrorRemoto(SIN_CONEXION)          # tunnel up but the API is off, or the URL is wrong
+        if (codigo in (404, 502, 503, 504) and not detalle):
+            raise ErrorRemoto(SIN_CONEXION)          # server reachable but the API is off, or the URL is wrong
         if codigo == 401:
             raise ErrorRemoto("La clave del visor no es válida. Revise ☰ → Configuración.")
         if codigo == 404 and detalle.lower() == "not found":
@@ -369,7 +369,7 @@ class ProveedorRemoto:
             alerta({"tabla": "_error", "error": "Falta configurar el servidor"})
             return
         espera = espera_min
-        headers = {"X-Visor-Key": self._clave, "ngrok-skip-browser-warning": "1", "User-Agent": AGENTE, "Accept": "text/event-stream"}
+        headers = {"X-Visor-Key": self._clave, "User-Agent": AGENTE, "Accept": "text/event-stream"}
         while not detener.is_set():
             try:
                 with self._sesion.get(f"{self.url}/visor/campo/eventos", headers=headers, stream=True, timeout=(10, 45)) as r:

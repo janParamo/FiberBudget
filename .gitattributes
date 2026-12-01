@@ -1,0 +1,5 @@
+# Fin de línea LF en lo que se ejecuta en Linux (la VM clona el repositorio; un CRLF rompería los scripts)
+*.sh text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+docker/Caddyfile text eol=lf

@@ -174,9 +174,7 @@ def notas_de(texto):
 def buscar_soffice(ruta_cfg):
     if ruta_cfg:
         return ruta_cfg
-    for c in ('soffice', 'libreoffice',
-              r'C:\Program Files\LibreOffice\program\soffice.exe',
-              r'C:\Program Files (x86)\LibreOffice\program\soffice.exe'):
+    for c in ('soffice', 'libreoffice', '/usr/bin/soffice'):          # a PC where it is not on the PATH says so in LIBREOFFICE_PATH
         p = shutil.which(c) or (c if os.path.exists(c) else None)
         if p:
             return p

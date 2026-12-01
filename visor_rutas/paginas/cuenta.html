@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi cuenta – Fiber Budget</title>
+<style>
+  :root { color-scheme: dark; --fondo:#0f1420; --panel:#171e2e; --borde:#2a3550; --texto:#e8ecf5; --suave:#9aa6c0; --acento:#3b82f6; --error:#ff7b7b; --ok:#5fd38d; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--fondo); color:var(--texto); font:16px/1.4 system-ui, "Segoe UI", sans-serif; }
+  main { width:min(420px, 92vw); background:var(--panel); border:1px solid var(--borde); border-radius:14px; padding:28px 26px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  p.sub { margin:0 0 6px; color:var(--suave); font-size:14px; }
+  label { display:block; margin:14px 0 6px; font-size:14px; color:var(--suave); }
+  input { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--borde); background:#0f1420; color:var(--texto); font:inherit; }
+  input:focus { outline:2px solid var(--acento); outline-offset:1px; }
+  small { display:block; margin-top:4px; color:var(--error); min-height:16px; font-size:13px; }
+  .botones { display:flex; gap:10px; margin-top:18px; }
+  button, a.boton { flex:1; padding:12px; border:0; border-radius:9px; background:var(--acento); color:#fff; font:inherit; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; }
+  button.sec, a.sec { background:transparent; border:1px solid var(--borde); color:var(--texto); }
+  #msg { min-height:20px; margin-top:14px; font-size:14px; }
+  .aviso { background:#2a2410; border:1px solid #6b5a1c; color:#f2d98b; padding:10px 12px; border-radius:9px; font-size:14px; margin:12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mi cuenta</h1>
+  <p class="sub" id="quien">…</p>
+  <div class="aviso" id="aviso" hidden>Debe elegir una contraseña nueva para continuar.</div>
+  <form id="form" autocomplete="off">
+    <label for="actual">Contraseña actual</label>
+    <input id="actual" type="password" autocomplete="current-password" required>
+    <small id="e-actual"></small>
+    <label for="nueva">Contraseña nueva</label>
+    <input id="nueva" type="password" autocomplete="new-password" required>
+    <small id="e-password">Mínimo 10 caracteres, con letras y números.</small>
+    <label for="repetir">Repita la contraseña nueva</label>
+    <input id="repetir" type="password" autocomplete="new-password" required>
+    <div class="botones">
+      <button type="submit" id="guardar">Cambiar contraseña</button>
+      <a class="boton sec" href="/" id="volver">Volver</a>
+    </div>
+    <div id="msg" role="status"></div>
+  </form>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  (async () => {
+    const r = await fetch("/auth/yo"); const d = await r.json().catch(() => ({}));
+    if (!d.ok) { location.href = "/login"; return; }
+    $("quien").textContent = `${d.usuario.nombre} (${d.usuario.usuario || "—"}) · rol: ${d.usuario.rol}`;
+    $("aviso").hidden = !d.usuario.cambiar_password;
+    if (d.usuario.cambiar_password) $("volver").hidden = true;
+  })();
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    for (const k of ["actual", "password"]) $("e-" + k).textContent = k === "password" ? "Mínimo 10 caracteres, con letras y números." : "";
+    $("e-password").style.color = ""; $("msg").textContent = "";
+    if ($("nueva").value !== $("repetir").value) { $("e-password").style.color = "var(--error)"; $("e-password").textContent = "Las contraseñas nuevas no coinciden"; return; }
+    $("guardar").disabled = true;
+    try {
+      const r = await fetch("/auth/cambiar_password", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actual: $("actual").value, nueva: $("nueva").value }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) { location.href = "/"; return; }
+      for (const [k, v] of Object.entries(d.errores || {})) { const el = $("e-" + k); if (el) { el.style.color = "var(--error)"; el.textContent = v; } }
+      if (!d.errores) { $("msg").style.color = "var(--error)"; $("msg").textContent = d.error || "No se pudo cambiar la contraseña"; }
+    } catch (err) { $("msg").style.color = "var(--error)"; $("msg").textContent = "No se pudo conectar con el servidor"; }
+    $("guardar").disabled = false;
+  });
+</script>
+</body>
+</html>

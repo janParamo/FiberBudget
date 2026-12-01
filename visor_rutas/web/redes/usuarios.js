@@ -1,10 +1,10 @@
-/* Vista "Usuarios" del módulo de redes: lista, alta/edición (administradores), desactivar /
- * reactivar (borrado lógico) e historial de cada usuario. */
+/* Vista "Usuarios" del módulo de redes: lista, alta/edición con usuario y contraseña (administradores), resetear contraseña, desbloquear, desactivar /
+ * reactivar (borrado lógico), historial de cada usuario y la auditoría (quién hizo qué y cuándo). */
 (function () {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const CAMPOS = ["nombre", "correo", "rol", "persona_visor", "usuario_windows"];
+  const CAMPOS = ["nombre", "usuario", "password", "correo", "rol", "persona_visor", "usuario_windows"];
   let lista = [];
   let puedeAdministrar = false;
   let esSuper = false;                  // the super administrator is the only one who creates, changes or deactivates administrators
@@ -24,6 +24,7 @@
     puedeAdministrar = !!r.puede_administrar;
     esSuper = !!r.es_super;
     $("us-nuevo").hidden = !puedeAdministrar;
+    $("us-auditoria").hidden = !puedeAdministrar;
     const yo = Redes.estado && Redes.estado.usuario;
     $("us-yo").textContent = yo ? `Usted: ${yo.nombre} (${Redes.ROLES[yo.rol] || yo.rol})` +
       (puedeAdministrar ? (esSuper ? "" : " · los administradores los gestiona el super administrador") : " · solo un administrador puede cambiar usuarios") : "";
@@ -38,20 +39,26 @@
   function pintar() {
     $("us-filas").innerHTML = lista.map((u) => `<tr class="${u.activo ? "" : "inactivo"}">
       <td><span class="us-persona"><span class="avatar" style="--tono:${tono(u.nombre)}" aria-hidden="true">${esc(iniciales(u.nombre))}</span><b>${esc(u.nombre)}</b></span></td>
+      <td>${u.usuario ? esc(u.usuario) : '<span class="nota">sin acceso web</span>'}</td>
       <td><span class="rol rol-${esc(u.rol)}">${esc(Redes.ROLES[u.rol] || u.rol)}</span></td>
       <td>${esc(u.correo || "")}</td><td>${esc(u.persona_visor || "")}</td><td>${esc(u.usuario_windows || "")}</td>
-      <td>${u.activo ? '<span class="pastilla ok">Activo</span>' : `<span class="pastilla apagada">Desactivado</span> <span class="nota">${esc(Redes.fecha(u.borrado_en))}</span>`}</td>
+      <td>${u.ultimo_acceso ? esc(Redes.fecha(u.ultimo_acceso)) : '<span class="nota">nunca</span>'}</td>
+      <td>${u.activo ? '<span class="pastilla ok">Activo</span>' : `<span class="pastilla apagada">Desactivado</span> <span class="nota">${esc(Redes.fecha(u.borrado_en))}</span>`}
+        ${u.bloqueado ? '<span class="pastilla apagada" title="Demasiados intentos con contraseña mala">Bloqueado</span>' : ""}${u.cambiar_password ? ' <span class="nota" title="Debe elegir una contraseña nueva al entrar">cambiar contraseña</span>' : ""}</td>
       <td class="acciones">${puedeSobre(u) ? `
         <button type="button" class="btn-icono" data-us-editar="${u.id}" title="Editar datos"><svg><use href="#i-lapiz"/></svg></button>
         <button type="button" class="btn-icono" data-us-historial="${u.id}" title="Historial de cambios"><svg><use href="#i-reloj"/></svg></button>
+        ${u.usuario && u.activo ? `<button type="button" class="btn btn-chico" data-us-reset="${u.id}" title="Pone una contraseña temporal: la persona la cambia al entrar">Resetear contraseña</button>` : ""}
+        ${u.bloqueado ? `<button type="button" class="btn btn-chico" data-us-desbloquear="${u.id}">Desbloquear</button>` : ""}
         <button type="button" class="btn btn-chico" data-us-estado="${u.id}">${u.activo ? "Desactivar" : "Reactivar"}</button>` : ""}</td>
-    </tr>`).join("") || `<tr><td colspan="7" class="vacio">Sin usuarios</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="9" class="vacio">Sin usuarios</td></tr>`;
   }
 
   function abrirFormulario(usuario) {
     editando = usuario || null;
     $("us-modal-titulo").textContent = usuario ? `Editar usuario: ${usuario.nombre}` : "Nuevo usuario";
     CAMPOS.forEach((k) => { $("us-" + k).value = (usuario && usuario[k]) || (k === "rol" ? "lector" : ""); });
+    $("us-campo-password").hidden = !!usuario;                      // the first password is given when the person is created; later, «Resetear contraseña»
     [...$("us-rol").options].forEach((o) => { o.disabled = !esSuper && ADMINISTRADORES.includes(o.value); });          // an administrator cannot make administrators
     Redes.marcarErrores("us-", CAMPOS, null);
     Redes.estadoEn($("us-form-estado"), "");
@@ -64,7 +71,8 @@
     ev.preventDefault();
     const datos = {};
     CAMPOS.forEach((k) => { datos[k] = $("us-" + k).value; });
-    if (editando) Object.assign(datos, { id: editando.id, version: editando.version });
+    if (editando) { delete datos.password; Object.assign(datos, { id: editando.id, version: editando.version }); }
+    else if (!datos.password) delete datos.password;
     Redes.marcarErrores("us-", CAMPOS, null);
     Redes.estadoEn($("us-form-estado"), "Guardando…", "cargando");
     $("us-guardar").disabled = true;
@@ -93,6 +101,39 @@
     estado(`${usuario.nombre} ${activar ? "reactivado" : "desactivado"}`, "ok");
   }
 
+  async function resetear(usuario) {
+    const ok = await Redes.confirmar(`¿Resetear la contraseña de ${usuario.nombre}? Se le pone una contraseña temporal, se cierran sus sesiones y deberá elegir una nueva al entrar.`, "Resetear");
+    if (!ok) return;
+    const r = await Redes.llamar("resetear_password_usuario", { id: usuario.id });
+    if (!r.ok) { estado(r.error, "error"); return; }
+    await cargar();
+    // shown once: the administrator gives it to the person
+    window.prompt(`Contraseña temporal de ${usuario.nombre} (cópiela y entréguela; no se vuelve a mostrar):`, r.password_temporal || "");
+    estado(`Contraseña de ${usuario.nombre} reseteada`, "ok");
+  }
+
+  async function desbloquear(usuario) {
+    const r = await Redes.llamar("desbloquear_usuario", { id: usuario.id });
+    if (!r.ok) { estado(r.error, "error"); return; }
+    await cargar();
+    estado(`${usuario.nombre} desbloqueado`, "ok");
+  }
+
+  const aud = { filas: [] };
+  async function auditoria() {
+    $("modal-auditoria").hidden = false;
+    Redes.estadoEn($("aud-estado"), "Cargando…", "cargando");
+    const r = await Redes.llamar("auditoria", { limite: 300, accion: $("aud-accion").value || null, usuario_id: Number($("aud-usuario").value) || null });
+    if (!r.ok) { Redes.estadoEn($("aud-estado"), r.error, "error"); return; }
+    const accion = $("aud-accion").value, quien = $("aud-usuario").value;
+    $("aud-accion").innerHTML = '<option value="">Todo</option>' + r.acciones.map((a) => `<option value="${esc(a)}" ${a === accion ? "selected" : ""}>${esc(a.replace(/_/g, " "))}</option>`).join("");
+    $("aud-usuario").innerHTML = '<option value="">Todos</option>' + lista.filter((u) => u.usuario).map((u) => `<option value="${u.id}" ${String(u.id) === quien ? "selected" : ""}>${esc(u.usuario)}</option>`).join("");
+    const detalle = (d) => esc(Object.entries(d || {}).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "));
+    $("aud-filas").innerHTML = r.auditoria.map((f) => `<tr><td>${esc(Redes.fecha(f.creado_en))}</td><td>${esc(f.usuario || "—")}</td><td>${esc(String(f.accion).replace(/_/g, " "))}</td><td>${detalle(f.detalle)}</td><td>${esc(f.ip || "")}</td></tr>`).join("")
+      || '<tr><td colspan="5" class="vacio">Sin registros</td></tr>';
+    Redes.estadoEn($("aud-estado"), `${r.auditoria.length} registro${r.auditoria.length === 1 ? "" : "s"} (los más recientes primero)`);
+  }
+
   async function historial(usuario) {
     const r = await Redes.llamar("historial_usuario", { id: usuario.id });
     if (!r.ok) { estado(r.error, "error"); return; }
@@ -105,17 +146,24 @@
     $("us-recargar").addEventListener("click", cargar);
     $("us-nuevo").addEventListener("click", () => abrirFormulario(null));
     $("us-form").addEventListener("submit", guardar);
+    $("us-auditoria").addEventListener("click", auditoria);
+    $("aud-accion").addEventListener("change", auditoria);
+    $("aud-usuario").addEventListener("change", auditoria);
+    $("aud-cerrar").addEventListener("click", () => { $("modal-auditoria").hidden = true; });
+    $("modal-auditoria").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); $("modal-auditoria").hidden = true; } });
     $("us-cancelar").addEventListener("click", cerrarFormulario);
     $("us-cerrar").addEventListener("click", cerrarFormulario);
     $("modal-usuario").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); cerrarFormulario(); } });
     $("us-filas").addEventListener("click", (e) => {
-      const boton = e.target.closest("[data-us-editar], [data-us-historial], [data-us-estado]");
+      const boton = e.target.closest("[data-us-editar], [data-us-historial], [data-us-estado], [data-us-reset], [data-us-desbloquear]");
       if (!boton) return;
-      const id = Number(boton.dataset.usEditar || boton.dataset.usHistorial || boton.dataset.usEstado);
+      const id = Number(boton.dataset.usEditar || boton.dataset.usHistorial || boton.dataset.usEstado || boton.dataset.usReset || boton.dataset.usDesbloquear);
       const usuario = lista.find((u) => u.id === id);
       if (!usuario) return;
       if (boton.dataset.usEditar) abrirFormulario(usuario);
       else if (boton.dataset.usHistorial) historial(usuario);
+      else if (boton.dataset.usReset) resetear(usuario);
+      else if (boton.dataset.usDesbloquear) desbloquear(usuario);
       else cambiarEstado(usuario);
     });
   }

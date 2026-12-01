@@ -82,27 +82,23 @@ def test_the_checker_reports_a_tunnel_that_answers_with_its_own_page():
     assert filas["Dirección segura (https)"][0] is True
 
 
-def test_the_tunnel_files_do_not_leak_the_token_and_the_service_opens_it_only_when_configured():
-    bat = (RAIZ / "herramientas" / "iniciar_tunel_cloudflare.bat").read_text(encoding="utf-8")
-    assert "TUNNEL_TOKEN" in bat and "%~dp0cloudflared.exe" in bat and "tunnel --no-autoupdate run" in bat
-    assert not re.search(r"echo[^\r\n]*%(CLOUDFLARE_)?TUNNEL_TOKEN%", bat) and "--token" not in bat.replace("rem ", "")          # never on screen nor on the command line
+def test_no_tunnel_files_are_left_and_their_credentials_can_never_be_committed():
+    """Neither Cloudflare nor ngrok is used any more: the script, the guide and the launcher are gone, and the ignore lists keep the credentials out of Git and of the image."""
+    assert not (RAIZ / "herramientas" / "iniciar_tunel_cloudflare.bat").exists() and not (RAIZ / "docs" / "campo" / "CLOUDFLARE.md").exists()
     inicio = (RAIZ / "start_service.bat").read_text(encoding="utf-8")
-    assert "CLOUDFLARE_ACTIVAR" in inicio and 'if "%CF_TUNEL%"=="1" start' in inicio and inicio.index("CF_TUNEL") < inicio.index("uvicorn")      # opt-in (ngrok is the way in until the domain exists); the tunnel first, then the service
-    ignorado = (RAIZ / ".gitignore").read_text(encoding="utf-8", errors="replace")
-    assert "herramientas/cloudflared.exe" in ignorado and "herramientas/cloudflared/config.yml" in ignorado
-    ejemplo = (RAIZ / "herramientas" / "cloudflared" / "config.yml.ejemplo").read_text(encoding="utf-8")
-    assert "api.fiberbudget.com" in ejemplo and "http://127.0.0.1:8000" in ejemplo and "http_status:404" in ejemplo
-    assert "<ID_DEL_TUNEL>" in ejemplo                                                    # the example keeps placeholders; the real data lives in config.yml (ignored)
-    assert "--config" in bat and "cloudflared\\config.yml" in bat and "cloudflared\\config.yml" not in inicio             # a config file is used by the tunnel script; the service does not open it by itself
+    assert "CLOUDFLARE" not in inicio.upper() and "uvicorn" in inicio
+    git = (RAIZ / ".gitignore").read_text(encoding="utf-8", errors="replace")
+    docker = (RAIZ / ".dockerignore").read_text(encoding="utf-8", errors="replace")
+    for entrada in ("herramientas/cloudflared/", "herramientas/cloudflared.exe", ".cloudflared/", "cert.pem"):
+        assert entrada in git, entrada
+    for entrada in ("herramientas/cloudflared", "**/.cloudflared", "**/cert.pem", "**/*cloudflared*.json"):
+        assert entrada in docker, entrada
 
 
-def test_the_guides_cover_both_phones_and_the_steps_of_the_tunnel():
+def test_the_guide_covers_both_phones():
     guia = (RAIZ / "docs" / "campo" / "GUIA_TECNICOS.md").read_text(encoding="utf-8")
     for texto in ("Android", "iPhone", "Safari", "Agregar a pantalla de inicio", "Instalar app", "Trazar cable", "Sin señal", "Cerrar la jornada", "https://"):
         assert texto in guia, texto
-    nube = (RAIZ / "docs" / "campo" / "CLOUDFLARE.md").read_text(encoding="utf-8")
-    for texto in ("CLOUDFLARE_TUNNEL_TOKEN", "CAMPO_URL_PUBLICA", "herramientas\\cloudflared.exe", "verificar_campo.py", "api.fiberbudget.com", "127.0.0.1:8000"):
-        assert texto in nube, texto
     assert "App de campo (técnicos con el teléfono)" in (RAIZ / "README.md").read_text(encoding="utf-8")
 
 
@@ -123,9 +119,8 @@ def test_the_phone_warns_about_an_address_without_https(mundo):
         asyncio.run(correr(puerto))
 
 
-def test_no_test_opens_an_ngrok_tunnel():
-    """The conftest replaces ngrok: starting the app in a test never spends the bandwidth of the real address."""
-    import asyncio
-    import ngrok
-    forwarder = asyncio.run(ngrok.forward("127.0.0.1:1", domain="x.ngrok-free.dev"))
-    assert forwarder.url() == "https://sin-tunel.invalid"
+def test_the_service_has_no_ngrok_anymore():
+    """The service is reached by the internal network: no tunnel is opened and the setting does not exist."""
+    import config
+    import main as main_
+    assert not hasattr(main_, "ngrok") and "ngrok_domain" not in config.Settings.__dataclass_fields__

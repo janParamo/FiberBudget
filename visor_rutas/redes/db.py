@@ -76,3 +76,59 @@ def conectar(dbname: str | None = None, params: dict[str, Any] | None = None) ->
                                 f"{str(exc).strip().splitlines()[0][:160]}") from None
     con.autocommit = True
     return con
+
+
+# --------------------------------------------------------------------------- pool de conexiones (el servidor web: varios usuarios a la vez)
+POOL_MIN_POR_DEFECTO = 2
+POOL_MAX_POR_DEFECTO = 10
+MARGEN_CONEXIONES = 10        # lo que se deja libre de max_connections para el visor Visio/KMZ, los respaldos, pgAdmin y el administrador
+
+
+def _entero_env(nombre: str, defecto: int) -> int:
+    try:
+        return max(1, int(os.getenv(nombre, "").strip() or defecto))
+    except ValueError:
+        return defecto
+
+
+def tamano_pool(max_conexiones_servidor: int | None = None, reservadas: int = 3) -> tuple[int, int]:
+    """(mínimo, máximo) del pool: REDES_POOL_MIN / REDES_POOL_MAX del .env (2 y 10), sin pasar de lo que PostgreSQL permite
+    (max_connections − reservadas del superusuario − MARGEN_CONEXIONES). Nunca menos de 1."""
+    minimo = _entero_env("REDES_POOL_MIN", POOL_MIN_POR_DEFECTO)
+    maximo = max(minimo, _entero_env("REDES_POOL_MAX", POOL_MAX_POR_DEFECTO))
+    if max_conexiones_servidor:
+        tope = max(1, max_conexiones_servidor - reservadas - MARGEN_CONEXIONES)
+        if maximo > tope:
+            import logging
+            logging.getLogger(__name__).warning("Redes: REDES_POOL_MAX=%s exceeds what PostgreSQL allows (max_connections=%s); using %s", maximo, max_conexiones_servidor, tope)
+            maximo = tope
+        minimo = min(minimo, maximo)
+    return minimo, maximo
+
+
+def crear_pool(params: dict[str, Any] | None = None) -> Any:
+    """ConnectionPool (psycopg_pool) con las mismas opciones que `conectar`: filas dict, autocommit, search_path y statement_timeout.
+    RedesNoDisponible si no hay base o no se puede conectar."""
+    from psycopg_pool import ConnectionPool
+    p = dict(params or parametros())
+    if not p.get("dbname"):
+        raise RedesNoDisponible("El módulo de redes necesita la base Presupuesto_visio (VISIO_DB_NAME vacío en el .env)")
+    try:
+        with psycopg.connect(**p, connect_timeout=5) as sonda:           # how many connections the server allows
+            maximo_servidor = int(sonda.execute("SHOW max_connections").fetchone()[0])
+            reservadas = int(sonda.execute("SHOW superuser_reserved_connections").fetchone()[0])
+    except psycopg.Error as exc:
+        raise RedesNoDisponible(f"No se pudo conectar con la base de redes ({p['dbname']}): {str(exc).strip().splitlines()[0][:160]}") from None
+    minimo, maximo = tamano_pool(maximo_servidor, reservadas)
+
+    def _preparar(con: psycopg.Connection) -> None:
+        con.autocommit = True
+
+    pool = ConnectionPool(kwargs={**p, "connect_timeout": 5, "row_factory": dict_row, "options": "-c statement_timeout=30000 -c search_path=redes,public"},
+                          min_size=minimo, max_size=maximo, configure=_preparar, timeout=15, name="redes", open=False)
+    try:
+        pool.open(wait=True, timeout=10)
+    except Exception as exc:                                             # noqa: BLE001
+        pool.close()
+        raise RedesNoDisponible(f"No se pudo abrir el pool de conexiones ({p['dbname']}): {str(exc).strip().splitlines()[0][:160]}") from None
+    return pool

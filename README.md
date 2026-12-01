@@ -1,5 +1,7 @@
 # Fiber Budget Service
 
+> **Despliegue en la VM (versión web, `http://10.0.40.154:5730`, login, respaldos, `actualizar.sh`): [`DESPLIEGUE.md`](DESPLIEGUE.md).**
+
 FastAPI service that receives a ticket from n8n, finds the connection point (nearest
 mufa or reserva in the KMZ data, backed by the Visio network), gets the street route
 from Google Directions, calculates quantities, and fills the company's Excel template. The workbook is the source
@@ -9,7 +11,7 @@ of truth for prices, formulas and layout.
 
 ```
 fiber_budget/
-├── main.py               # FastAPI app, routes (/presupuesto, /origen), ngrok tunnel
+├── main.py               # FastAPI app, routes (/presupuesto, /origen), login and the web viewer
 ├── visor_api.py          # /visor/*: the route viewer on other computers (own X-Visor-Key)
 ├── db.py                 # PostGIS (KMZ): connection point, mufa chain, poles, route mufas
 ├── routing.py            # Google Directions client (with retry/backoff)
@@ -22,7 +24,7 @@ fiber_budget/
 ├── mapa_ruta.py          # Satellite route map (Esri tiles + Pillow)
 ├── config.py             # Env vars, logging, rules loader
 ├── business_rules.yaml   # Quantity rules and stable template labels only
-├── start_service.bat     # Windows loopback/Uvicorn launcher (also opens the Cloudflare tunnel when CLOUDFLARE_ACTIVAR=1)
+├── start_service.bat     # Windows Uvicorn launcher for a development PC (API_HOST / API_PORT of the .env)
 ├── Visor de rutas.bat    # launcher of the desktop viewer (no console)
 ├── requirements.txt
 ├── .env.example
@@ -30,9 +32,9 @@ fiber_budget/
 ├── visor_rutas/          # The desktop viewer, the network module (redes/) and the field app (campo_web/)
 ├── red_fibra/            # Visio importer, SQLite copy, PostgreSQL publisher,
 │                         # reporte_emparejamiento.py (KMZ mufas vs Visio, Excel for Planta Externa)
-├── Dockerfile, docker-compose.yml, docker/   # Run the service in a container on a Linux VM (docker/LEEME.md)
+├── Dockerfile, docker-compose.yml, docker/, actualizar.sh   # Run the service in a container on a Linux VM (DESPLIEGUE.md, docker/LEEME.md)
 ├── herramientas/         # Support scripts, not part of the service: build_visor.bat + empaquetar_visor.py + instalador_visor.iss
-│                         # (VisorRutas.exe / .zip), iniciar_tunel_cloudflare.bat + cloudflared/, verificar_campo.py,
+│                         # (VisorRutas.exe / .zip), respaldo_diario.sh (daily pg_dump, 7 days), verificar_campo.py,
 │                         # cargar_kmz.py (KMZ -> red_puntos / red_lineas), almacen_sincronizar.py (files <-> database)
 ├── datos/                # Everything that is not code and is not published (see datos/LEEME.md): kmz/, visio/ (the original diagrams),
 │                         # rutas_de_fusion/, campo/ (photos) and cache/ (odg, diagramas, kmz, iconos_google; refilled from the database)
@@ -75,20 +77,16 @@ If your primary key column is not `id`, change it in `db.py`.
 ## Run
 
 ```bash
-python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
+python -m uvicorn main:app --host 127.0.0.1 --port 5730 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
 ```
 
-On Windows, use `start_service.bat`; it activates `.venv`, reads `API_HOST` and
-`API_PORT` from the validated settings, and starts one Uvicorn worker. The
-defaults bind only to loopback, so the ngrok tunnel is the only network entry
-point. The service validates credentials at startup and removes expired Excel
-files and maps without deleting the ticket idempotency index. Application logs
-rotate at 5 MB with three backups in `LOG_FILE`.
-
-The ngrok tunnel starts and stops with the service (Python SDK, inside the app's
-lifespan): it forwards `NGROK_DOMAIN` to `API_HOST:API_PORT` using `NGROK_AUTHTOKEN`.
-Leave `NGROK_DOMAIN` empty to run without a tunnel. Restart `start_service.bat`
-after changing code or `.env`; `business_rules.yaml` is read on every request.
+On Windows (a development PC), use `start_service.bat`; it activates `.venv`, reads `API_HOST` and
+`API_PORT` of the `.env` and starts one Uvicorn worker. On the server (the VM) the service runs in Docker
+and listens on `0.0.0.0:5730` (`ESCUCHAR_EN` / `PUERTO` of the `.env`): the people enter from the browser, through the VPN, at
+`http://<IP of the VM>:5730` and sign in with their user and password. See [`DESPLIEGUE.md`](DESPLIEGUE.md). There is no tunnel of any kind.
+The service validates credentials at startup and removes expired Excel files and maps without deleting the ticket idempotency index.
+Application logs rotate at 5 MB with three backups in `LOG_FILE`. Restart the service after changing code or `.env`;
+`business_rules.yaml` is read on every request.
 
 ## Test
 
@@ -449,7 +447,7 @@ Errors use `{"error": "...", "detail": "..."}`. For example, a 401 response is
 Programa local de Windows para ver en un mapa la ruta que usaría el presupuesto y, desde el
 menú ☰, generar presupuestos para revisarlos. La interfaz es HTML + Leaflet dentro de una
 ventana **pywebview** (motor WebView2 de Windows); la ventana Tkinter anterior queda como
-respaldo. No usa el servidor FastAPI, ngrok, puertos ni navegador externo: funciona con la API
+respaldo. No usa el servidor FastAPI, puertos ni navegador externo: funciona con la API
 encendida o apagada. Los presupuestos del visor se guardan solo en `output/visor/`, **nunca**
 en `budget_index.json` ni en el resto de `output/`, y no se envían a nadie. Consulta las bases
 (KMZ/PostGIS y Visio) y Google Directions con las credenciales del mismo `.env`.
@@ -470,7 +468,7 @@ visor_rutas/
 │                         # estimación, output/visor, caché de rutas de Google, resumen del Excel
 ├── excel_html.py    # hoja del Excel generado -> tabla HTML (valores, nunca fórmulas)
 ├── ventana_web.py   # ventana pywebview + Api para JavaScript (modo local, o remoto con remoto.py)
-├── remoto.py        # ProveedorRemoto: los mismos métodos de Api, pedidos a /visor/* por ngrok
+├── remoto.py        # ProveedorRemoto: los mismos métodos de Api, pedidos a /visor/* por la red interna
 ├── config_visor.py  # %APPDATA%\VisorRutas\config.json: modo, URL y clave (cifrada con DPAPI)
 ├── remoto_main.py   # arranque de VisorRutas.exe (siempre remoto; avisa si falta WebView2)
 ├── kmz_capas.py     # KMZ de la red -> caché del panel Lugares (python -m visor_rutas.kmz_capas)
@@ -1063,7 +1061,7 @@ limpieza de la API no entra en esa carpeta y la del visor no toca `output/` ni
 - **Revisar:** conteos con color (nuevo verde, modificado naranja, eliminado rojo), lista filtrable por clase, carpeta y nombre, el mapa con los mismos colores (clic en una fila vuela al elemento) y casilla para aceptar o rechazar cada cambio o grupos enteros («Aceptar / Rechazar los mostrados»). Lo **eliminado empieza rechazado**; si el archivo no trae más del 20 % de la red, un aviso lo dice. En el árbol de Lugares el archivo aparece como **Importados (pendientes)** con su nombre.
 - **Aplicar a la red:** el archivo KMZ no se modifica. Lo modificado o eliminado de un elemento del KMZ queda en **Cambios al KMZ** (migración 012; se ve en el mapa y se deshace igual) y lo nuevo en la capa **Importados (aplicados)**. Todo guarda lo que había antes: **Revertir** deshace la **última** importación aplicada (las demás, de la más nueva a la más vieja). Queda el historial (archivo, md5, quién, cuándo, conteos).
 - **Publicar en el presupuesto** (solo administradores, botón aparte después de aplicar): inserta lo nuevo en `red_puntos` / `red_lineas` con `tabla_origen = 'visor'`, actualiza lo modificado y borra lo eliminado, **en una transacción** y guardando las filas de antes; **Revertir la publicación** las deja exactamente como estaban (con sus ids). La categoría sale del nombre de la carpeta (igual a una que ya existe, en singular o plural; mufas, reservas y postes por sus palabras); lo que no tiene equivalente o no se encuentra en el presupuesto **no se toca** y el reporte lo lista. Hasta publicar, el presupuesto sigue usando la red como estaba.
-- **Límites:** el archivo viaja en base64 (hasta 30 MB); en modo remoto un KMZ completo pesa unos 27 MB y la subida por ngrok puede tardar (la fase 7 le da un endpoint de subida propio). Los polígonos se importan y se aplican, pero no se publican. No se comparan los elementos de la red base (proyectos de Visio).
+- **Límites:** el archivo viaja en base64 (hasta 30 MB); en modo remoto un KMZ completo pesa unos 27 MB y la subida puede tardar (la fase 7 le da un endpoint de subida propio). Los polígonos se importan y se aplican, pero no se publican. No se comparan los elementos de la red base (proyectos de Visio).
 
 **Modo remoto para todo lo nuevo (visor v2, fase 7):** `VisorRutas.exe` (sin Python ni bases en esa PC) hace lo mismo que el visor local, todo por `/visor/*` con la X-Visor-Key y los permisos de la persona de la clave (un lector solo tiene sus propios lugares; importar KMZ, editar el KMZ, crear proyectos y la ruta de fusión piden ser editor; publicar en el presupuesto, administrador).
 
@@ -1178,9 +1176,8 @@ Pruebas:
 ## Visor para otros usuarios
 
 Otras personas usan el mismo visor como programa (`VisorRutas.exe`) **sin acceso a las bases
-de datos ni a Google**: su visor llama a la API de esta PC por la URL pública de ngrok y esta PC
-hace todos los cálculos con el código que ya existe. No se abren puertos ni se toca el firewall;
-el acceso es solo por el túnel de ngrok que abre `start_service.bat`. **Si el servicio está
+de datos ni a Google**: su visor llama a la API del servidor por su dirección interna (`http://<IP>:5730`) y el servidor
+hace todos los cálculos con el código que ya existe. Es la forma de transición: la versión web (navegador + login) la reemplaza. **Si el servicio está
 apagado, el visor de los demás dice "No se pudo conectar con el servidor de presupuestos".**
 
 **Cómo funciona**
@@ -1218,19 +1215,18 @@ apagado, el visor de los demás dice "No se pudo conectar con el servidor de pre
     **Probar conexión** (`GET /visor/info`) y Guardar. En esta PC se puede elegir *Local* o
     *Remoto*; el `.exe` siempre es remoto y la primera vez abre esta pantalla.
   - Barra inferior (derecha): modo, servidor y fecha de la red Visio, p. ej. *Remoto ·
-    broken-snowy-credibly.ngrok-free.dev · red Visio 05/10/2026*. Clic: configuración.
+    servidor · red Visio 05/10/2026*. Clic: configuración.
   - En remoto los Excel/PDF se descargan a `%TEMP%\VisorRutas\descargas` al verlos; las hojas se
     dibujan en la PC del usuario (`excel_html.py`), y *Abrir en Excel* abre esa copia. *Guardar
     como…* la guarda donde el usuario quiera.
   - Las capas de red también funcionan en remoto: cada movimiento del mapa con una capa
-    encendida es una consulta por ngrok (no cuentan para el límite; el plan gratuito de ngrok
-    tiene su propio límite mensual de peticiones).
+    encendida es una consulta al servidor (no cuentan para el límite).
 
 **Agregar o quitar una persona** (en el `.env` de esta PC; no hace falta reiniciar el servicio):
 1. Genere una clave: `.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(24))"`
 2. Agréguela a `VISOR_API_KEYS`, con el nombre que saldrá en el log:
    `VISOR_API_KEYS=jan:Xy3...,maria:Q9k...`
-3. Mándele a esa persona `VisorRutas.zip`, la URL (`https://<NGROK_DOMAIN>`) y **su** clave
+3. Mándele a esa persona `VisorRutas.zip`, la URL (`http://<IP del servidor>:5730`) y **su** clave
    (por un canal privado).
 4. Para quitarla, borre su `nombre:clave` de la línea; su visor empieza a recibir 401 de inmediato.
    Para desactivar el visor remoto de todos, deje `VISOR_API_KEYS=` vacío.
@@ -1257,7 +1253,7 @@ apagado, el visor de los demás dice "No se pudo conectar con el servidor de pre
    administrador). Registro de errores: `%LOCALAPPDATA%\VisorRutas\visor.log`.
 
 **Probar el modo remoto en esta PC:** ☰ → Configuración → *Remoto*, URL `http://127.0.0.1:8000`
-(o la de ngrok) y una clave de `VISOR_API_KEYS`; o `.venv\Scripts\python.exe -m visor_rutas.remoto_main`.
+(o la del servidor) y una clave de `VISOR_API_KEYS`; o `.venv\Scripts\python.exe -m visor_rutas.remoto_main`.
 
 Pruebas: `Pruebas/test_visor_api.py` (401/404, mismo resultado que `calcular_ruta`, 429, archivos
 solo de `output/visor`, `ProveedorRemoto` contra la API de prueba = proveedor local, log sin
@@ -1346,7 +1342,7 @@ Al generar una ruta de fusión, el visor lee los splitters dibujados en los diag
 Una PWA (página instalable) que sirve esta misma API en `/campo/`: los técnicos registran **postes, mufas, reservas, solitarias, clientes y cables** desde Android o iPhone, con GPS y fotos, y el visor los ve **en tiempo real** para revisarlos, corregirlos y aprobarlos. No toca `/presupuesto` ni n8n.
 - **Para el técnico:** `docs/campo/GUIA_TECNICOS.md` (instalar en Android e iPhone, registrar, trazar cables, sin señal, problemas comunes). Es corta; se puede imprimir o mandar por WhatsApp.
 - **Interfaz (teléfono y tablet):** inspirada en Map Marker: mapa a pantalla completa, barra flotante (menú, filtro, lista, buscar, compartir), botón **＋** con mira central para ubicar puntos (el GPS se usa si la mira queda sobre él; si no, queda «marcado en el mapa»), cables punto por punto (el punto elegido sigue al centro del mapa; ＋ − ‹ › y guardar) o grabando el recorrido caminando, tarjeta inferior al tocar algo (editar, copiar, cómo llegar, eliminar), lista Explorar/Organizar con filtro, búsqueda por nombre o coordenadas, exportar a KML/KMZ/CSV y pantalla de **Ajustes** (tema, texto, formato de coordenadas, unidades, fotos, grabación). En tablets (≥ 820 px) los formularios salen en un panel lateral. Código en visor_rutas/campo_web/ (captura.js, editor.js, lista.js, menu.js, ajustes.js, exportar.js). Sin polígonos, círculos ni captura del mapa (no hay dónde guardarlos).
-- **Dirección con HTTPS:** sin HTTPS el teléfono no da el GPS ni instala la app. **Hoy se usa la de ngrok** (`CAMPO_URL_PUBLICA=https://<NGROK_DOMAIN>` en `.env`; la primera vez en cada teléfono ngrok muestra un aviso «Visit Site»). El túnel de Cloudflare (`docs/campo/CLOUDFLARE.md`, `herramientas/iniciar_tunel_cloudflare.bat`) está preparado pero **no se usa hasta que se compre el dominio** `fiberbudget.com`; entonces: `cloudflared tunnel route dns`, `CAMPO_URL_PUBLICA=https://api.fiberbudget.com` y `CLOUDFLARE_ACTIVAR=1` en `.env`. `herramientas/verificar_campo.py <URL> <clave>` comprueba que todo responda desde cualquier dirección.
+- **Dirección con HTTPS:** sin HTTPS el teléfono no da el GPS ni instala la app. **Llega en la fase 8** (certificado interno o autofirmado, `CAMPO_URL_PUBLICA` en `.env`); ya no se usan túneles.
 - **Dar de alta a un técnico:** agregar `nombre:clave` a **`CAMPO_API_KEYS`** en `.env` (se relee sola, sin reiniciar; una clave por persona: `python -c "import secrets; print(secrets.token_urlsafe(24))"`). Esa clave abre **solo** la app de campo (`/campo` y `/visor/campo/*`); el resto de `/visor/*` (rutas con Google, presupuestos, KMZ, redes) le responde 401. La persona se crea sola con el rol **Técnico de campo** la primera vez que entra (no hace falta ir a Usuarios). Quien revisa desde el visor sigue con su clave de `VISOR_API_KEYS`, que también abre la app. No uses el mismo nombre en las dos listas para un técnico: quien tiene clave del visor se crea como siempre («lector»). Un técnico solo crea y edita **sus** puntos pendientes; administradores y editores revisan (vista **Campo** del menú, capa «Levantamiento de campo» en Lugares).
 - **Descargar esta zona** (menú ☰, `campo_web/zona.js`): guarda en el teléfono los mosaicos del mapa visible (Esri; de unos 5 a 60 MB, la app avisa cuántos son antes) en la cache `campo-zonas` —que el service worker consulta primero y nunca recorta— y la red existente (mufas y postes) de esa zona. Hasta 2 500 mosaicos por zona y 8 000 en total; las zonas se ven en el mismo menú y se borran una a una. OpenStreetMap está excluido (no permite descargas masivas). Pruebas: `test_campo_zona.py`.
 - **Revisar:** aprobar un **poste o mufa** lo crea en la red base (o en un proyecto) con historial; un **cable** se aprueba como cable real si empieza y termina a ≤ 20 m de un poste o mufa del proyecto; reservas, solitarias, clientes y otros (y cualquier cable) pueden ir a **Mis lugares**. Rechazar pide un motivo que el técnico lee en su lista.

@@ -25,11 +25,16 @@ import zipfile
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
+try:                                              # the destination comes from the .env of the project
+    from dotenv import load_dotenv
+    load_dotenv(RAIZ / ".env")
+except ImportError:
+    pass
 ZIP = RAIZ / "VisorRutas.zip"
 SALIDA = RAIZ / "actualizaciones"
 
-DESTINO = "jparamo@10.0.40.154"                  # usuario@VM
-PUERTO = "5730"                                  # puerto SSH de la VM
+DESTINO = ""                                     # usuario@VM: se escribe en VISOR_PUBLICAR_DESTINO del .env (o --destino); nada de IPs en el código
+PUERTO = "22"                                    # puerto SSH de la VM (VISOR_PUBLICAR_PUERTO si es otro)
 CARPETA = "~/fiber_budget/actualizaciones"       # carpeta de la VM que el servicio ofrece a los visores
 
 
@@ -83,6 +88,8 @@ def main() -> None:
     if args.solo_preparar:
         print("Preparado en", SALIDA)
         return
+    if not args.destino:
+        raise SystemExit("Falta el destino: escriba usuario@servidor en VISOR_PUBLICAR_DESTINO (.env) o use --destino")
     subir(SALIDA, args.destino, args.puerto, args.carpeta)
     print(f"\nPublicado: la versión {datos['version']} llegará a cada persona la próxima vez que abra el visor.")
 

@@ -1,4 +1,4 @@
-"""/visor/*: the desktop route viewer used from OTHER computers (remote mode), through ngrok.
+"""/visor/*: the desktop route viewer used from OTHER computers (remote mode), through the internal network.
 
 The other PC has no databases, Google key or LibreOffice: its viewer (visor_rutas/remoto.py)
 calls these endpoints and this PC computes everything with the very same code as the local
@@ -126,9 +126,26 @@ class Limitador:
 limitador = Limitador()
 
 
+def persona_de_sesion(request: Request) -> str | None:
+    """«#id:N» for the web session of the cookie (the person logged in to the web version), or None. The same endpoints serve the viewer .exe (X-Visor-Key) and the browser."""
+    token = request.cookies.get("fb_sesion")
+    if not token:
+        return None
+    from visor_rutas import auth
+    try:
+        usuario = servicio_redes().con_conexion(lambda con: auth.usuario_de_sesion(con, token))
+    except Exception as exc:                                    # noqa: BLE001 - without the database the session cannot be checked
+        log.warning("Visor API: the web session could not be checked (%s)", type(exc).__name__)
+        return None
+    return f"#id:{usuario['id']}" if usuario else None
+
+
 def persona_visor(request: Request, x_visor_key: str | None = Header(default=None)) -> str:
-    """The person owning the X-Visor-Key (401 otherwise); 404 when the remote viewer is disabled. A deactivated user, and the roles «guest» and «prueba» outside what they
+    """The person owning the X-Visor-Key, or the one of the web session (cookie) when no key is sent (401 otherwise); 404 when the remote viewer is disabled and there is no session. A deactivated user, and the roles «guest» and «prueba» outside what they
     may use, are refused (403): see `rol_de_persona` and `permitido`."""
+    if not x_visor_key and (sesion := persona_de_sesion(request)):
+        _revisar_rol(sesion, request.method, request.url.path)
+        return sesion
     claves = claves_visor()
     if not claves:
         raise HTTPException(status_code=404, detail="Not Found")
@@ -218,9 +235,11 @@ def _dueno(clave: str | None, claves: dict[str, str]) -> str | None:
     return None
 
 
-def persona_de_campo(x_visor_key: str | None = Header(default=None)) -> str:
-    """The person of the key for the FIELD app: a technician's key (CAMPO_API_KEYS) or a viewer key (VISOR_API_KEYS: whoever reviews the
-    field work from the desktop viewer). 404 when neither list has keys; 401 for a wrong or missing key."""
+def persona_de_campo(request: Request, x_visor_key: str | None = Header(default=None)) -> str:
+    """The person of the key for the FIELD app: a technician's key (CAMPO_API_KEYS), a viewer key (VISOR_API_KEYS: whoever reviews the
+    field work from the desktop viewer) or the web session (cookie). 404 when neither list has keys and there is no session; 401 for a wrong or missing key."""
+    if not x_visor_key and (sesion := persona_de_sesion(request)):
+        return sesion
     visor, campo = claves_visor(), claves_campo()
     if not visor and not campo:
         raise HTTPException(status_code=404, detail="Not Found")
@@ -284,7 +303,7 @@ def servicio_redes() -> Any:
     with _api_lock:
         if _servicio_redes is None:
             from visor_rutas.redes.api import ServicioRedes
-            _servicio_redes = ServicioRedes()
+            _servicio_redes = ServicioRedes.compartido()
         return _servicio_redes
 
 
@@ -449,19 +468,19 @@ def masivas_iniciar(pedido: MasivasIniciarPedido, persona: str = Depends(persona
 
 
 @router.get("/masivas/{lote}")
-def masivas_estado(lote: str = PathParam(pattern=r"^[0-9-]{1,30}$"), desde: int = Query(default=0, ge=0), persona: str = Depends(persona_visor)) -> dict[str, Any]:
+def masivas_estado(lote: str = PathParam(pattern=r"^[0-9a-f-]{1,40}$"), desde: int = Query(default=0, ge=0), persona: str = Depends(persona_visor)) -> dict[str, Any]:
     with _registro(persona, "masivas.estado") as estado:
         return _resultado_ok(_para_remoto(api_local().masivas_estado(lote, desde)), estado)
 
 
 @router.post("/masivas/{lote}/cancelar")
-def masivas_cancelar(lote: str = PathParam(pattern=r"^[0-9-]{1,30}$"), persona: str = Depends(persona_visor)) -> dict[str, Any]:
+def masivas_cancelar(lote: str = PathParam(pattern=r"^[0-9a-f-]{1,40}$"), persona: str = Depends(persona_visor)) -> dict[str, Any]:
     with _registro(persona, "masivas.cancelar") as estado:
         return _resultado_ok(_para_remoto(api_local().masivas_cancelar(lote)), estado)
 
 
 @router.post("/masivas/{lote}/pdf")
-def masivas_pdf(lote: str = PathParam(pattern=r"^[0-9-]{1,30}$"), cuales: str = Query(default="ambos", pattern=r"^(aprobados|desaprobados|ambos)$"),
+def masivas_pdf(lote: str = PathParam(pattern=r"^[0-9a-f-]{1,40}$"), cuales: str = Query(default="ambos", pattern=r"^(aprobados|desaprobados|ambos)$"),
                 persona: str = Depends(persona_visor)) -> dict[str, Any]:
     """Starts the PDF of the aprobados, the desaprobados or both of a finished batch (background; progress in the batch state)."""
     with _registro(persona, "masivas.pdf") as estado:
@@ -469,7 +488,7 @@ def masivas_pdf(lote: str = PathParam(pattern=r"^[0-9-]{1,30}$"), cuales: str = 
 
 
 @router.post("/masivas/{lote}/descargar")
-def masivas_descargar(lote: str = PathParam(pattern=r"^[0-9-]{1,30}$"), tipo: str = Query(default="xlsx", pattern=r"^(xlsx|pdf)$"),
+def masivas_descargar(lote: str = PathParam(pattern=r"^[0-9a-f-]{1,40}$"), tipo: str = Query(default="xlsx", pattern=r"^(xlsx|pdf)$"),
                       persona: str = Depends(persona_visor)) -> dict[str, Any]:
     """The budgets of a finished batch as a .zip (base64): the Excel files or, with tipo=pdf, the PDFs."""
     with _registro(persona, "masivas.descargar") as estado:
@@ -596,13 +615,13 @@ def pdf_convertir(pedido: PdfPedido, persona: str = Depends(persona_visor)) -> d
 
 
 @router.get("/pdf/{trabajo}")
-def pdf_estado(trabajo: str = PathParam(pattern=r"^[0-9-]{1,30}$"), persona: str = Depends(persona_visor)) -> dict[str, Any]:
+def pdf_estado(trabajo: str = PathParam(pattern=r"^[0-9a-f-]{1,40}$"), persona: str = Depends(persona_visor)) -> dict[str, Any]:
     with _registro(persona, "pdf.estado") as estado:
         return _resultado_ok(_para_remoto(api_local().pdf_estado(trabajo)), estado)
 
 
 @router.post("/pdf/{trabajo}/descargar")
-def pdf_descargar(trabajo: str = PathParam(pattern=r"^[0-9-]{1,30}$"), persona: str = Depends(persona_visor)) -> dict[str, Any]:
+def pdf_descargar(trabajo: str = PathParam(pattern=r"^[0-9a-f-]{1,40}$"), persona: str = Depends(persona_visor)) -> dict[str, Any]:
     """The PDFs of a finished conversion as a .zip (base64)."""
     with _registro(persona, "pdf.descargar") as estado:
         return _resultado_ok(_para_remoto(api_local().pdf_descargar(trabajo)), estado)

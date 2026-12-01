@@ -438,7 +438,7 @@ def importar(con: Any, actor: dict[str, Any], *, datos: str = "", nombre: str = 
     _exigir_editor(actor)
     if subida_id:
         try:
-            nombre_subido, crudo = subidas.almacen.tomar(subida_id)
+            nombre_subido, crudo = subidas.almacen.tomar(subida_id, actor.get("id"))
         except subidas.ErrorSubida as exc:
             raise DatosInvalidos({"archivo": str(exc)}) from None
         nombre = nombre or nombre_subido

@@ -31,7 +31,7 @@ def test_the_page_and_its_files_are_served_but_nothing_else(mundo):
         r = c.get(f"/cuadrilla/{archivo}")
         assert r.status_code == 200 and tipo in r.headers["content-type"], archivo
     for malo in ("../../.env", "..%2f..%2f.env", "%2e%2e/main.py", "lib/leaflet/leaflet.js.map", "no_existe.js", "C:/Windows/win.ini", "../planificacion_web/planificacion.js"):
-        assert c.get(f"/cuadrilla/{malo}").status_code == 404, malo
+        assert c.get(f"/cuadrilla/{malo}").status_code in (401, 404), malo        # 401: a path that normalises outside the page is not exempt from the login either
     assert c.get("/planificacion/planificacion.js").status_code == 200                              # the other app still works
 
 

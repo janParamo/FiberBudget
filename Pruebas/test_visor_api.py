@@ -360,3 +360,11 @@ def test_diagram_search_goes_through_the_server_like_the_local_one(entorno, tmp_
     n = len(pedidos)
     assert remota.buscar_en_diagrama("no-es-md5", "x")["ok"] is False and len(pedidos) == n
     assert cliente.get("/visor/diagrama/no-es-md5/buscar", headers=JAN).status_code == 422
+
+
+def test_the_server_address_of_the_viewer_without_scheme():
+    from visor_rutas import config_visor
+    assert config_visor.normalizar_url("10.0.40.154:5730/") == "http://10.0.40.154:5730"
+    assert config_visor.normalizar_url("localhost") == "http://localhost"
+    assert config_visor.normalizar_url("servidor.empresa.com") == "https://servidor.empresa.com"
+    assert config_visor.normalizar_url("http://10.0.40.154:5730") == "http://10.0.40.154:5730"

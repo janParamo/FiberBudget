@@ -26,7 +26,7 @@
   /* JSON (o el cuerpo crudo de una foto) con la clave. Lanza ErrorApi: estado 0 = sin conexión. */
   async function pedir(metodo, ruta, cuerpo, opciones) {
     const o = opciones || {};
-    const cabeceras = { "X-Visor-Key": clave(), "ngrok-skip-browser-warning": "1" };
+    const cabeceras = { "X-Visor-Key": clave() };
     let body;
     if (o.crudo) { body = cuerpo; cabeceras["Content-Type"] = o.tipo || "application/octet-stream"; }
     else if (cuerpo !== undefined) { body = JSON.stringify(cuerpo); cabeceras["Content-Type"] = "application/json"; }

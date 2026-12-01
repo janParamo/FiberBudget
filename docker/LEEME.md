@@ -1,6 +1,8 @@
 # Despliegue con Docker
 
-El servicio de presupuestos (API de n8n, visor remoto y app de campo) en un contenedor, en una VM Linux, **sin túnel de Cloudflare ni dominio comprado**. Todo se maneja por consola (SSH).
+> **El procedimiento paso a paso (puerto 5730, login, respaldo diario, `actualizar.sh`) está en [`DESPLIEGUE.md`](../DESPLIEGUE.md).** Este archivo guarda el detalle de la imagen, la carga de datos y HTTPS opcional.
+
+El servicio de presupuestos (API de n8n, visor remoto y app de campo) en un contenedor, en una VM Linux, **sin túneles**: las personas entran por la red interna (VPN) a `http://<IP de la VM>:5730`. Todo se maneja por consola (SSH).
 
 > **Estado:** estos archivos se escribieron sin poder construir la imagen en la PC de desarrollo (no tiene Docker). El primer `docker build` es la prueba real: trae una **prueba de humo** (importa el servicio y arranca LibreOffice); si falla, la imagen no se crea y el error dice por qué.
 
@@ -17,7 +19,7 @@ El servicio de presupuestos (API de n8n, visor remoto y app de campo) en un cont
 | `.dockerignore` | Lista blanca: a la imagen solo entra el código (nunca `.env`, `datos/`, `output/`, bases ni claves). |
 
 ## Qué necesita la VM
-Linux con **Docker Engine y el plugin Compose** (`docker compose version`), 2 CPU, 4 GB de RAM y 30 GB de disco, zona horaria `America/Managua`, salida a internet hacia `maps.googleapis.com`, `server.arcgisonline.com` y (si usa ngrok) ngrok, y un usuario con SSH que pueda ejecutar `docker` sin contraseña de administrador (grupo `docker`).
+Linux con **Docker Engine y el plugin Compose** (`docker compose version`), 2 CPU, 4 GB de RAM y 30 GB de disco, zona horaria `America/Managua`, salida a internet hacia `maps.googleapis.com` y `server.arcgisonline.com`, y un usuario con SSH que pueda ejecutar `docker` sin contraseña de administrador (grupo `docker`).
 
 ## Primer arranque
 
@@ -38,7 +40,7 @@ docker compose --profile db up -d --build
 
 # 5. comprobar
 docker compose ps                         # app debe decir "healthy" (tarda ~1 minuto)
-curl -s http://127.0.0.1:8000/health      # {"status":"ok"}
+curl -s http://<IP de la VM>:5730/health      # {"status":"ok"}
 docker compose logs -f app                # Ctrl+C para salir
 ```
 
@@ -75,13 +77,10 @@ docker compose exec app python red_fibra/importador.py --origen "datos/visio/DIA
 docker compose exec app python -m visor_rutas.redes.migrar_visio
 ```
 
-## Cómo se entra desde afuera (HTTPS)
-La app del teléfono exige HTTPS (para el GPS y para instalarse). Dos formas, sin comprar nada:
-
-1. **ngrok dentro del contenedor** (lo más rápido para probar): en el `.env` poner `NGROK_AUTHTOKEN`, `NGROK_DOMAIN` y `CAMPO_URL_PUBLICA=https://<NGROK_DOMAIN>`. El servicio abre el túnel solo. La misma dirección **no puede estar encendida a la vez en la PC de desarrollo y aquí**: apagar primero la PC.
-2. **Un subdominio de la empresa** (lo que debe pedirse a Cloud): crear el registro DNS `presupuestos.<dominio-de-la-empresa>` → IP de la VM, abrir los puertos 80 y 443, poner `DOMINIO=presupuestos.<dominio>` y `CAMPO_URL_PUBLICA=https://<DOMINIO>` en el `.env` y encender con `docker compose --profile db --profile https up -d`. Caddy consigue y renueva el certificado solo.
-
-Quien llama (n8n, el visor `.exe`, los teléfonos) usa esa dirección: n8n con el header `X-API-Key`, el visor y los teléfonos con su clave (`VISOR_API_KEYS` / `CAMPO_API_KEYS`).
+## HTTPS (fase 8, opcional)
+Por ahora se entra por `http://<IP de la VM>:5730` dentro de la VPN. La app del teléfono (campo) exige HTTPS para el GPS y para instalarse; cuando haga falta: un subdominio de la empresa con
+el perfil `https` (Caddy consigue y renueva el certificado solo: registro DNS → IP de la VM, puertos 80 y 443 abiertos, `DOMINIO=presupuestos.<dominio>` y `COOKIE_SEGURA=1` en el `.env`,
+`docker compose --profile https up -d`), o un certificado interno / autofirmado.
 
 ## Día a día
 ```bash
@@ -110,21 +109,19 @@ Los datos viven fuera del contenedor: `volumenes/` (presupuestos, fotos de campo
 ## Reglas que no se deben romper
 - **Una sola instancia.** El servicio corre con un proceso (`--workers 1`) porque el índice de tickets (`output/budget_index.json`) y los avisos en tiempo real no admiten varias. No escalar a más réplicas.
 - **Nada de datos en la imagen.** El `.env`, las bases, `datos/` y `output/` no se copian a la imagen (ver `.dockerignore`) ni se suben a Git.
-- **No publicar el puerto 8000 hacia afuera.** `docker-compose.yml` lo deja solo en `127.0.0.1`: la entrada es ngrok o Caddy.
+- **Publicar solo el 5730, y PostgreSQL nunca.** `docker-compose.yml` publica únicamente la aplicación (en `ESCUCHAR_EN`:`PUERTO`); el servicio `db` no lleva `ports:`. Docker se salta `ufw`: ver `DESPLIEGUE.md` §8.
 
 ## Si algo falla
 | Síntoma | Qué mirar |
 |---|---|
 | `docker compose up` dice que falta `.env` o crea una carpeta llamada `.env` | Copiar `docker/env.ejemplo` a `.env` **antes** del primer arranque; si se creó una carpeta, borrarla y crear el archivo. |
 | `db` reinicia y su log dice `in 18+, these Docker images are configured to store database data...` | El volumen debe montarse en `/var/lib/postgresql` (no en `.../data`), como está en `docker-compose.yml`. Si quedó un volumen viejo vacío: `docker compose down` y `docker volume rm presupuestos_pgdata`. |
-| `app` reinicia y el log dice `endpoint ... is already online` (ERR_NGROK_334) | La dirección de ngrok sigue encendida en otro lado (la PC de desarrollo): apagar `start_service.bat` allá, o dejar vacíos `NGROK_AUTHTOKEN` y `NGROK_DOMAIN` en la VM. |
 | `app` queda `unhealthy` o reinicia | `docker compose logs app`. Lo más común: contraseña o `DB_HOST` mal puestos (con el perfil `db` es `db`), o `db` todavía arrancando. |
 | `Permission denied` al escribir en `output` / `datos` / `respaldos` | `sudo chown -R 1000:1000 volumenes` (o poner `APP_UID` y `APP_GID` en el `.env`). |
 | El PDF sale con `#NAME?` en los códigos, sin precios y con el total mal (el Excel abierto en Excel se ve bien) | LibreOffice demasiado viejo: la plantilla usa `XLOOKUP`, que entiende desde la 24.8. La imagen usa Debian «trixie» (LibreOffice 25.2) y al construirse corre `herramientas/comprobar_libreoffice.py`; si falla, la imagen no se crea. En la VM: `docker compose --profile db exec app soffice --headless --version` y `docker compose --profile db exec app python herramientas/comprobar_libreoffice.py`. Los presupuestos ya generados con el LibreOffice viejo hay que generarlos de nuevo. |
 | El diagrama Visio da «Diagrama no disponible (LibreOffice no pudo convertir el diagrama)» | La imagen no traía `libreoffice-draw` (el módulo que convierte los `.odg` a SVG/PNG; con solo Calc la conversión falla). Ya está en el Dockerfile: `git pull` y `docker compose --profile db up -d --build`. Para comprobarlo: `docker compose --profile db exec app dpkg -l libreoffice-draw`. |
 | El PDF o el Excel salen sin totales | `docker compose exec app soffice --headless --version`: LibreOffice debe responder. |
 | `pg_dump: error: aborting because of server version mismatch` (respaldo del módulo) | El servidor de la base es más nuevo que el cliente de la imagen: reconstruir con `--build-arg PG_CLIENT_VERSION=<versión del servidor>`. |
-| ngrok dice que la dirección ya está en línea | Está encendida en otro lado (la PC de desarrollo). Apagarla allá. |
 | Con `--profile https` Caddy no consigue el certificado | El DNS del subdominio debe apuntar a la VM y los puertos 80 y 443 deben estar abiertos desde internet. |
 | El mapa de la app de campo se ve gris | La VM no tiene salida a `server.arcgisonline.com` (la descarga la hace el teléfono, no la VM, pero el mapa de la ruta del Excel sí la usa). |
 

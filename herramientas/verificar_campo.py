@@ -23,7 +23,7 @@ def verificar(base: str, clave: str | None = None, sesion: Any = None, con_event
     """[(prueba, ok, detalle)]. `sesion` has .get(url, headers=, timeout=, stream=) (requests, or a test client)."""
     sesion = sesion or requests
     base = base.rstrip("/")
-    cabeceras = {"X-Visor-Key": clave, "ngrok-skip-browser-warning": "1"} if clave else {"ngrok-skip-browser-warning": "1"}
+    cabeceras = {"X-Visor-Key": clave} if clave else {}
     filas: list[tuple[str, bool, str]] = []
 
     def hecho(nombre: str, ok: bool, detalle: str = "") -> None:

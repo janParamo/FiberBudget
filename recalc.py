@@ -22,9 +22,7 @@ from excel_generator import MAIN_NS, NS, _sheet_paths
 
 log = logging.getLogger(__name__)
 
-_COMMON_SOFFICE_PATHS = (
-    r"C:\Program Files\LibreOffice\program\soffice.exe",
-    r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+_COMMON_SOFFICE_PATHS = (                      # no Windows folders: a PC that is not Linux says where LibreOffice is in LIBREOFFICE_PATH
     "/usr/bin/soffice",
     "/Applications/LibreOffice.app/Contents/MacOS/soffice",
 )
@@ -46,7 +44,7 @@ class RecalcError(Exception):
 
 
 def find_soffice(configured: str = "", autodetect_fallback: bool = True) -> str | None:
-    """Configured path, else soffice on PATH, else the usual install locations.
+    """Configured path (LIBREOFFICE_PATH), else soffice on PATH, else the usual Linux / macOS install locations.
 
     A configured path that does not exist is logged and, by default, autodetection is tried.
     """

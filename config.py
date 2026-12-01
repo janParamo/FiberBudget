@@ -32,13 +32,13 @@ class Settings:
     request_timeout_seconds: float
     output_retention_days: int
     google_api_key: str
-    service_api_key: str
+    service_api_key: str                  # X-API-Key of n8n; required only when the n8n API is switched on
     template_path: Path
     output_dir: Path
     rules_path: Path
     log_file: Path
-    ngrok_domain: str = ""
-    campo_url_publica: str = ""   # public HTTPS address of the field app (Cloudflare tunnel), e.g. https://api.fiberbudget.com; only informative (log, /visor/campo/config)
+    n8n_api_activa: bool = False          # N8N_API_ACTIVA: the endpoints /presupuesto*, /origen answer only when it is on (off by default: n8n is stopped)
+    campo_url_publica: str = ""   # HTTPS address of the field app once there is a certificate (phase 8), e.g. https://presupuestos.empresa.com; only informative (log, /visor/campo/config)
     libreoffice_path: str = ""   # empty: autodetect soffice (recalc.find_soffice)
     red_fibra_db: Path = BASE_DIR / "red_fibra" / "red_fibra.db"   # Visio SQLite (fallback)
     ruta_fusion_xlsx: Path = BASE_DIR / "datos" / "rutas_de_fusion" / "RUTA DE FUSION - Copia.xlsx"   # workbook of fusion routes (the viewer adds a strip)
@@ -92,7 +92,7 @@ def get_settings() -> Settings:
     log_level = os.getenv("LOG_LEVEL", "INFO").upper()
     if not isinstance(getattr(logging, log_level, None), int):
         raise RuntimeError("Environment variable LOG_LEVEL must be a valid logging level")
-    api_port = _int_setting("API_PORT", "8000", minimum=1)
+    api_port = _int_setting("API_PORT", "5730", minimum=1)
     if api_port > 65535:
         raise RuntimeError("Environment variable API_PORT must be <= 65535")
     db_port = _int_setting("DB_PORT", _require("DB_PORT"), minimum=1)
@@ -101,6 +101,11 @@ def get_settings() -> Settings:
     api_host = os.getenv("API_HOST", "127.0.0.1").strip()
     if not api_host:
         raise RuntimeError("Environment variable API_HOST must not be empty")
+    n8n_activa = os.getenv("N8N_API_ACTIVA", "").strip().lower() in ("1", "true", "si", "sí", "yes", "on")
+    service_api_key = os.getenv("SERVICE_API_KEY", "").strip()
+    if n8n_activa and not service_api_key:
+        raise RuntimeError("N8N_API_ACTIVA=1 needs SERVICE_API_KEY (a long random value: "
+                           "python -c \"import secrets; print(secrets.token_urlsafe(32))\")")
     return Settings(
         db_host=_require("DB_HOST"),
         db_port=db_port,
@@ -108,7 +113,8 @@ def get_settings() -> Settings:
         db_user=_require("DB_USER"),
         db_password=_require("DB_PASSWORD"),
         google_api_key=_require("GOOGLE_API_KEY"),
-        service_api_key=_require("SERVICE_API_KEY"),
+        service_api_key=service_api_key,
+        n8n_api_activa=n8n_activa,
         template_path=_path("TEMPLATE_PATH", "templates/Plantilla.xlsx"),
         output_dir=_path("OUTPUT_DIR", "output"),
         rules_path=_path("RULES_PATH", "business_rules.yaml"),
@@ -118,7 +124,6 @@ def get_settings() -> Settings:
         log_level=log_level,
         request_timeout_seconds=_float_setting("REQUEST_TIMEOUT_SECONDS", "60"),
         output_retention_days=_int_setting("OUTPUT_RETENTION_DAYS", "30"),
-        ngrok_domain=os.getenv("NGROK_DOMAIN", "").strip(),
         campo_url_publica=os.getenv("CAMPO_URL_PUBLICA", "").strip().rstrip("/"),
         libreoffice_path=os.getenv("LIBREOFFICE_PATH", "").strip(),
         red_fibra_db=_path("RED_FIBRA_DB", "red_fibra/red_fibra.db"),

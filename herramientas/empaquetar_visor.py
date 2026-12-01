@@ -32,7 +32,7 @@ EXCLUIR = [
     "visor_rutas.calculo", "visor_rutas.fusion", "visor_rutas.red", "visor_rutas.presupuesto_visor",
     "visor_rutas.ventana", "visor_rutas.__main__", "visor_rutas.kmz_capas", "visor_rutas.redes",
     "fastapi", "starlette", "uvicorn", "pydantic", "pydantic_core", "psycopg", "psycopg_binary", "psycopg_pool",
-    "ngrok", "dotenv", "yaml", "tenacity", "polyline", "staticmap", "tkintermapview", "tkinter",
+    "dotenv", "yaml", "tenacity", "polyline", "staticmap", "tkintermapview", "tkinter",
     "pytest", "httpx", "pypdf", "anyio", "watchfiles", "websockets", "uvloop",
 ]
 # Names that must not appear among the files of dist\VisorRutas, nor as bundled modules.

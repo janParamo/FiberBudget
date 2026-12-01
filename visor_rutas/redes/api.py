@@ -9,7 +9,8 @@ Solo se pueden llamar los métodos de METODOS; cada uno revisa sus permisos. Res
 """
 import logging
 import threading
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 import psycopg
 
@@ -22,7 +23,7 @@ log = logging.getLogger(__name__)
 def _estado(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
     postgis = con.execute("SELECT extversion FROM pg_extension WHERE extname = 'postgis'").fetchone()
     return {"usuario": usuarios.publico(actor),
-            "puede": {"administrar": usuarios.es_admin(actor), "editar": usuarios.puede_editar(actor)},
+            "puede": {"administrar": usuarios.es_admin(actor), "editar": usuarios.puede_editar(actor), "subir": usuarios.puede_subir(actor)},
             "migraciones": sorted(migrar.aplicadas(con)), "postgis": postgis["extversion"] if postgis else None}
 
 
@@ -32,6 +33,9 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "guardar_usuario": usuarios.guardar,
     "estado_usuario": usuarios.cambiar_estado,
     "historial_usuario": usuarios.historial,
+    "resetear_password_usuario": usuarios.resetear_password,
+    "desbloquear_usuario": usuarios.desbloquear,
+    "auditoria": usuarios.auditoria,
     # fase 2: proyectos
     "proyectos": proyectos.listar,
     "proyecto": proyectos.obtener,
@@ -195,7 +199,7 @@ PERMITIDOS_TECNICO = {"estado"}
 # guest: the map, the routes and the budgets and nothing else: of the network module only who it is, the search box and what the map shows of the KMZ (read only).
 PERMITIDOS_GUEST = {"estado", "buscar_elementos", "mufa_existente", "estilos_kmz", "cambios_kmz", "capa_importados_kmz"}
 # prueba: read only in everything (it tests the endpoints without risk): these are the methods that only read.
-SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "proyectos", "proyecto", "historial_proyecto", "usuarios_asignables", "geocodificar", "red_proyecto", "mufa", "mufa_existente",
+SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "auditoria", "proyectos", "proyecto", "historial_proyecto", "usuarios_asignables", "geocodificar", "red_proyecto", "mufa", "mufa_existente",
                 "red_de_mufas", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "acometida_mufas", "nodo", "nodo_imagen", "tablero_migracion", "correcciones_migracion", "exportar_correcciones", "trazar_hilo", "diagramas", "problemas", "problema",
                 "foto_problema", "historial_problema", "referencias_proyecto", "pendientes", "historial_pendiente", "respaldos", "lugares", "lugar", "adjunto_lugar", "compartidos_lugares",
                 "exportar_lugares_kmz", "cambios_kmz", "importaciones_kmz", "importacion_kmz", "mapa_importacion_kmz", "capa_importados_kmz", "estilos_kmz", "estado_actualizar_red",
@@ -205,14 +209,45 @@ CON_LIMITE = {"geocodificar"}
 
 
 class ServicioRedes:
-    """One connection per process (re-opened if it breaks); calls are serialized with a lock.
+    """The door of the network module for every caller. Two ways to hold the database:
+      - by default (the server and the viewer): a POOL of connections (db.crear_pool; REDES_POOL_MIN / REDES_POOL_MAX of the .env, never more than PostgreSQL allows):
+        each call takes its own connection, so several people work at once;
+      - with `conectar` (the tests, or any caller that brings its own connection): ONE connection, re-opened if it breaks, calls serialized with a lock.
     The missing migrations are applied the first time the database is used."""
 
-    def __init__(self, conectar: Callable[[], Any] | None = None):
+    _compartido: "ServicioRedes | None" = None
+    _candado_compartido = threading.Lock()
+
+    @classmethod
+    def compartido(cls) -> "ServicioRedes":
+        """The service of this process (one pool for the whole application)."""
+        with cls._candado_compartido:
+            if cls._compartido is None:
+                cls._compartido = cls()
+            return cls._compartido
+
+    def __init__(self, conectar: Callable[[], Any] | None = None, params: dict[str, Any] | None = None):
         self._conectar = conectar or db.conectar
+        self._params = params                      # database of the pool (tests); None = VISIO_DB_* of the configuration
+        self._con_propia = conectar is not None
         self._con: Any = None
+        self._pool: Any = None
         self._migrado = False
         self._lock = threading.Lock()
+
+    # ---- the connection of a call
+    def _abrir_pool(self) -> Any:
+        with self._lock:
+            if self._pool is None:
+                pool = db.crear_pool(self._params)
+                try:
+                    with pool.connection() as con:
+                        migrar.aplicar(con)
+                except Exception:
+                    pool.close()
+                    raise
+                self._pool, self._migrado = pool, True
+            return self._pool
 
     def _conexion(self) -> Any:
         if self._con is not None and (self._con.closed or self._con.broken):
@@ -224,49 +259,68 @@ class ServicioRedes:
             self._migrado = True
         return self._con
 
+    @contextmanager
+    def _usar(self) -> Iterator[Any]:
+        """The connection for one call: its own one from the pool, or the single connection under the lock."""
+        if not self._con_propia:
+            with self._pool_listo().connection() as con:
+                yield con
+            return
+        with self._lock:
+            con = self._conexion()
+            try:
+                yield con
+            except psycopg.Error:
+                if self._con is not None and (self._con.closed or self._con.broken):
+                    self._con = None
+                raise
+
+    def _pool_listo(self) -> Any:
+        return self._pool if self._pool is not None else self._abrir_pool()
+
     def cerrar(self) -> None:
         with self._lock:
             if self._con is not None:
                 self._con.close()
             self._con = None
+            if self._pool is not None:
+                self._pool.close()
+            self._pool, self._migrado = None, False
 
+    def estado_pool(self) -> dict[str, Any]:
+        """For /health and diagnosis: size and use of the pool (empty when there is none)."""
+        return dict(self._pool.get_stats()) if self._pool is not None else {}
+
+    # ---- calls
     def ejecutar(self, funcion: Callable[..., dict[str, Any]], args: dict[str, Any] | None = None, *, persona_visor: str | None = None,
-                 usuario_windows: str | None = None, rol_inicial: str | None = None) -> dict[str, Any]:
-        """Like `llamar` for a function that is not in METODOS (the REST endpoints of the field app): same connection, lock and identification, but
+                 usuario_windows: str | None = None, rol_inicial: str | None = None, usuario_id: int | None = None) -> dict[str, Any]:
+        """Like `llamar` for a function that is not in METODOS (the REST endpoints of the field app): same connection and identification, but
         the errors are raised (ErrorRedes and its subclasses, psycopg.Error) for the caller to turn into an HTTP status."""
-        with self._lock:
-            con = self._conexion()
-            actor = usuarios.identificar(con, persona_visor=persona_visor, usuario_windows=usuario_windows, rol_inicial=rol_inicial)
-            try:
-                return funcion(con, actor, **(args or {}))
-            except psycopg.Error:
-                if self._con is not None and (self._con.closed or self._con.broken):
-                    self._con = None
-                raise
+        with self._usar() as con:
+            actor = usuarios.identificar(con, persona_visor=persona_visor, usuario_windows=usuario_windows, rol_inicial=rol_inicial, usuario_id=usuario_id)
+            return funcion(con, actor, **(args or {}))
 
-    def rol_de(self, *, persona_visor: str | None = None, usuario_windows: str | None = None) -> str:
+    def con_conexion(self, funcion: Callable[[Any], Any]) -> Any:
+        """`funcion(con)` with a connection of the module (login, sessions, audit). The errors are raised."""
+        with self._usar() as con:
+            return funcion(con)
+
+    def rol_de(self, *, persona_visor: str | None = None, usuario_windows: str | None = None, usuario_id: int | None = None) -> str:
         """The role of the person (identifying them, which creates them as «lector» the first time): visor_api limits the roles «guest» and «prueba» with it on every
         endpoint. The errors are raised (RedesNoDisponible when the module is not configured, SinPermiso when the user is deactivated)."""
-        with self._lock:
-            con = self._conexion()
-            try:
-                return str(usuarios.identificar(con, persona_visor=persona_visor, usuario_windows=usuario_windows).get("rol") or "")
-            except psycopg.Error:
-                if self._con is not None and (self._con.closed or self._con.broken):
-                    self._con = None
-                raise
+        with self._usar() as con:
+            return str(usuarios.identificar(con, persona_visor=persona_visor, usuario_windows=usuario_windows, usuario_id=usuario_id).get("rol") or "")
 
     def llamar(self, metodo: str, args: dict[str, Any] | None = None, *, persona_visor: str | None = None,
-               usuario_windows: str | None = None) -> dict[str, Any]:
+               usuario_windows: str | None = None, usuario_id: int | None = None) -> dict[str, Any]:
         funcion = METODOS.get(str(metodo or ""))
         if funcion is None:
             return {"ok": False, "error": f"Operación desconocida: {metodo}"}
         if args is not None and not isinstance(args, dict):
             return {"ok": False, "error": "Datos no válidos"}
         try:
-            with self._lock:
-                con = self._conexion()
-                actor = usuarios.identificar(con, persona_visor=persona_visor, usuario_windows=usuario_windows)
+            with self._usar() as con:
+                actor = usuarios.identificar(con, persona_visor=persona_visor, usuario_windows=usuario_windows, usuario_id=usuario_id)
                 if actor.get("rol") == "tecnico" and metodo not in PERMITIDOS_TECNICO:       # a crew only uses the field app (/visor/campo/*): nothing of the network module
                     return {"ok": False, "error": "Su rol (técnico de campo) solo usa la app de campo: ve los postes y mufas existentes, no la red ni los proyectos"}
                 if actor.get("rol") == "guest" and metodo not in PERMITIDOS_GUEST:
@@ -292,7 +346,4 @@ class ServicioRedes:
             return {"ok": False, "error": "Datos no válidos para esta operación"}
         except psycopg.Error as exc:
             log.exception("Redes: database error in %s", metodo)
-            with self._lock:
-                if self._con is not None and (self._con.closed or self._con.broken):
-                    self._con = None
             return {"ok": False, "error": f"Error de la base de redes ({type(exc).__name__}). Detalle en el log."}

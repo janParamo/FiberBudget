@@ -13,6 +13,7 @@ import logging
 import re
 import threading
 import time
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Callable
@@ -149,8 +150,9 @@ def planificar_externo(archivos: list[str], carpetas_elegidas: list[str]) -> lis
 
 
 class Trabajo:
-    def __init__(self, id_: str, total: int):
+    def __init__(self, id_: str, total: int, dueno: Any = None):
         self.id = id_
+        self.dueno = dueno                              # who started it (id of the web user); None = no owner (the desktop viewer)
         self.estado = "convirtiendo"                    # convirtiendo | listo | error
         self.hechos = 0
         self.total = total
@@ -175,14 +177,14 @@ class GestorPdf:
         self._lock = threading.Lock()
         self._base: Path | None = None
 
-    def iniciar(self, base: Path, plan: list[tuple[str | None, Path, Path]], convertir: Callable[[Path, Path], Path]) -> Trabajo:
+    def iniciar(self, base: Path, plan: list[tuple[str | None, Path, Path]], convertir: Callable[[Path, Path], Path], dueno: Any = None) -> Trabajo:
         """`convertir(xlsx, carpeta_pdf) -> ruta del pdf`. Excel files that are only in the database are written back to the disk first."""
         with self._lock:
             if any(t.estado == "convirtiendo" for t in self._trabajos.values()):
                 raise ValueError("Ya hay una conversión a PDF en curso: espere a que termine")
-            trabajo = Trabajo(time.strftime("%Y%m%d-%H%M%S"), len(plan))
+            trabajo = Trabajo(uuid.uuid4().hex, len(plan), dueno)                  # random id: never consecutive
             self._trabajos[trabajo.id] = trabajo
-            for viejo in sorted(self._trabajos)[:-5]:
+            for viejo in sorted(self._trabajos, key=lambda k: self._trabajos[k].inicio)[:-5]:
                 del self._trabajos[viejo]
             self._base = base
 
@@ -212,15 +214,16 @@ class GestorPdf:
         threading.Thread(target=correr, name=f"pdf-{trabajo.id}", daemon=True).start()
         return trabajo
 
-    def obtener(self, id_: str) -> Trabajo:
+    def obtener(self, id_: str, dueno: Any = None, admin: bool = False) -> Trabajo:
+        """The job; a person with an owner id only finds their own (an administrator, any)."""
         with self._lock:
             t = self._trabajos.get(str(id_))
-        if t is None:
+        if t is None or (t.dueno is not None and not admin and dueno != t.dueno):
             raise KeyError("La conversión ya no existe (el visor o el servicio se reinició)")
         return t
 
-    def comprimir(self, id_: str) -> tuple[str, bytes]:
-        t = self.obtener(id_)
+    def comprimir(self, id_: str, dueno: Any = None, admin: bool = False) -> tuple[str, bytes]:
+        t = self.obtener(id_, dueno, admin)
         if t.estado == "convirtiendo":
             raise ValueError("Todavía se está convirtiendo")
         salida = io.BytesIO()

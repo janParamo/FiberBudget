@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from visor_rutas import almacen_archivos, kmz_capas, subidas
-from visor_rutas.redes import importar_kmz
+from visor_rutas.redes import importar_kmz, usuarios
 from visor_rutas.redes.db import DatosInvalidos, NoEncontrado, SinPermiso
 
 log = logging.getLogger(__name__)
@@ -83,10 +83,10 @@ def _nombre_seguro(nombre: str) -> str:
 
 
 def subir_kmz(con: Any, actor: dict[str, Any], *, subida_id: str, nombre: str = "") -> dict[str, Any]:
-    """The uploaded KMZ becomes the network in force (the old one is kept in `anteriores/`). Administrators only."""
-    _exigir_admin(actor)
+    """The uploaded KMZ becomes the network in force (the old one is kept in `anteriores/`). Administrators and verifiers."""
+    usuarios.exigir_subir(actor)
     try:
-        nombre_subido, crudo = subidas.almacen.tomar(subida_id)
+        nombre_subido, crudo = subidas.almacen.tomar(subida_id, actor.get("id"))
     except subidas.ErrorSubida as exc:
         raise DatosInvalidos({"archivo": str(exc)}) from None
     return instalar_kmz(crudo, nombre or nombre_subido, actor)
@@ -117,14 +117,14 @@ def instalar_kmz(crudo: bytes, nombre: str, actor: dict[str, Any]) -> dict[str, 
 
 
 def estado(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
-    """The KMZ in force and the saved synchronizations (no comparison: that takes a while)."""
-    _exigir_admin(actor)
+    """The KMZ in force and the saved synchronizations (no comparison: that takes a while). Administrators and verifiers (the synchronizations: only administrators)."""
+    usuarios.exigir_subir(actor)
     try:
         ruta = kmz_capas.ruta_kmz()
         info = {"archivo": ruta.name, "tamano": ruta.stat().st_size, "modificado": dt.datetime.fromtimestamp(ruta.stat().st_mtime).isoformat(timespec="seconds")}
     except kmz_capas.KmzNoEncontrado as exc:
         info = {"archivo": None, "error": str(exc)}
-    return {"kmz": info, "sincronizaciones": sincronizaciones(con, actor)["sincronizaciones"]}
+    return {"kmz": info, "sincronizaciones": sincronizaciones(con, actor)["sincronizaciones"] if usuarios.es_admin(actor) else []}
 
 
 # --------------------------------------------------------------------------- comparar con red_puntos / red_lineas
@@ -257,8 +257,8 @@ def _resumen(d: dict[str, Any], archivo: str) -> dict[str, Any]:
 
 
 def comparar(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
-    """What the budget base lacks (and has too much of) against the KMZ in force. Writes nothing."""
-    _exigir_admin(actor)
+    """What the budget base lacks (and has too much of) against the KMZ in force. Writes nothing (administrators and verifiers)."""
+    usuarios.exigir_subir(actor)
     archivo, _, elementos = _elementos_kmz()
     pg = importar_kmz.conectar_presupuesto()
     try:

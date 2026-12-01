@@ -737,23 +737,13 @@ def test_metro_with_an_unknown_node_name_is_404_and_suggests_the_similar_ones(cl
     assert "Matagalpas" in response.json()["detail"] and "NODO MATAGALPA" in response.json()["detail"]
 
 
-def test_prepared_by_is_blank_except_for_the_super_administrator(monkeypatch):
+def test_prepared_by_is_the_full_name_of_the_person_logged_in():
     import ruta_lugares
-    from visor_rutas.redes import lugares_presupuesto
+    assert ruta_lugares.elaborado_por({"usuario_id": 4, "nombre": "  Ana María Pérez "}) == "Ana María Pérez"
+    assert ruta_lugares.elaborado_por({"usuario_id": 4, "nombre": ""}) == ""
+    assert ruta_lugares.elaborado_por({"usuario_windows": "x"}) == ""                       # the desktop viewer: blank
+    assert ruta_lugares.elaborado_por(None) == ""                                           # n8n / the API: blank
 
-    class Servicio:
-        def __init__(self, rol):
-            self.rol = rol
-
-        def rol_de(self, **kw):
-            return self.rol
-
-    reglas = {"prepared_by_super_admin": "Jan Paramo"}
-    dueno = {"usuario_windows": "x"}
-    for rol, esperado in (("super_administrador", "Jan Paramo"), ("administrador", ""), ("editor", ""), ("guest", "")):
-        monkeypatch.setattr(lugares_presupuesto, "_servicio_redes", lambda rol=rol: Servicio(rol))
-        assert ruta_lugares.elaborado_por(dueno, reglas) == esperado
-    assert ruta_lugares.elaborado_por(None, reglas) == ""
 
 
 def test_template_that_already_names_an_author_comes_out_blank(client):

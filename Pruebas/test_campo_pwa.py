@@ -61,7 +61,7 @@ def test_the_page_and_its_files_are_served_without_a_key_but_nothing_else(mundo)
     # nothing outside the app: not the .env, not the code, not a folder
     for malo in ("../../.env", "..%2f..%2f.env", "lib/leaflet/../../../.env", "lib/leaflet/../../../main.py", "%2e%2e/main.py", "campo_api.py", "lib", "no_existe.js",
                  "C:/Windows/win.ini", "lib/leaflet/LICENSE"):
-        assert c.get(f"/campo/{malo}").status_code == 404, malo
+        assert c.get(f"/campo/{malo}").status_code in (401, 404), malo        # 401: a path that normalises outside the page is not exempt from the login either
 
 
 def test_the_page_is_off_when_the_remote_viewer_is(mundo, monkeypatch):

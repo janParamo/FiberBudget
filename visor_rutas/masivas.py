@@ -17,9 +17,11 @@ import io
 import logging
 import re
 import shutil
+import os
 import threading
 import time
 import unicodedata
+import uuid
 import zipfile
 from collections import deque
 from datetime import datetime
@@ -303,8 +305,41 @@ def revisar(puntos: Any) -> list[dict[str, Any]]:
 
 # --------------------------------------------------------------------------- límite de Google y lote
 
+def _numero_env(nombre: str, defecto: float, minimo: float) -> float:
+    try:
+        return max(minimo, float(os.getenv(nombre, "").strip() or defecto))
+    except ValueError:
+        return defecto
+
+
+class LimitadorGoogle:
+    """Google calls per second for EVERY batch of the process together (MASIVAS_GOOGLE_POR_SEGUNDO, 1 by default): each call reserves the next free turn and waits for it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proximo = 0.0
+
+    def esperar(self, cancelar: threading.Event | None = None) -> None:
+        intervalo = 1.0 / _numero_env("MASIVAS_GOOGLE_POR_SEGUNDO", 1.0, 0.05)
+        with self._lock:
+            ahora = time.monotonic()
+            turno = max(ahora, self._proximo)
+            self._proximo = turno + intervalo
+        while True:
+            falta = turno - time.monotonic()
+            if falta <= 0:
+                return
+            if cancelar is not None and cancelar.wait(timeout=min(0.5, falta)):
+                raise InterruptedError("lote cancelado")
+            if cancelar is None:
+                time.sleep(min(0.5, falta))
+
+
+LIMITADOR_GOOGLE = LimitadorGoogle()
+
+
 class CacheLimitada:
-    """CacheRutas with a limit of Google routes per minute: waits (and says so) before asking for one that is not in the cache."""
+    """CacheRutas with a limit of Google routes per minute (of the batch) and per second (of all the batches): waits (and says so) before asking for one that is not in the cache."""
 
     def __init__(self, cache: Any, por_minuto: int, lote: "Lote"):
         self._cache = cache
@@ -326,6 +361,7 @@ class CacheLimitada:
                     self._lote.esperando_s = 0
                     raise InterruptedError("lote cancelado")
             self._lote.esperando_s = 0
+            LIMITADOR_GOOGLE.esperar(self._lote.cancelar)
             self._llamadas.append(time.monotonic())
         return self._cache(origin, destination)
 
@@ -402,8 +438,10 @@ def nombre_documento(p: dict[str, Any], codigo: str, usados: set[str], con_codig
 
 
 class Lote:
-    def __init__(self, id_: str, nombre: str, puntos: list[dict[str, Any]], carpeta: Path, comentario: str = ""):
+    def __init__(self, id_: str, nombre: str, puntos: list[dict[str, Any]], carpeta: Path, comentario: str = "", dueno: Any = None):
         self.id = id_
+        self.dueno = dueno                      # id of the web user that started it (None: the desktop viewer, no owner)
+        self.posicion = 0                       # place in the queue (1 = next); 0 = already calculating
         self.comentario = comentario
         self.usados: set[str] = set()
         self.pdf: dict[str, Any] = {"estado": "", "hechos": 0, "total": 0, "error": "", "cuales": ""}      # ""|convirtiendo|listo|error
@@ -423,7 +461,7 @@ class Lote:
     def publico(self, desde: int = 0) -> dict[str, Any]:
         hechos = len(self.resultados)
         return {"id": self.id, "nombre": self.nombre, "estado": self.estado, "total": len(self.puntos), "hechos": hechos, "actual": self.actual,
-                "mensaje": self.mensaje, "pdf": dict(self.pdf), "esperando_s": self.esperando_s, "carpeta": str(self.carpeta), "segundos": round((self.fin or time.time()) - self.inicio),
+                "mensaje": self.mensaje, "posicion": self.posicion, "pdf": dict(self.pdf), "esperando_s": self.esperando_s, "carpeta": str(self.carpeta), "segundos": round((self.fin or time.time()) - self.inicio),
                 "resultados": self.resultados[max(0, int(desde or 0)):]}
 
 
@@ -519,37 +557,93 @@ def escribir_resumen(carpeta: Path, nombre: str, resultados: list[dict[str, Any]
 
 
 class GestorLotes:
-    """The batches of this process (memory): a thread each, the newest MAX_LOTES_GUARDADOS kept."""
+    """The batches of this process (memory): a thread each, the newest MAX_LOTES_GUARDADOS kept.
+    - Each batch has an owner (the id of the web user): a person sees, cancels and downloads only their own (an administrator, any), and has ONE batch at a time.
+    - At most MASIVAS_MAX_SIMULTANEOS (2) calculate together; the others wait in a queue (first come, first served) and know their place (`posicion`).
+    - Google is asked at most MASIVAS_GOOGLE_POR_SEGUNDO times per second between all of them (LIMITADOR_GOOGLE)."""
 
     def __init__(self) -> None:
         self._lotes: dict[str, Lote] = {}
         self._lock = threading.Lock()
-        self._activo: Lote | None = None
+        self._turno = threading.Condition()
+        self._cola: list[Lote] = []
+        self._calculando = 0
+
+    @staticmethod
+    def maximo_simultaneos() -> int:
+        return int(_numero_env("MASIVAS_MAX_SIMULTANEOS", 2, 1))
 
     def iniciar(self, nombre: str, puntos: list[dict[str, Any]], carpeta_base: Path, por_minuto: int, maximo: int, bloqueo: Any, cache_factory: Any,
-                comentario: str = "") -> Lote:
+                comentario: str = "", dueno: Any = None) -> Lote:
         puntos = [p for p in puntos if p.get("incluir") and p.get("estado") in (OK,)]
         if not puntos:
             raise ValueError("No hay coordenadas válidas marcadas para calcular")
         if len(puntos) > maximo:
             raise ValueError(f"Un lote puede tener hasta {maximo} coordenadas (hay {len(puntos)}): divida el archivo")
         with self._lock:
-            if self._activo is not None and self._activo.estado == "corriendo":
-                raise ValueError(f"Ya hay un lote en curso ({self._activo.nombre}): espere a que termine o cancélelo")
+            propio = next((l for l in self._lotes.values() if l.dueno == dueno and l.estado == "corriendo"), None)
+            if propio is not None:
+                raise ValueError(f"Ya tiene un lote en curso ({propio.nombre}): espere a que termine o cancélelo")
             ahora = datetime.now()
-            id_ = f"{ahora:%Y%m%d-%H%M%S}"
-            carpeta = carpeta_base / f"masivo_{id_}_{_seguro(Path(nombre).stem)}"
+            id_ = uuid.uuid4().hex                                           # random: never consecutive
+            base = f"masivo_{ahora:%Y%m%d-%H%M%S}_{_seguro(Path(nombre).stem)}"
+            carpeta, k = carpeta_base / base, 1
+            while carpeta.exists():                                          # two people in the same second with the same name
+                k += 1
+                carpeta = carpeta_base / f"{base}-{k}"
             carpeta.mkdir(parents=True, exist_ok=True)
-            lote = Lote(id_, Path(nombre).stem or "lote", puntos, carpeta, str(comentario or "")[:20000])
+            lote = Lote(id_, Path(nombre).stem or "lote", puntos, carpeta, str(comentario or "")[:20000], dueno)
             self._lotes[id_] = lote
-            self._activo = lote
-            for viejo in sorted(self._lotes)[:-MAX_LOTES_GUARDADOS]:
+            for viejo in sorted((k for k, l in self._lotes.items() if l.estado != "corriendo"), key=lambda k: self._lotes[k].inicio)[:-MAX_LOTES_GUARDADOS]:
                 del self._lotes[viejo]
-        lote.hilo = threading.Thread(target=self._correr, args=(lote, por_minuto, bloqueo, cache_factory()), name=f"lote-{id_}", daemon=True)
+        lote.hilo = threading.Thread(target=self._correr, args=(lote, por_minuto, bloqueo, cache_factory()), name=f"lote-{id_[:8]}", daemon=True)
         lote.hilo.start()
         return lote
 
+    def _esperar_turno(self, lote: Lote) -> bool:
+        """Waits in the queue for a free place; False if the batch was cancelled while it waited."""
+        with self._turno:
+            self._cola.append(lote)
+            try:
+                while not (self._cola[0] is lote and self._calculando < self.maximo_simultaneos()):
+                    lote.posicion = self._cola.index(lote) + 1
+                    if lote.cancelar.is_set():
+                        return False
+                    self._turno.wait(timeout=1.0)
+                self._calculando += 1
+                return True
+            finally:
+                self._cola.remove(lote)
+                lote.posicion = 0
+                self._turno.notify_all()
+
     def _correr(self, lote: Lote, por_minuto: int, bloqueo: Any, cache: Any) -> None:
+        if not self._esperar_turno(lote):
+            self._terminar(lote, "cancelado")
+            return
+        try:
+            self._calcular(lote, por_minuto, bloqueo, cache)
+        finally:
+            with self._turno:
+                self._calculando -= 1
+                self._turno.notify_all()
+
+    def _terminar(self, lote: Lote, final: str) -> None:
+        lote.actual = None
+        lote.esperando_s = 0
+        try:
+            escribir_resumen(lote.carpeta, lote.nombre, lote.resultados)
+        except Exception:
+            log.exception("Bulk: could not write Resumen.xlsx")
+        try:
+            almacen_archivos.subir_carpeta("visor", lote.carpeta.parent, patron=f"{lote.carpeta.name}/**/*", excluir=("mapas",))
+        except Exception:
+            log.exception("Bulk: could not store the batch in the database")
+        lote.fin = time.time()
+        lote.estado = final                                             # only now: the summary is already written when the page sees it finished
+        log.info("Bulk %s: %s, %d of %d", lote.id[:8], lote.estado, len(lote.resultados), len(lote.puntos))
+
+    def _calcular(self, lote: Lote, por_minuto: int, bloqueo: Any, cache: Any) -> None:
         limitada = CacheLimitada(cache, por_minuto, lote)
         final = "terminado"
         try:
@@ -572,30 +666,19 @@ class GestorLotes:
             log.exception("Bulk: the batch failed")
             final, lote.mensaje = "error", f"{type(exc).__name__}: {exc}"
         finally:
-            lote.actual = None
-            lote.esperando_s = 0
-            try:
-                escribir_resumen(lote.carpeta, lote.nombre, lote.resultados)
-            except Exception:
-                log.exception("Bulk: could not write Resumen.xlsx")
-            try:
-                almacen_archivos.subir_carpeta("visor", lote.carpeta.parent, patron=f"{lote.carpeta.name}/**/*", excluir=("mapas",))
-            except Exception:
-                log.exception("Bulk: could not store the batch in the database")
-            lote.fin = time.time()
-            lote.estado = final                                             # only now: the summary is already written when the page sees it finished
-            log.info("Bulk %s: %s, %d of %d", lote.id, lote.estado, len(lote.resultados), len(lote.puntos))
+            self._terminar(lote, final)
 
-    def obtener(self, id_: str) -> Lote:
+    def obtener(self, id_: str, dueno: Any = None, admin: bool = False) -> Lote:
+        """The batch; a person with an owner id only finds their own (an administrator, any); the desktop viewer (no owner) finds all."""
         with self._lock:
             lote = self._lotes.get(str(id_))
-        if lote is None:
+        if lote is None or (lote.dueno is not None and not admin and dueno != lote.dueno):
             raise KeyError("El lote ya no existe (el visor o el servicio se reinició)")
         return lote
 
-    def comprimir(self, id_: str, tipo: str = "xlsx") -> tuple[str, bytes]:
+    def comprimir(self, id_: str, tipo: str = "xlsx", dueno: Any = None, admin: bool = False) -> tuple[str, bytes]:
         """The batch as a .zip: the Excel files and the summary, or (tipo "pdf") the PDFs made by convertir_pdf."""
-        lote = self.obtener(id_)
+        lote = self.obtener(id_, dueno, admin)
         if lote.estado == "corriendo":
             raise ValueError("El lote todavía está calculando")
         if tipo == "pdf" and lote.pdf["estado"] != "listo":
@@ -608,11 +691,11 @@ class GestorLotes:
                 z.write(archivo, archivo.relative_to(lote.carpeta).as_posix())              # aprobados/..., desaprobados/... (or the *_pdf folders)
         return f"{lote.carpeta.name}{'_PDF' if tipo == 'pdf' else ''}.zip", salida.getvalue()
 
-    def convertir_pdf(self, id_: str, convertir: Any, cuales: str = "ambos") -> None:
+    def convertir_pdf(self, id_: str, convertir: Any, cuales: str = "ambos", dueno: Any = None, admin: bool = False) -> None:
         """Starts, in the background, the PDF of the budgets of the finished batch (`convertir(xlsx, carpeta_pdf) -> pdf path`, e.g. pdf_export.xlsx_a_pdf).
         `cuales`: "aprobados", "desaprobados" or "ambos". The PDFs of aprobados/ are saved in aprobados_pdf/ and those of desaprobados/ in
         desaprobados_pdf/ (inside the batch's folder); progress is in lote.pdf."""
-        lote = self.obtener(id_)
+        lote = self.obtener(id_, dueno, admin)
         if lote.estado == "corriendo":
             raise ValueError("El lote todavía está calculando")
         if lote.pdf["estado"] == "convirtiendo":

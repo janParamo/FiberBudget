@@ -17,18 +17,10 @@ def dueno_de_la_api() -> dict[str, str] | None:
     return {"usuario_windows": valor}
 
 
-def elaborado_por(dueno: dict[str, str] | None, rules: dict[str, Any]) -> str:
-    """The «Elaborado por» of the Excel: blank for everybody, except the super administrator, whose budgets carry his name (business_rules.yaml: prepared_by_super_admin)."""
-    nombre = str(rules.get("prepared_by_super_admin") or "").strip()
-    if not dueno or not nombre:
-        return ""
-    try:
-        from visor_rutas.redes import lugares_presupuesto
-        rol = lugares_presupuesto._servicio_redes().rol_de(persona_visor=dueno.get("persona_visor"), usuario_windows=dueno.get("usuario_windows"))
-    except Exception as exc:                                  # noqa: BLE001 - the budget is never blocked by this
-        log.warning("«Elaborado por»: the role could not be read (%s); left blank", type(exc).__name__)
-        return ""
-    return nombre if rol == "super_administrador" else ""
+def elaborado_por(dueno: dict[str, Any] | None, rules: dict[str, Any] | None = None) -> str:
+    """The «Elaborado por» of the Excel: the full name of the person logged in to the web version (`dueno["nombre"]`); blank when nobody is (the API of n8n,
+    the desktop viewer)."""
+    return str((dueno or {}).get("nombre") or "").strip()[:120]
 
 
 def _solicitud(req: Any) -> dict[str, Any]:

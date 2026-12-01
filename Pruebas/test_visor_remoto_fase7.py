@@ -119,7 +119,7 @@ def test_a_batch_of_coordinates_runs_on_the_server_and_comes_down_as_a_zip(entor
     zip_ = remota.masivas_descargar(inicio["lote"]["id"])
     assert zip_["ok"] and "Resumen.xlsx" in zipfile.ZipFile(io.BytesIO(base64.b64decode(zip_["datos"]))).namelist()
     assert remota.masivas_abrir_carpeta(inicio["lote"]["id"])["ok"] is False             # the folder is on the server: «Descargar .zip»
-    assert remota.masivas_cancelar("20200101-000000")["ok"] is False
+    assert remota.masivas_cancelar("00000000000000000000000000000000")["ok"] is False
 
 
 # --------------------------------------------------------------------------- la red por /visor/redes con los permisos de la persona

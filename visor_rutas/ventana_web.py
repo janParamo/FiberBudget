@@ -8,7 +8,7 @@ Dos modos (config_visor.py, %APPDATA%\\VisorRutas\\config.json):
   - local:  los métodos de Api calculan aquí (calculo.py, fusion.py, red.py, presupuesto_visor.py)
             con las bases y Google de esta PC, como siempre;
   - remoto: cada método de Api llama al mismo método de remoto.ProveedorRemoto, que pide lo mismo
-            a la API del servidor (/visor/*, visor_api.py) por el túnel de ngrok.
+            a la API del servidor (/visor/*, visor_api.py) por la red interna.
 La página (visor.html / visor.js) es la misma en los dos modos.
 
 El código local se importa dentro de un try: el .exe del modo remoto no lo incluye (ni main.py,
@@ -57,7 +57,7 @@ except Exception as _exc:          # ImportError in the .exe; RuntimeError when 
 
 TITULO = "Visor de rutas – Fiber Budget"
 HTML = Path(__file__).resolve().parent / "web" / "visor.html"
-# How the window names itself to the web. It does not start with «Mozilla» on purpose: ngrok (free plan) puts a warning page («You are about to visit…») before the
+# How the window names itself to the web. It does not start with «Mozilla» on purpose: a tunnel in front of the server (ngrok free plan) put a warning page («You are about to visit…») before the
 # site for anything that looks like a browser, and inside the visor (the Planificación view is the app of the server in a frame) its «Visit Site» button does nothing.
 # The rest is what Edge sends, so the libraries of the page keep recognising a Chromium.
 AGENTE_VENTANA = "VisorRutas/1.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
@@ -561,7 +561,7 @@ class Api:
     def _servicio_redes(self) -> Any:
         with self._lock:
             if self._redes is None:
-                self._redes = ServicioRedes()
+                self._redes = ServicioRedes.compartido()
             return self._redes
 
     def redes(self, metodo: str, args: Any = None) -> dict[str, Any]:
@@ -843,38 +843,47 @@ class Api:
 
     # ---- coordenadas masivas: leer el archivo, calcular un presupuesto por punto en segundo plano, seguirlo y bajar el resultado
     # ---- archivos grandes por partes (un KMZ completo, un Excel grande): primero se suben, después se usa el id
-    def subir_iniciar(self, nombre: str, tamano: int) -> dict[str, Any]:
+    # `_quien` ({"id": id of the web user, "admin": bool}) is given only by the web server (api_web.py): the uploads, batches and PDF jobs then belong to that person.
+    @staticmethod
+    def _id_de(quien: dict[str, Any] | None) -> Any:
+        return (quien or {}).get("id")
+
+    @staticmethod
+    def _admin_de(quien: dict[str, Any] | None) -> bool:
+        return bool((quien or {}).get("admin"))
+
+    def subir_iniciar(self, nombre: str, tamano: int, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         if self._modo == "remoto":
             return self._remota("subir_iniciar", nombre, tamano)
         try:
-            return {"ok": True, "id": subidas.almacen.iniciar(nombre, tamano)}
+            return {"ok": True, "id": subidas.almacen.iniciar(nombre, tamano, self._id_de(_quien))}
         except subidas.ErrorSubida as exc:
             return {"ok": False, "error": str(exc)}
 
-    def subir_parte(self, id: str, numero: int, datos: str) -> dict[str, Any]:
+    def subir_parte(self, id: str, numero: int, datos: str, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """Part `numero` of the upload `id` (base64)."""
         if self._modo == "remoto":
             return self._remota("subir_parte", id, numero, datos)
         try:
-            return {"ok": True, "recibido": subidas.almacen.parte(id, numero, base64.b64decode(str(datos or ""), validate=False))}
+            return {"ok": True, "recibido": subidas.almacen.parte(id, numero, base64.b64decode(str(datos or ""), validate=False), self._id_de(_quien))}
         except subidas.ErrorSubida as exc:
             return {"ok": False, "error": str(exc)}
 
-    def subir_fin(self, id: str) -> dict[str, Any]:
+    def subir_fin(self, id: str, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         if self._modo == "remoto":
             return self._remota("subir_fin", id)
         try:
-            return {"ok": True, **subidas.almacen.terminar(id)}
+            return {"ok": True, **subidas.almacen.terminar(id, self._id_de(_quien))}
         except subidas.ErrorSubida as exc:
             return {"ok": False, "error": str(exc)}
 
-    def masivas_leer(self, nombre: str, datos: str = "", subida_id: str | None = None) -> dict[str, Any]:
+    def masivas_leer(self, nombre: str, datos: str = "", subida_id: str | None = None, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """The coordinates of an Excel / CSV / Word / text file (base64, or the id of a finished upload): {"puntos": [...], "formato", "avisos"}."""
         if self._modo == "remoto":
             return self._remota("masivas_leer", nombre, datos, subida_id)
         try:
             if subida_id:
-                nombre_subido, crudo = subidas.almacen.tomar(subida_id)
+                nombre_subido, crudo = subidas.almacen.tomar(subida_id, self._id_de(_quien))
                 nombre = nombre or nombre_subido
             else:
                 crudo = base64.b64decode(str(datos or ""), validate=False)
@@ -885,7 +894,7 @@ class Api:
             log.exception("Visor web: bulk file could not be read")
             return {"ok": False, "error": f"No se pudo leer el archivo ({type(exc).__name__})"}
 
-    def masivas_iniciar(self, nombre: str, puntos: list[dict[str, Any]], comentario: str = "") -> dict[str, Any]:
+    def masivas_iniciar(self, nombre: str, puntos: list[dict[str, Any]], comentario: str = "", _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """Starts the batch (one approximate budget per valid point, in the background). Returns its state; ask for it with masivas_estado.
         `comentario`: the general ticket comment (client code, data of each client); each budget takes the part about its client."""
         if self._modo == "remoto":
@@ -893,30 +902,30 @@ class Api:
         try:
             reglas = presupuesto_visor.main.load_rules(get_settings().rules_path).get("visor_masivo") or {}
             lote = self._lotes.iniciar(str(nombre or "lote"), masivas.revisar(puntos), presupuesto_visor.carpeta_visor(), int(reglas.get("google_por_minuto", 30)),
-                                       int(reglas.get("max_puntos", 200)), self._lock_presupuesto, presupuesto_visor.CacheRutas, str(comentario or ""))
+                                       int(reglas.get("max_puntos", 200)), self._lock_presupuesto, presupuesto_visor.CacheRutas, str(comentario or ""), **({"dueno": self._id_de(_quien)} if _quien else {}))
             return {"ok": True, "lote": lote.publico()}
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
 
-    def masivas_estado(self, id: str, desde: int = 0) -> dict[str, Any]:
+    def masivas_estado(self, id: str, desde: int = 0, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """Progress of a batch and the results from the `desde`-th on."""
         if self._modo == "remoto":
             return self._remota("masivas_estado", id, desde)
         try:
-            return {"ok": True, "lote": self._lotes.obtener(id).publico(desde)}
+            return {"ok": True, "lote": self._lotes.obtener(id, self._id_de(_quien), self._admin_de(_quien)).publico(desde)}
         except KeyError as exc:
             return {"ok": False, "error": str(exc.args[0])}
 
-    def masivas_cancelar(self, id: str) -> dict[str, Any]:
+    def masivas_cancelar(self, id: str, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         if self._modo == "remoto":
             return self._remota("masivas_cancelar", id)
         try:
-            self._lotes.obtener(id).cancelar.set()
+            self._lotes.obtener(id, self._id_de(_quien), self._admin_de(_quien)).cancelar.set()
             return {"ok": True}
         except KeyError as exc:
             return {"ok": False, "error": str(exc.args[0])}
 
-    def masivas_pdf(self, id: str, cuales: str = "ambos") -> dict[str, Any]:
+    def masivas_pdf(self, id: str, cuales: str = "ambos", _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """Starts converting the budgets of the finished batch to PDF: the aprobados, the desaprobados or both (in the background; progress in
         masivas_estado -> lote.pdf). The PDFs go to the aprobados_pdf / desaprobados_pdf folders of the batch."""
         if self._modo == "remoto":
@@ -927,17 +936,18 @@ class Api:
             soffice = find_soffice(get_settings().libreoffice_path)
             if soffice is None:
                 return {"ok": False, "error": "LibreOffice no está instalado en este equipo: no se pueden hacer PDF"}
-            self._lotes.convertir_pdf(id, lambda xlsx, destino: pdf_export.xlsx_a_pdf(xlsx, soffice, carpeta_pdf=destino), str(cuales or "ambos"))
-            return {"ok": True, "lote": self._lotes.obtener(id).publico()}
+            quien, admin = self._id_de(_quien), self._admin_de(_quien)
+            self._lotes.convertir_pdf(id, lambda xlsx, destino: pdf_export.xlsx_a_pdf(xlsx, soffice, carpeta_pdf=destino), str(cuales or "ambos"), quien, admin)
+            return {"ok": True, "lote": self._lotes.obtener(id, quien, admin).publico()}
         except (KeyError, ValueError) as exc:
             return {"ok": False, "error": str(exc.args[0])}
 
-    def masivas_descargar(self, id: str, tipo: str = "xlsx") -> dict[str, Any]:
+    def masivas_descargar(self, id: str, tipo: str = "xlsx", _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """The Excel of every budget and the summary (tipo "xlsx"), or the PDFs (tipo "pdf"), as a .zip (base64)."""
         if self._modo == "remoto":
             return self._remota("masivas_descargar", id, tipo)
         try:
-            nombre, datos = self._lotes.comprimir(id, "pdf" if tipo == "pdf" else "xlsx")
+            nombre, datos = self._lotes.comprimir(id, "pdf" if tipo == "pdf" else "xlsx", self._id_de(_quien), self._admin_de(_quien))
             return {"ok": True, "nombre": nombre, "datos": base64.b64encode(datos).decode("ascii")}
         except (KeyError, ValueError) as exc:
             return {"ok": False, "error": str(exc.args[0])}
@@ -972,7 +982,7 @@ class Api:
             log.exception("Visor web: file explorer for PDF failed")
             return {"ok": False, "error": f"No se pudo abrir el explorador ({type(exc).__name__})"}
 
-    def pdf_convertir(self, archivos: list[str], carpetas: list[str], externos: dict[str, Any] | None = None) -> dict[str, Any]:
+    def pdf_convertir(self, archivos: list[str], carpetas: list[str], externos: dict[str, Any] | None = None, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """Starts, in the background, the PDF of the chosen Excel files and/or of the chosen batch folders (their groups) and of what was chosen in the
         file explorer (`externos`: {"archivos": [...], "carpetas": [...]}, absolute paths; this computer only). Ask with pdf_estado."""
         if self._modo == "remoto":
@@ -996,25 +1006,25 @@ class Api:
             soffice = recalc.find_soffice(get_settings().libreoffice_path)
             if soffice is None:
                 return {"ok": False, "error": "LibreOffice no está instalado en este equipo: no se pueden hacer PDF"}
-            trabajo = self._pdfs.iniciar(base, plan, lambda xlsx, destino: pdf_export.xlsx_a_pdf(xlsx, soffice, carpeta_pdf=destino))
+            trabajo = self._pdfs.iniciar(base, plan, lambda xlsx, destino: pdf_export.xlsx_a_pdf(xlsx, soffice, carpeta_pdf=destino), self._id_de(_quien))
             return {"ok": True, "trabajo": trabajo.publico()}
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
 
-    def pdf_estado(self, id: str) -> dict[str, Any]:
+    def pdf_estado(self, id: str, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         if self._modo == "remoto":
             return self._remota("pdf_estado", id)
         try:
-            return {"ok": True, "trabajo": self._pdfs.obtener(id).publico()}
+            return {"ok": True, "trabajo": self._pdfs.obtener(id, self._id_de(_quien), self._admin_de(_quien)).publico()}
         except KeyError as exc:
             return {"ok": False, "error": str(exc.args[0])}
 
-    def pdf_descargar(self, id: str) -> dict[str, Any]:
+    def pdf_descargar(self, id: str, _quien: dict[str, Any] | None = None) -> dict[str, Any]:
         """The PDFs made, as a .zip (base64) keeping their folders."""
         if self._modo == "remoto":
             return self._remota("pdf_descargar", id)
         try:
-            nombre, datos = self._pdfs.comprimir(id)
+            nombre, datos = self._pdfs.comprimir(id, self._id_de(_quien), self._admin_de(_quien))
             return {"ok": True, "nombre": nombre, "datos": base64.b64encode(datos).decode("ascii")}
         except (KeyError, ValueError) as exc:
             return {"ok": False, "error": str(exc.args[0])}

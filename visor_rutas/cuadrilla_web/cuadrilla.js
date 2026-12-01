@@ -19,7 +19,7 @@
   }
 
   async function pedir(metodo, ruta, cuerpo) {
-    const cab = { "X-Visor-Key": leer(CLAVE) || "", "ngrok-skip-browser-warning": "1" };
+    const cab = { "X-Visor-Key": leer(CLAVE) || "" };
     if (cuerpo !== undefined) cab["Content-Type"] = "application/json";
     let r;
     try { r = await fetch(ruta, { method: metodo, headers: cab, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) }); }
@@ -202,7 +202,7 @@
     async function conectar() {
       if (envivo.parar) return;
       try {
-        const r = await fetch("/visor/planificacion/eventos", { headers: { "X-Visor-Key": leer(CLAVE) || "", "ngrok-skip-browser-warning": "1" } });
+        const r = await fetch("/visor/planificacion/eventos", { headers: { "X-Visor-Key": leer(CLAVE) || "" } });
         if (!r.ok || !r.body) throw new Error(String(r.status));
         envivo.activo = true; envivo.espera = 1000; etiquetaVivo(true);
         alCambiar();                                    // what changed while it was not connected (or before the server was listening)

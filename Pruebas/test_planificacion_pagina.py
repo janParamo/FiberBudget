@@ -31,7 +31,7 @@ def test_the_page_and_its_files_are_served_but_nothing_else(mundo):
         r = c.get(f"/planificacion/{archivo}")
         assert r.status_code == 200 and tipo in r.headers["content-type"], archivo
     for malo in ("../../.env", "..%2f..%2f.env", "lib/leaflet/../../../.env", "%2e%2e/main.py", "lib/leaflet/LICENSE", "no_existe.js", "C:/Windows/win.ini"):
-        assert c.get(f"/planificacion/{malo}").status_code == 404, malo
+        assert c.get(f"/planificacion/{malo}").status_code in (401, 404), malo        # 401: a path that normalises outside the page is not exempt from the login either
 
 
 def test_the_page_is_off_when_there_is_no_key_of_any_kind(mundo, monkeypatch):

@@ -17,7 +17,7 @@ services:
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     environment:
       API_HOST: 0.0.0.0
-      API_PORT: "8000"
+      API_PORT: "5730"
       TZ: America/Managua
       REDES_RESPALDOS_DIR: /respaldos
     volumes:
@@ -32,11 +32,14 @@ services:
       # El visor .exe nuevo (VisorRutas.zip + version.json): lo sube herramientas\publicar_visor.bat con scp y los visores se actualizan solos al abrirse.
       # Crear antes, con el usuario de la VM (no con sudo):  mkdir -p actualizaciones
       - ./actualizaciones:/app/actualizaciones:ro
-    # Solo escucha en la propia VM (127.0.0.1; ESCUCHAR_EN=0.0.0.0 en el .env lo abre a la red interna, sin ngrok): hacia afuera se sale por ngrok (lo abre el servicio) o por el proxy HTTPS de abajo.
+    # El unico puerto que se publica: 5730 (ESCUCHAR_EN=0.0.0.0 en el .env lo abre a la red interna; 127.0.0.1 lo deja solo en la VM, detras del proxy HTTPS de abajo).
     ports:
-      - "${ESCUCHAR_EN:-127.0.0.1}:${PUERTO:-8000}:8000"
+      - "${ESCUCHAR_EN:-0.0.0.0}:${PUERTO:-5730}:5730"
     stop_grace_period: 20s
-    logging:
+    # La VM tiene 8 GB: la aplicacion (con LibreOffice convirtiendo un Excel) no pasa de 3 GB; el resto es para PostgreSQL y el sistema.
+    mem_limit: ${APP_MEM_LIMIT:-3g}
+    mem_reservation: 1g
+    logging:                       # rotacion de los logs de Docker: nunca llenan el disco (5 archivos de 10 MB por servicio)
       driver: json-file
       options:
         max-size: "10m"
@@ -57,8 +60,17 @@ services:
       # PostgreSQL 18+ guarda sus datos en un subdirectorio de /var/lib/postgresql (montar ahi, no en .../data)
       - pgdata:/var/lib/postgresql
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
-    # Sin puertos publicados: solo el servicio la alcanza. Para entrar desde la VM, descomente:
+    # Sin puertos publicados: solo el servicio la alcanza (Docker se salta ufw, asi que PostgreSQL NUNCA se publica hacia afuera).
+    # Para entrar desde la propia VM (psql, pg_dump desde el host), descomente SOLO esta linea, que lo deja en 127.0.0.1:
     # ports: ["127.0.0.1:5432:5432"]
+    shm_size: 256mb
+    mem_limit: ${DB_MEM_LIMIT:-3g}
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=1GB", "-c", "effective_cache_size=3GB", "-c", "work_mem=16MB"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -74,15 +86,21 @@ services:
     restart: unless-stopped
     environment:
       DOMINIO: ${DOMINIO:-}      # solo se usa con --profile https; sin DOMINIO ese perfil no arranca (Caddy lo avisa)
-    ports:
-      - "80:80"
-      - "443:443"
+    ports:                         # solo con --profile https (fase 8). Con HTTPS, ESCUCHAR_EN=127.0.0.1 deja el 5730 solo para Caddy.
+      - "${HTTPS_ESCUCHAR_EN:-0.0.0.0}:80:80"
+      - "${HTTPS_ESCUCHAR_EN:-0.0.0.0}:443:443"
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       - app
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   pgdata:

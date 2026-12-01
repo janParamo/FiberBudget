@@ -1,6 +1,6 @@
 """Actualizar los diagramas Visio desde el programa: subir los archivos nuevos o corregidos y poner al día la base de diagramas.
 
-Antes esto solo se hacía por la línea de comandos (`red_fibra/importador.py`). Dos pasos, solo para administradores:
+Antes esto solo se hacía por la línea de comandos (`red_fibra/importador.py`). Dos pasos, para administradores y verificadores (rol editor):
 
   1. `subir_visio`: el archivo que llega (`.vsd`, `.vsdx`, el Excel de anillos `.xlsx`, o un `.zip` con varios) reemplaza al que tiene el mismo nombre en la carpeta de
      diagramas (`VISIO_ORIGEN`, por defecto `datos/visio/DIAGRAMAS ACTUALIZADOS`), en el mismo lugar; lo anterior no se borra: se guarda en `anteriores/` con la fecha. Un
@@ -42,8 +42,9 @@ _trabajo: dict[str, Any] = {"id": None, "proceso": None, "inicio": None, "fin": 
 
 
 def _exigir_admin(actor: dict[str, Any]) -> None:
-    if not usuarios.es_admin(actor):
-        raise SinPermiso("Solo un administrador puede actualizar los diagramas Visio")
+    """Administrators and verifiers (role «editor») upload and process the Visio / rings files."""
+    if not usuarios.puede_subir(actor):
+        raise SinPermiso("Solo un administrador o un verificador puede actualizar los diagramas Visio")
 
 
 def carpeta_origen() -> Path:
@@ -114,7 +115,7 @@ def subir_visio(con: Any, actor: dict[str, Any], *, subida_id: str, nombre: str 
     if _corriendo():
         raise DatosInvalidos({"archivo": "Se está actualizando la base de diagramas: espere a que termine para subir más archivos"})
     try:
-        nombre_subido, crudo = subidas.almacen.tomar(subida_id)
+        nombre_subido, crudo = subidas.almacen.tomar(subida_id, actor.get("id"))
     except subidas.ErrorSubida as exc:
         raise DatosInvalidos({"archivo": str(exc)}) from None
     nombre = nombre or nombre_subido
