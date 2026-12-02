@@ -17,6 +17,7 @@
   const FILA_PX = 22;
   const ZOOM_POSTES = 17;           // posts and wells: only from this zoom (like Google Earth Regions); never grouped in numbered circles, so not shown farther away
   const ZOOM_ETIQUETAS = 14;
+  const ZOOM_DETALLE = 16;          // mufas and other points: from this zoom (the city view only has trunks and cables)
   const MAX_ETIQUETAS = 300;        // labels per folder in the visible area
   const MAX_RESULTADOS = 500;
   const ANCHO_MIN = 220, ANCHO_MAX = 640;
@@ -48,7 +49,7 @@
   const rutaCorta = (ruta) => String(ruta || "").split("/").slice(2).join(" / ") || String(ruta || "");
   const normal = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const opacidadDe = (id) => (s.opacidad[id] === undefined ? 1 : s.opacidad[id]);
-  const etiquetasDe = (id) => (s.etiquetas[id] === undefined ? !!carpeta(id).etiquetas : !!s.etiquetas[id]);
+  const etiquetasDe = (id) => !!s.etiquetas[id];            // off unless the person turns them on («Etiquetas de nombre»): the map was too crowded
 
   function descendientes(id, salida = []) {
     salida.push(id);
@@ -276,8 +277,11 @@
 
   function debeVerse(id) {
     const c = carpeta(id);
-    return s.marcadas.has(id) && !(c.postes && (mapa.getZoom() < ZOOM_POSTES || (window.Postes && window.Postes.ocultos)));          // the poles button hides them without touching the box
+    return s.marcadas.has(id) && !(c.postes && (mapa.getZoom() < ZOOM_POSTES || (window.Postes && window.Postes.ocultos)))          // the poles button hides them without touching the box
+      && !(esDetalle(c) && mapa.getZoom() < ZOOM_DETALLE);
   }
+  /** Mufas, wells and other points (not the trunks nor the cables): only up close, so the city view shows just the trunks and the cables. */
+  function esDetalle(c) { return !c.troncal && c.geometria === "punto"; }
 
   async function aplicar(id) {
     /** Puts the folder's own layer on or off the map, loading it the first time. */
@@ -936,7 +940,7 @@
       if (e.target.closest("#lg-foto-grande")) $("lg-foto-grande").hidden = true;
     });
     mapa.on("zoomend", () => {
-      Object.keys(s.carpetas).forEach((id) => { if (carpeta(id).postes && s.marcadas.has(id)) aplicar(id); });
+      Object.keys(s.carpetas).forEach((id) => { if ((carpeta(id).postes || esDetalle(carpeta(id))) && s.marcadas.has(id)) aplicar(id); });
       actualizarAvisoPostes();
     });
     if (window.Postes) window.Postes.alCambiar(() => {            // the poles button: the network poles go off the map or come back as the boxes say

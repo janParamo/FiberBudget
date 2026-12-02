@@ -187,9 +187,9 @@
 
     // Each base map has tiles up to a level (maxNativeZoom); from there to the limit of the map the last ones are enlarged, never a grey map.
     const opciones = { maxZoom: ZOOM_MAXIMO, maxNativeZoom: 19 };
+    // Satellite only: the Esri street layer (highlighted roads and names) is not drawn on top, it crowded the map.
     const satelite = L.layerGroup([
       new CapaConRespaldo(cfg.imagery_url, { ...opciones, attribution: "Imágenes © Esri, Maxar, Earthstar Geographics" }),
-      L.tileLayer(cfg.labels_url, { ...opciones, attribution: "Calles © Esri" }),
     ]).addTo(mapa);
     const calles = L.tileLayer(cfg.streets_url, { ...opciones, attribution: cfg.streets_attribution });
 
