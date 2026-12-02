@@ -223,11 +223,23 @@ def test_nothing_secret_reaches_the_audit_table(con_redes):
     assert not any(c in texto for c in codigos) and totp.secret not in texto and secreto not in texto
 
 
-def test_if_the_key_changes_the_old_secret_cannot_be_read_and_the_person_enrols_again(con_redes, monkeypatch):
+def test_if_the_key_changes_it_is_not_a_wrong_code_it_is_reported_and_audited(con_redes, monkeypatch, caplog):
     ana = _usuario(con_redes)
     totp, _ = _activar(con_redes, ana)
+    secreto = totp.secret
     monkeypatch.setenv("MFA_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    assert mfa.verificar_codigo(con_redes, ana["id"], totp.now()) is None                    # it fails closed, it does not crash
+    assert mfa.verificar_codigo(con_redes, ana["id"], totp.now()) == "ilegible"             # not None: it is not «incorrect code»
+    with caplog.at_level("WARNING", logger="mfa"), pytest.raises(mfa.SecretoIlegible) as exc:
+        mfa.exigir_codigo(con_redes, ana, totp.now(), "desactivar", "10.0.0.7")
+    assert str(exc.value) == "Tu MFA debe configurarse de nuevo. Contacta al administrador."
+    assert f"id={ana['id']}" in caplog.text and secreto not in caplog.text                  # who and why, never the secret
+    evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "mfa_secreto_ilegible"][0]
+    assert evento["usuario"] == "ana" and secreto not in str(evento["detalle"])
+    assert not [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "mfa_codigo_incorrecto" and f["detalle"].get("contexto") == "desactivar"]
+    fila = con_redes.execute("SELECT * FROM redes.usuarios WHERE id = %s", (ana["id"],)).fetchone()
+    assert mfa.estado_de(con_redes, fila) == "requiere reenrolar" and mfa.estados_de(con_redes, [fila]) == {ana["id"]: "requiere reenrolar"}
+    mfa.resetear(con_redes, ana["id"], origen="web")                                          # the administrator's button solves it
+    assert mfa.estado_de(con_redes, fila) == "no aplica"
 
 
 # --------------------------------------------------------------------------- límite de peticiones

@@ -37,6 +37,8 @@ ROLES_OBLIGADOS_POR_DEFECTO = "super_administrador,administrador,editor"
 ALIAS_ROLES = {"verificador": "editor"}                 # the role «editor» is called «verificador» in the screens and in the docs
 _ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"          # without 0/O/1/I: the codes are copied by hand
 _CODIGO_RECUPERACION = 8
+MENSAJE_REENROLAR = "Tu MFA debe configurarse de nuevo. Contacta al administrador."
+REENROLAR = "requiere reenrolar"              # status shown to the administrator
 
 
 class ConfiguracionMfa(RuntimeError):
@@ -45,6 +47,13 @@ class ConfiguracionMfa(RuntimeError):
 
 class CodigoIncorrecto(SinPermiso):
     """The code (TOTP or recovery) is not valid: the message is shown as it is."""
+
+
+class SecretoIlegible(SinPermiso):
+    """The stored secret cannot be decrypted (MFA_ENCRYPTION_KEY was changed or lost): the person must be reset by an administrator and enrol again."""
+
+    def __init__(self) -> None:
+        super().__init__(MENSAJE_REENROLAR)
 
 
 class DemasiadasPeticiones(SinPermiso):
@@ -97,7 +106,7 @@ def _descifrar(cifrado: str) -> str | None:
     """The secret, or None if it cannot be read (the key was changed or lost: the person must enrol again)."""
     try:
         return _fernet().decrypt(cifrado.encode("ascii")).decode("ascii")
-    except InvalidToken:
+    except (InvalidToken, ConfiguracionMfa):
         return None
 
 
@@ -154,21 +163,22 @@ def codigos_restantes(con: Any, usuario_id: int) -> int:
 
 
 def estado_de(con: Any, usuario: dict[str, Any]) -> str:
-    """For the administration screen: «activo», «pendiente» (its role requires it and it is not active yet) or «no aplica» (optional and not active).
-    With MFA off for the whole app: «apagado»."""
-    if not habilitado():
-        return "apagado"
-    if esta_activo(con, usuario["id"]):
-        return "activo"
-    return "pendiente" if es_obligatorio(usuario.get("rol")) else "no aplica"
+    """For the administration screen: «activo», «pendiente» (its role requires it and it is not active yet), «no aplica» (optional and not active),
+    «requiere reenrolar» (active but its secret cannot be read: the key changed) or, with MFA off for the whole app, «apagado»."""
+    return estados_de(con, [usuario])[usuario["id"]]
 
 
 def estados_de(con: Any, usuarios: list[dict[str, Any]]) -> dict[int, str]:
     """`estado_de` for many users with one query (the users list)."""
     if not habilitado():
         return {u["id"]: "apagado" for u in usuarios}
-    activos = {f["usuario_id"] for f in con.execute("SELECT usuario_id FROM redes.usuarios_mfa WHERE mfa_activo").fetchall()}
-    return {u["id"]: ("activo" if u["id"] in activos else ("pendiente" if es_obligatorio(u.get("rol")) else "no aplica")) for u in usuarios}
+    activos = {f["usuario_id"]: f["secreto_cifrado"] for f in con.execute("SELECT usuario_id, secreto_cifrado FROM redes.usuarios_mfa WHERE mfa_activo").fetchall()}
+
+    def estado(u: dict[str, Any]) -> str:
+        if u["id"] in activos:
+            return "activo" if _descifrar(activos[u["id"]]) is not None else REENROLAR
+        return "pendiente" if es_obligatorio(u.get("rol")) else "no aplica"
+    return {u["id"]: estado(u) for u in usuarios}
 
 
 # --------------------------------------------------------------------------- códigos TOTP
@@ -244,10 +254,13 @@ def _gastar_recuperacion(con: Any, usuario_id: int, codigo: str) -> bool:
 
 # --------------------------------------------------------------------------- verificar (segundo paso del login y confirmaciones del perfil)
 def verificar_codigo(con: Any, usuario_id: int, codigo: Any, *, permitir_recuperacion: bool = False, ahora: float | None = None) -> str | None:
-    """«totp» or «recuperacion» if the code is valid (and it is consumed: it does not work again); None if not. Call it inside a transaction."""
+    """«totp» or «recuperacion» if the code is valid (and it is consumed: it does not work again); None if not; «ilegible» if the person's secret cannot be
+    decrypted (key changed or lost: not the same as a wrong code, the caller reports it with `reportar_ilegible`). Call it inside a transaction."""
     fila = _fila(con, usuario_id, bloquear=True)
     if fila is None or not fila["mfa_activo"]:
         return None
+    if _descifrar(fila["secreto_cifrado"]) is None:
+        return "ilegible"
     if _aceptar_totp(con, fila, codigo, ahora):
         return "totp"
     if permitir_recuperacion:
@@ -260,10 +273,20 @@ def verificar_codigo(con: Any, usuario_id: int, codigo: Any, *, permitir_recuper
 def exigir_codigo(con: Any, usuario: dict[str, Any], codigo: Any, accion: str, ip: str | None = None) -> None:
     """For the actions of the profile (regenerate codes, turn MFA off): a valid TOTP code is required, or CodigoIncorrecto (and the failure is audited)."""
     with con.transaction():
-        correcto = verificar_codigo(con, usuario["id"], codigo) is not None
-    if not correcto:
+        resultado = verificar_codigo(con, usuario["id"], codigo)
+    if resultado == "ilegible":
+        reportar_ilegible(con, usuario, accion, ip)
+    if resultado is None:
         registrar(con, "mfa_codigo_incorrecto", usuario, {"contexto": accion}, ip)
         raise CodigoIncorrecto("El código no es correcto")
+
+
+def reportar_ilegible(con: Any, usuario: dict[str, Any], contexto: str, ip: str | None = None) -> None:
+    """The secret of this person cannot be decrypted: a warning in the log (who and why, never the secret), an event in the audit table, and SecretoIlegible
+    (the screen says «Tu MFA debe configurarse de nuevo. Contacta al administrador.»). Call it OUTSIDE the transaction of the check (that one is rolled back)."""
+    log.warning("MFA: the secret of user id=%s cannot be decrypted (MFA_ENCRYPTION_KEY changed or lost); an administrator must reset their MFA", usuario.get("id"))
+    registrar(con, "mfa_secreto_ilegible", usuario, {"contexto": contexto, "motivo": "clave de cifrado cambiada o perdida"}, ip)
+    raise SecretoIlegible()
 
 
 # --------------------------------------------------------------------------- activar (enrolamiento)
@@ -296,7 +319,7 @@ def confirmar_enrolamiento(con: Any, usuario: dict[str, Any], codigo: Any, ip: s
     """The person types a valid code: MFA becomes active and the 10 recovery codes are made and returned (the only time they are shown)."""
     with con.transaction():
         fila = _fila(con, usuario["id"], bloquear=True)
-        if fila is None:
+        if fila is None or _descifrar(fila["secreto_cifrado"]) is None:
             raise DatosInvalidos({"codigo": "Primero escanee el código QR"})
         if fila["mfa_activo"]:
             raise SinPermiso("La verificación en dos pasos ya está activa")
