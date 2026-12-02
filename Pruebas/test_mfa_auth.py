@@ -193,3 +193,61 @@ def test_a_password_change_still_closes_every_session_pending_ones_included(con_
     pendiente, _ = auth.entrar(con_redes, "ana", CLAVE)
     auth.poner_password(con_redes, fila["id"], "Otra-clave-99")
     assert auth.sesion_para_mfa(con_redes, pendiente) is None
+
+
+# --------------------------------------------------------------------------- arranque y línea de comandos
+def test_at_startup_a_missing_key_stops_the_app_and_mfa_off_leaves_a_warning_and_an_audit_entry(con_redes, monkeypatch, caplog):
+    llamar = lambda f: f(con_redes)                                                          # the service's con_conexion
+    mfa.comprobar_al_arrancar(llamar)                                                        # on and with a key: nothing to say
+    assert "mfa_apagado_al_arrancar" not in [f["accion"] for f in auth.auditoria_reciente(con_redes)]
+    monkeypatch.delenv("MFA_ENCRYPTION_KEY")
+    with pytest.raises(mfa.ConfiguracionMfa):
+        mfa.comprobar_al_arrancar(llamar)
+    monkeypatch.setenv("MFA_HABILITADO", "0")                                                # off: it starts without the key, but not in silence
+    with caplog.at_level("WARNING", logger="mfa"):
+        mfa.comprobar_al_arrancar(llamar)
+    assert "MFA_HABILITADO=0" in caplog.text and "APAGADA" in caplog.text
+    evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "mfa_apagado_al_arrancar"][0]
+    assert evento["detalle"]["origen"] == "arranque"
+
+
+def test_startup_does_not_fail_if_the_audit_cannot_be_written(monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+    def sin_base(_f):
+        raise RuntimeError("sin base")
+    mfa.comprobar_al_arrancar(sin_base)
+
+
+def test_reset_mfa_from_the_command_line_asks_confirmation_and_is_audited_as_cli(con_redes, monkeypatch, capsys):
+    from visor_rutas import crear_admin
+    from visor_rutas.redes import db
+    monkeypatch.setattr(db, "conectar", lambda *a, **k: con_redes)
+    fila, _, _ = _con_mfa(con_redes, "root", "administrador")
+    monkeypatch.setattr("builtins.input", lambda _p="": "no")                                # wrong answer: nothing is deleted
+    assert crear_admin.main(["--reset-mfa", "root"]) == 1 and mfa.esta_activo(con_redes, fila["id"])
+    monkeypatch.setattr("builtins.input", lambda _p="": "ROOT")                              # the name, whatever the case
+    assert crear_admin.main(["--reset-mfa", "root"]) == 0 and not mfa.esta_activo(con_redes, fila["id"])
+    evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "mfa_reseteado"][0]
+    assert evento["detalle"]["origen"] == "cli" and evento["detalle"]["usuario"] == "root" and evento["usuario"].startswith("cli:")
+    assert crear_admin.main(["--reset-mfa", "nadie", "--yes"]) == 2                          # unknown user
+    _con_mfa(con_redes, "eli", "editor")
+    assert crear_admin.main(["--reset-mfa", "eli", "--yes"]) == 0                            # scripts skip the question
+    monkeypatch.delenv("MFA_ENCRYPTION_KEY")                                                 # and it needs no key: it deletes, it does not decrypt
+    assert crear_admin.main(["--reset-mfa", "eli", "--yes"]) == 0
+
+
+def test_reset_mfa_without_a_terminal_refuses_instead_of_deleting(con_redes, monkeypatch):
+    from visor_rutas import crear_admin
+    from visor_rutas.redes import db
+    monkeypatch.setattr(db, "conectar", lambda *a, **k: con_redes)
+    fila, _, _ = _con_mfa(con_redes, "root", "administrador")
+    def sin_terminal(_p=""):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", sin_terminal)
+    assert crear_admin.main(["--reset-mfa", "root"]) == 2 and mfa.esta_activo(con_redes, fila["id"])
+
+
+def test_creating_a_user_still_needs_the_user_name(con_redes, monkeypatch):
+    from visor_rutas import crear_admin
+    with pytest.raises(SystemExit):
+        crear_admin.main([])

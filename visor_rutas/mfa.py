@@ -98,6 +98,20 @@ def validar_configuracion() -> None:
         raise
 
 
+def comprobar_al_arrancar(con_conexion: Any) -> None:
+    """Called once when the app starts (`con_conexion`: the function of the service that runs something with a connection).
+    MFA on: the key must be usable or the app does not start (ConfiguracionMfa, already in the log). MFA off (MFA_HABILITADO=0): a clear warning in the log and
+    an entry in redes.auditoria, so nobody leaves the emergency switch on without anyone noticing."""
+    validar_configuracion()
+    if habilitado():
+        return
+    log.warning("*** MFA_HABILITADO=0: la verificación en dos pasos está APAGADA; el login pide solo la contraseña. Es solo para emergencias: vuelva a MFA_HABILITADO=1 ***")
+    try:
+        con_conexion(lambda con: registrar(con, "mfa_apagado_al_arrancar", {"nombre": "servidor"}, {"origen": "arranque", "motivo": "MFA_HABILITADO=0"}))
+    except Exception as exc:                                       # noqa: BLE001 - without the database the warning in the log is what is left
+        log.warning("MFA is off and it could not be written to the audit table (%s)", type(exc).__name__)
+
+
 def _cifrar(secreto: str) -> str:
     return _fernet().encrypt(secreto.encode("ascii")).decode("ascii")
 

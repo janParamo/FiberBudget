@@ -17,6 +17,7 @@ from typing import Any, Literal
 from compresion_json import GzipJson
 from visor_rutas import web_auth
 from visor_rutas.web_auth import SesionWeb
+import anyio
 import psycopg
 import requests
 from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Query, Request
@@ -111,6 +112,8 @@ def _clean_old_output_files() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _clean_old_output_files()
+    from visor_rutas import mfa
+    await anyio.to_thread.run_sync(lambda: mfa.comprobar_al_arrancar(web_auth.servicio().con_conexion))      # MFA on without a usable key: the app does not start; MFA off: warning + audit
     if settings.campo_url_publica:
         log.info("Field app: %s/campo/ (needs HTTPS for the GPS and the offline mode)", settings.campo_url_publica)
     yield
