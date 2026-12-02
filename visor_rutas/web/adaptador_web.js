@@ -128,6 +128,9 @@
     estilo.textContent = '[data-vista="configuracion"].menu-item, #vista-configuracion, [data-solo-escritorio], #vp-abrir-carpeta, [data-pdfx="elegir_archivos"], [data-pdfx="elegir_carpeta"], [data-pdfx="carpeta"] { display: none !important; }'
       + " .menu-sesion { display:flex; flex-direction:column; gap:4px; padding:6px 8px; font-size:12px; }"
       + " .menu-sesion a, .menu-sesion button { all: unset; cursor:pointer; padding:5px 8px; border-radius:6px; color: inherit; opacity:.85; }"
+      + " .menu-sesion a, .menu-sesion button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }"
+      + " .menu-lateral.contraido .menu-sesion { display:none; }"
+      + " .menu-lateral.contraido:hover .menu-sesion { display:flex; }"
       + " .menu-sesion a:hover, .menu-sesion button:hover { background: rgba(127,127,127,.2); opacity:1; }";
     document.head.appendChild(estilo);
     const abrir = document.getElementById("vp-abrir-excel");                  // in the browser «open in Excel» is a download: edit it on the PC and upload it again
