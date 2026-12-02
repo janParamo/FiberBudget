@@ -200,8 +200,18 @@ async def _pantalla(con):
         assert await p.evaluar("document.getElementById('us-campo-password').hidden") is False
         await p.evaluar("""(() => { const v = (id, x) => { document.getElementById(id).value = x; };
             v('us-nombre', 'Pedro Gómez'); v('us-usuario', 'pedro'); v('us-password', 'Inicial-12345'); v('us-rol', 'editor');
-            document.getElementById('us-form').requestSubmit(); return true; })()""")
+            document.getElementById('us-rol').dispatchEvent(new Event('change')); return true; })()""")
+        # the queries-per-hour field is there only for the roles that have a limit
+        assert await p.evaluar("document.getElementById('us-campo-limite').hidden") is False
+        await p.evaluar("(document.getElementById('us-rol').value = 'super_administrador', document.getElementById('us-rol').dispatchEvent(new Event('change')), true)")
+        assert await p.evaluar("document.getElementById('us-campo-limite').hidden") is True
+        await p.evaluar("(document.getElementById('us-rol').value = 'tecnico', document.getElementById('us-rol').dispatchEvent(new Event('change')), true)")
+        assert await p.evaluar("document.getElementById('us-campo-limite').hidden") is True
+        await p.evaluar("""(() => { document.getElementById('us-rol').value = 'editor'; document.getElementById('us-rol').dispatchEvent(new Event('change'));
+            document.getElementById('us-limite_consultas_hora').value = '5'; document.getElementById('us-form').requestSubmit(); return true; })()""")
         await p.esperar("[...document.querySelectorAll('#us-filas tr')].some((f) => f.textContent.includes('pedro') && f.textContent.includes('Editor') && f.textContent.includes('cambiar contraseña'))", 10)
+        assert con.execute("SELECT limite_consultas_hora FROM redes.usuarios WHERE usuario = 'pedro'").fetchone()["limite_consultas_hora"] == 5
+        assert await p.evaluar("[...document.querySelectorAll('#us-filas tr')].find((f) => f.textContent.includes('pedro')).textContent.includes('5')")
         # reset: the temporary password is shown once
         await p.evaluar("window.__prompt = null; window.prompt = (t, v) => { window.__prompt = v; return null; }; true")
         await p.evaluar("[...document.querySelectorAll('#us-filas tr')].find((f) => f.textContent.includes('pedro')).querySelector('[data-us-reset]').click(); true")

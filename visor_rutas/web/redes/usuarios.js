@@ -4,7 +4,8 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const CAMPOS = ["nombre", "usuario", "password", "correo", "rol", "persona_visor", "usuario_windows"];
+  const CAMPOS = ["nombre", "usuario", "password", "correo", "rol", "limite_consultas_hora", "persona_visor", "usuario_windows"];
+  let limiteDefecto = 60, rolesConLimite = ["administrador", "editor", "lector", "guest", "prueba"];       // the server says (VISOR_RATE_LIMIT_PER_HOUR; the roles that have the limit)
   let lista = [];
   let puedeAdministrar = false;
   let esSuper = false;                  // the super administrator is the only one who creates, changes or deactivates administrators
@@ -23,6 +24,8 @@
     lista = r.usuarios;
     puedeAdministrar = !!r.puede_administrar;
     esSuper = !!r.es_super;
+    limiteDefecto = r.limite_defecto || limiteDefecto;
+    rolesConLimite = r.roles_con_limite || rolesConLimite;
     $("us-nuevo").hidden = !puedeAdministrar;
     $("us-auditoria").hidden = !puedeAdministrar;
     const yo = Redes.estado && Redes.estado.usuario;
@@ -35,6 +38,20 @@
   // the avatar: the initials over a colour that is always the same for the same name
   const iniciales = (nombre) => String(nombre || "?").trim().split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "?";
   const tono = (nombre) => [...String(nombre || "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+  /** The queries-per-hour column: the person's own limit, the general one, or «sin límite» (the super administrator) / «—» (a role that does not make those queries). */
+  function celdaLimite(u) {
+    if (u.rol === "super_administrador") return '<span class="nota">sin límite</span>';
+    if (!rolesConLimite.includes(u.rol)) return '<span class="nota">—</span>';
+    return u.limite_consultas_hora ? `<b>${esc(u.limite_consultas_hora)}</b>` : `<span class="nota" title="El límite general">${esc(limiteDefecto)} (general)</span>`;
+  }
+  /** The limit field of the form only shows for the roles that have a limit. */
+  function mostrarCampoLimite() {
+    const aplica = rolesConLimite.includes($("us-rol").value);
+    $("us-campo-limite").hidden = !aplica;
+    $("us-limite_consultas_hora").placeholder = `general (${limiteDefecto})`;
+    if (!aplica) $("us-limite_consultas_hora").value = "";
+  }
 
   /** The MFA column: «activo», «pendiente» (its role requires it, not active yet), «no aplica», «requiere reenrolar» (the key changed) or «apagado» (MFA_HABILITADO=0). */
   function pastillaMfa(estado) {
@@ -51,6 +68,7 @@
       <td><span class="rol rol-${esc(u.rol)}">${esc(Redes.ROLES[u.rol] || u.rol)}</span></td>
       <td>${esc(u.correo || "")}</td><td>${esc(u.persona_visor || "")}</td><td>${esc(u.usuario_windows || "")}</td>
       <td>${u.ultimo_acceso ? esc(Redes.fecha(u.ultimo_acceso)) : '<span class="nota">nunca</span>'}</td>
+      <td>${celdaLimite(u)}</td>
       <td>${pastillaMfa(u.mfa)}</td>
       <td>${u.activo ? '<span class="pastilla ok">Activo</span>' : `<span class="pastilla apagada">Desactivado</span> <span class="nota">${esc(Redes.fecha(u.borrado_en))}</span>`}
         ${u.bloqueado ? '<span class="pastilla apagada" title="Demasiados intentos con contraseña mala">Bloqueado</span>' : ""}${u.cambiar_password ? ' <span class="nota" title="Debe elegir una contraseña nueva al entrar">cambiar contraseña</span>' : ""}</td>
@@ -62,7 +80,7 @@
         ${u.usuario && (u.mfa === "activo" || u.mfa === "requiere reenrolar") ? `<button type="button" class="btn btn-chico" data-us-resetmfa="${u.id}" title="Borra su secreto y sus códigos de recuperación: tendrá que activar MFA de nuevo">Resetear MFA</button>` : ""}
         <button type="button" class="btn btn-chico" data-us-estado="${u.id}">${u.activo ? "Desactivar" : "Reactivar"}</button>
         ${u.activo ? "" : `<button type="button" class="btn btn-chico peligro" data-us-eliminar="${u.id}" title="Borra a la persona para siempre (solo si no tiene registros propios)">Eliminar</button>`}` : ""}</td>
-    </tr>`).join("") || `<tr><td colspan="10" class="vacio">Sin usuarios</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="11" class="vacio">Sin usuarios</td></tr>`;
   }
 
   function abrirFormulario(usuario) {
@@ -70,6 +88,7 @@
     $("us-modal-titulo").textContent = usuario ? `Editar usuario: ${usuario.nombre}` : "Nuevo usuario";
     CAMPOS.forEach((k) => { $("us-" + k).value = (usuario && usuario[k]) || (k === "rol" ? "lector" : ""); });
     $("us-campo-password").hidden = !!usuario;                      // the first password is given when the person is created; later, «Resetear contraseña»
+    mostrarCampoLimite();
     [...$("us-rol").options].forEach((o) => { o.disabled = !esSuper && ADMINISTRADORES.includes(o.value); });          // an administrator cannot make administrators
     Redes.marcarErrores("us-", CAMPOS, null);
     Redes.estadoEn($("us-form-estado"), "");
@@ -175,6 +194,7 @@
     $("us-recargar").addEventListener("click", cargar);
     $("us-nuevo").addEventListener("click", () => abrirFormulario(null));
     $("us-form").addEventListener("submit", guardar);
+    $("us-rol").addEventListener("change", mostrarCampoLimite);
     $("us-auditoria").addEventListener("click", auditoria);
     $("aud-accion").addEventListener("change", auditoria);
     $("aud-usuario").addEventListener("change", auditoria);

@@ -12,6 +12,7 @@ from test_visor_api import entorno  # noqa: F401  (fixture)
 from visor_rutas import api_web, auth, masivas, pdf_lote, subidas, web_auth
 from visor_rutas.redes import db
 from visor_rutas.redes.api import ServicioRedes
+from visor_rutas.redes.db import DatosInvalidos
 
 CLAVE = "Clave-segura-1"
 
@@ -400,6 +401,37 @@ def test_the_hourly_limit_of_google_queries_applies_to_everybody_but_the_super_a
     estados = [_llamar(ana, "calcular_con_ruta", 12.13, -86.25, [], 0).status_code for _ in range(4)]
     assert estados[:2] != [429, 429] and 429 in estados[2:]                                  # the third consultation of the hour is refused
     assert all(_llamar(jan, "calcular_con_ruta", 12.13, -86.25, [], 0).status_code != 429 for _ in range(6))     # the super administrator has no limit
+
+
+def test_a_person_can_have_their_own_hourly_limit_only_in_the_roles_that_have_one(web, con_redes, monkeypatch):
+    from visor_rutas.redes import usuarios
+    cliente, _, visor_api = web
+    monkeypatch.setenv("VISOR_RATE_LIMIT_PER_HOUR", "50")
+    visor_api.limitador.reiniciar()
+    ana, jan = cliente("ana", "editor"), cliente("jan", "super_administrador")
+    fila = lambda u: con_redes.execute("SELECT * FROM redes.usuarios WHERE usuario = %s", (u,)).fetchone()
+    admin = fila("jan")
+    # the screen's data: the general limit and the roles that have a limit
+    lista = usuarios.listar(con_redes, admin)
+    assert lista["limite_defecto"] == 50 and "super_administrador" not in lista["roles_con_limite"] and "tecnico" not in lista["roles_con_limite"]
+    # ana gets her own limit (3, lower than the general one): the fourth consultation of the hour is refused
+    datos = {"nombre": "Ana", "usuario": "ana", "rol": "editor", "id": fila("ana")["id"], "version": fila("ana")["version"], "limite_consultas_hora": "3"}
+    assert usuarios.guardar(con_redes, admin, datos=datos)["usuario"]["limite_consultas_hora"] == 3
+    estados = [_llamar(ana, "calcular_con_ruta", 12.13, -86.25, [], 0).status_code for _ in range(5)]
+    assert 429 not in estados[:3] and estados[3] == 429
+    # an empty value goes back to the general limit; a wrong one is refused with the reason
+    datos = {**datos, "version": fila("ana")["version"], "limite_consultas_hora": ""}
+    assert usuarios.guardar(con_redes, admin, datos=datos)["usuario"]["limite_consultas_hora"] is None
+    for malo in ("0", "-2", "abc", "1.5", "100001"):
+        with pytest.raises(DatosInvalidos) as exc:
+            usuarios.guardar(con_redes, admin, datos={**datos, "version": fila("ana")["version"], "limite_consultas_hora": malo})
+        assert "limite_consultas_hora" in exc.value.errores, malo
+    # a role without limit keeps none, whatever is sent (and changing someone's role clears it)
+    datos = {**datos, "version": fila("ana")["version"], "limite_consultas_hora": "7"}
+    assert usuarios.guardar(con_redes, admin, datos=datos)["usuario"]["limite_consultas_hora"] == 7
+    datos = {**datos, "version": fila("ana")["version"], "rol": "super_administrador"}
+    assert usuarios.guardar(con_redes, admin, datos=datos)["usuario"]["limite_consultas_hora"] is None
+    assert all(_llamar(jan, "calcular_con_ruta", 12.13, -86.25, [], 0).status_code != 429 for _ in range(6))        # and the super administrator is still without limit
 
 
 def test_a_person_cannot_make_the_server_convert_files_by_path(web):

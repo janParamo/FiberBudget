@@ -294,7 +294,7 @@ class Rechazo(Exception):
 
 
 def _limitar_google(usuario: dict[str, Any], nombre: str, args: list[Any]) -> None:
-    """The hourly limit of Google queries per person (the super administrator has none); each valid point of a batch counts one."""
+    """The hourly limit of Google queries per person: the one set for them in the users screen, or the general one (the super administrator has none); each valid point of a batch counts one."""
     if usuario["rol"] == "super_administrador":
         return
     veces = 1
@@ -303,7 +303,7 @@ def _limitar_google(usuario: dict[str, Any], nombre: str, args: list[Any]) -> No
     persona = f"#id:{usuario['id']}"
     try:
         for _ in range(veces):
-            visor_api.limitador.registrar(persona, visor_api.limite_por_hora())
+            visor_api.limitador.registrar(persona, int(usuario.get("limite_consultas_hora") or visor_api.limite_por_hora()))      # their own limit, or the general one
     except Exception as exc:                                              # HTTPException 429 from the limiter
         raise Rechazo(429, getattr(exc, "detail", "Límite de consultas por hora alcanzado")) from None
 

@@ -24,7 +24,8 @@ ROLES_ADMIN = ("super_administrador", "administrador")
 PREFIJO_SESION = "#id:"           # «#id:12» = the user 12 of a web session (visor_api uses it where it names the person by the viewer key)
 _CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _IDENTIFICADOR = re.compile(r"^[\w.@-]{1,64}$")
-PUBLICOS = ("id", "usuario", "nombre", "correo", "rol", "persona_visor", "usuario_windows", "ultimo_acceso", "bloqueado_hasta", "cambiar_password", "version",
+ROLES_CON_LIMITE = ("administrador", "editor", "lector", "guest", "prueba")        # the roles that have the hourly limit of Google queries (the super administrator has none; a technician does not use them)
+PUBLICOS = ("limite_consultas_hora", "id", "usuario", "nombre", "correo", "rol", "persona_visor", "usuario_windows", "ultimo_acceso", "bloqueado_hasta", "cambiar_password", "version",
             "creado_en", "actualizado_en", "borrado_en")
 
 
@@ -118,7 +119,9 @@ def listar(con: Any, actor: dict[str, Any], *, incluir_inactivos: bool = True) -
                         + " ORDER BY borrado_en IS NOT NULL, lower(nombre)").fetchall()
     from visor_rutas import mfa
     estados = mfa.estados_de(con, filas)                                  # «activo», «pendiente», «no aplica», «requiere reenrolar» or «apagado»
-    return {"usuarios": [{**publico(f), "mfa": estados[f["id"]]} for f in filas], "puede_administrar": es_admin(actor), "es_super": es_super(actor)}
+    import visor_api                                                       # the general limit is that of VISOR_RATE_LIMIT_PER_HOUR
+    return {"usuarios": [{**publico(f), "mfa": estados[f["id"]]} for f in filas], "puede_administrar": es_admin(actor), "es_super": es_super(actor),
+            "limite_defecto": visor_api.limite_por_hora(), "roles_con_limite": list(ROLES_CON_LIMITE)}
 
 
 def _limpio(valor: Any) -> str | None:
@@ -141,6 +144,16 @@ def _validar(datos: dict[str, Any]) -> dict[str, Any]:
         errores["correo"] = "Correo no válido"
     if valores["rol"] not in ROLES:
         errores["rol"] = "Elija un rol de la lista"
+    valores["limite_consultas_hora"] = None
+    crudo = datos.get("limite_consultas_hora")
+    if crudo not in (None, "") and valores["rol"] in ROLES_CON_LIMITE:                # a role without limit keeps none (changing someone's role clears it)
+        try:
+            limite = int(str(crudo).strip())
+            if not 1 <= limite <= 100000:
+                raise ValueError
+            valores["limite_consultas_hora"] = limite
+        except ValueError:
+            errores["limite_consultas_hora"] = "Escriba un número entero entre 1 y 100000 (vacío = el límite general)"
     for campo in ("persona_visor", "usuario_windows", "usuario"):
         if valores[campo] and not _IDENTIFICADOR.match(valores[campo]):
             errores[campo] = "Solo letras, números, punto, guion y @ (sin espacios)"
