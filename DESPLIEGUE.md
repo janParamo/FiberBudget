@@ -200,8 +200,8 @@ Con MFA, después de la contraseña se pide un código de 6 dígitos de **Micros
 
 ### Si alguien pierde el teléfono
 
-- Entra con un **código de recuperación** (el sistema le avisa cuántos le quedan) y genera códigos nuevos en **Mi cuenta**.
-- Si no tiene códigos: un administrador abre **Usuarios → Resetear MFA** (con confirmación); al siguiente ingreso la persona activa MFA de nuevo. El super administrador es el único que lo hace a los administradores.
+- Los **códigos de recuperación NO sirven para entrar** sin el teléfono: son para cuando se **olvida la contraseña** (en la pantalla de entrada, «¿Olvidé mi contraseña?»: usuario + un código de recuperación + contraseña nueva; cada código vale una vez y el cambio cierra todas sus sesiones). Perdido el teléfono, solo el administrador puede ayudar:
+- Un administrador abre **Usuarios → Resetear MFA** (con confirmación); al siguiente ingreso la persona activa MFA de nuevo. El super administrador es el único que lo hace a los administradores.
 - Si es **el único super administrador** (o todos los administradores) el que quedó fuera, por la línea de comandos en la VM:
 
   ```bash

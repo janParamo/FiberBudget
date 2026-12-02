@@ -8,6 +8,8 @@
   // ---------------------------------------------------------------- llamada al servidor
   function irAEntrar() { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash); }
 
+  const CUENTAN = new Set(["calcular", "calcular_con_ruta", "estimar_presupuesto", "generar_presupuesto", "masivas_iniciar"]);      // the calls that use the hourly queries to Google: the bar is refreshed after them
+
   async function llamar(metodo, args) {
     let r;
     try {
@@ -15,6 +17,7 @@
     } catch (e) {
       return { ok: false, error: "No se pudo conectar con el servidor" };
     }
+    if (CUENTAN.has(metodo)) setTimeout(() => window.dispatchEvent(new Event("fb-consulta")), 300);
     if (r.status === 401) { irAEntrar(); return { ok: false, error: "Su sesión terminó: inicie sesión de nuevo" }; }
     let datos = null;
     try { datos = await r.json(); } catch (e) { /* not JSON */ }
@@ -131,6 +134,9 @@
       + " .menu-sesion a, .menu-sesion button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }"
       + " .menu-lateral.contraido .menu-sesion { display:none; }"
       + " .menu-lateral.contraido:hover .menu-sesion { display:flex; }"
+      + " .menu-consumo { padding:4px 8px 6px; font-size:11px; opacity:.85; } .menu-consumo .barra { height:6px; border-radius:99px; background:rgba(127,127,127,.25); overflow:hidden; margin-top:4px; }"
+      + " .menu-consumo .barra i { display:block; height:100%; width:0; background:#5fd38d; transition:width .4s; } .menu-consumo .barra i.alto { background:#e0b341; } .menu-consumo .barra i.lleno { background:#ff7b7b; }"
+      + " .menu-lateral.contraido .menu-consumo { display:none; } .menu-lateral.contraido:hover .menu-consumo { display:block; }"
       + " .menu-sesion a:hover, .menu-sesion button:hover { background: rgba(127,127,127,.2); opacity:1; }";
     document.head.appendChild(estilo);
     const abrir = document.getElementById("vp-abrir-excel");                  // in the browser «open in Excel» is a download: edit it on the PC and upload it again
@@ -139,7 +145,8 @@
     if (pie && !document.querySelector(".menu-sesion")) {
       const caja = document.createElement("div");
       caja.className = "menu-sesion";
-      caja.innerHTML = '<a href="/cuenta" data-navegar title="Mi contraseña y la verificación en dos pasos">Mi cuenta</a><button type="button" id="menu-salir" title="Cerrar la sesión">Cerrar sesión</button>';
+      caja.innerHTML = '<div class="menu-consumo" id="menu-consumo" hidden title="Consultas a Google usadas en la última hora"><span id="menu-consumo-texto"></span><div class="barra"><i id="menu-consumo-relleno"></i></div></div>'
+        + '<a href="/cuenta" data-navegar title="Mi contraseña y la verificación en dos pasos">Mi cuenta</a><button type="button" id="menu-salir" title="Cerrar la sesión">Cerrar sesión</button>';
       pie.appendChild(caja);
       caja.querySelector("#menu-salir").addEventListener("click", async () => {
         try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: "{}" }); } catch (e) { /* the cookie dies anyway */ }
@@ -148,8 +155,25 @@
     }
   }
 
+  /** The bar of the queries to Google used in the last hour (menu): the server says how many it has counted; it is refreshed every half minute and when the window is back. */
+  async function pintarConsumo() {
+    const caja = document.getElementById("menu-consumo");
+    if (!caja) return;
+    let d = null;
+    try { d = await (await fetch("/auth/consultas", { credentials: "same-origin" })).json(); } catch (e) { return; }
+    if (!d || !d.ok || d.sin_limite) { caja.hidden = true; return; }
+    const pct = Math.min(100, Math.round((d.usadas / d.limite) * 100));
+    caja.hidden = false;
+    document.getElementById("menu-consumo-texto").textContent = `Consultas ${d.usadas}/${d.limite} por hora`;
+    const relleno = document.getElementById("menu-consumo-relleno");
+    relleno.style.width = pct + "%"; relleno.className = pct >= 100 ? "lleno" : pct >= 80 ? "alto" : "";
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     ajustarPagina();
+    pintarConsumo(); setInterval(pintarConsumo, 30000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pintarConsumo(); });
+    window.addEventListener("fb-consulta", pintarConsumo);
     setTimeout(() => window.dispatchEvent(new Event("pywebviewready")), 0);
   });
 })();

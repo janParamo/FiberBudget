@@ -490,3 +490,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
 .config-tema-muestra i:last-child { background: #171d2b; }
 .config-tema-muestra.oscuro { background: #0e121c; } .config-tema-muestra.oscuro i:nth-child(2) { background: #232c40; }
 .config-tema-muestra.claro { background: #eef1f6; } .config-tema-muestra.claro i:nth-child(2) { background: #fff; box-shadow: 0 0 0 1px #d9dee8; }
+
+/* Tickets: search by ticket number */
+.tk-buscar { display: inline-flex; align-items: center; gap: var(--e2); margin: 0 var(--e3); }
+.tk-buscar input { height: 30px; width: 190px; padding: 0 var(--e3); border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo); color: var(--texto); font: inherit; }
+.tk-buscar input:focus { outline: 2px solid var(--acento, #3b82f6); outline-offset: 1px; }

@@ -246,3 +246,86 @@ def test_the_message_says_why_kayako_failed_without_quoting_anything_else(monkey
         "OperationalError 2003: Can't connect to MySQL server on 'kayako' (timed out)"
     assert ventana_web._motivo_kayako(pymysql.err.OperationalError(1045, "Access denied for user 'ro'@'10.0.40.154'")).startswith("OperationalError 1045: Access denied")
     assert ventana_web._motivo_kayako(RuntimeError("password is secret123")) == "RuntimeError"              # any other exception: only its name
+
+
+# --------------------------------------------------------------------------- the «Tickets» view: in progress, due time, search by number
+
+def test_the_budget_folder_also_asks_for_the_tickets_in_progress_and_planning_keeps_its_own_statuses(monkeypatch):
+    con = Conexion()
+    kayako.vista_previa(30, 50, abrir=lambda: con, estados=["Abierto", "En Progreso"])
+    assert con.ejecutados[0][1][2:4] == ("Abierto", "En Progreso")                                          # the viewer asks for both
+    assert kayako.configuracion()["estados_vista"] == ["Abierto", "En Progreso"] and kayako.configuracion()["estados"] == ["Abierto"]      # planning stays as it was
+    con = Conexion()
+    kayako.vista_previa(30, 50, abrir=lambda: con)
+    assert con.ejecutados[0][1][2] == "Abierto" and "En Progreso" not in con.ejecutados[0][1]
+
+
+def test_a_ticket_due_in_more_than_twenty_days_is_left_out_and_the_rest_stay():
+    ahora = 1_800_000_000
+    en = lambda dias: __import__("datetime").datetime.fromtimestamp(ahora + dias * 86400).isoformat(timespec="seconds")
+    assert kayako.configuracion()["plazo_max_dias"] == 20
+    assert kayako.dentro_del_plazo({"vence": en(19.9)}, ahora) is True and kayako.dentro_del_plazo({"vence": en(20)}, ahora) is True
+    assert kayako.dentro_del_plazo({"vence": en(20.5)}, ahora) is False and kayako.dentro_del_plazo({"vence": en(90)}, ahora) is False
+    assert kayako.dentro_del_plazo({"vence": en(-5)}, ahora) is True                                          # overdue: it must be seen
+    assert kayako.dentro_del_plazo({"vence": None}, ahora) is True and kayako.dentro_del_plazo({}, ahora) is True      # no due time: it stays
+
+
+def test_the_search_finds_a_ticket_by_its_number_in_any_status_and_department():
+    con = Conexion()
+    lista = kayako.buscar_por_numero(" #xkj-813-61728 ", abrir=lambda: con)
+    assert [t["ticket"] for t in lista] == ["XKJ-813-61728"] and con.cerrada
+    sql, params = con.ejecutados[0]
+    assert sql.strip().upper().startswith("SELECT") and not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b", sql, re.I)
+    assert "ticketmaskid LIKE" in sql and "ticketid = %s" in sql and sql.count("%s") == len(params)
+    assert "ticketstatustitle" not in sql.split("FROM")[1] and "departmenttitle LIKE" not in sql          # no status and no department filter: a closed ticket is found too
+    assert params == (64, "%xkj-813-61728%", -1, 20)                                                      # a text: the mask; the internal id cannot match
+    con = Conexion()
+    kayako.buscar_por_numero("501", abrir=lambda: con)
+    assert con.ejecutados[0][1][1:3] == ("%501%", 501)                                                     # digits: the mask that contains them, or that internal id
+    for malo in ("", "   ", "a b", "x'; DROP TABLE t;--", "%", "a" * 41, None):
+        with pytest.raises(ValueError):
+            kayako.buscar_por_numero(malo, abrir=lambda: Conexion())
+
+
+def test_the_search_of_the_viewer_api_adds_the_budgets_made_and_hides_the_connection_errors(monkeypatch):
+    from visor_rutas import presupuesto_visor
+    from visor_rutas.ventana_web import Api
+    api = Api()
+    api._modo = "local"
+    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
+    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
+    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
+    monkeypatch.setattr(presupuesto_visor, "presupuestos_por_ticket", lambda: {"xkj-813-61728": ["XKJ-813-61728_Cliente.xlsx"]})
+    monkeypatch.setattr(kayako, "buscar_por_numero", lambda texto, *a, **k: [kayako.datos_del_ticket({**FILA, "estado": "Cerrado"})])
+    r = api.ticket_buscar("61728")
+    assert r["ok"] and r["tickets"][0]["estado"] == "Cerrado" and r["tickets"][0]["pendiente"] is False and r["tickets"][0]["presupuestos"] == ["XKJ-813-61728_Cliente.xlsx"]
+    monkeypatch.setattr(kayako, "buscar_por_numero", lambda texto, *a, **k: (_ for _ in ()).throw(ValueError("Escriba el número del ticket")))
+    assert api.ticket_buscar("")["error"] == "Escriba el número del ticket"
+    monkeypatch.setattr(kayako, "buscar_por_numero", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("password is secret123")))
+    caido = api.ticket_buscar("1")
+    assert caido["ok"] is False and "VPN" in caido["error"] and "secret123" not in caido["error"]
+    for k in ("KAYAKO_DB_HOST", "KAYAKO_DB_USER", "KAYAKO_DB_PASSWORD"):
+        monkeypatch.setenv(k, "")
+    assert "KAYAKO_DB_HOST" in api.ticket_buscar("1")["error"]
+
+
+def test_the_viewer_lists_leave_out_the_far_deadlines_and_search_does_not(monkeypatch):
+    from visor_rutas import presupuesto_visor
+    from visor_rutas.ventana_web import Api
+    api = Api()
+    api._modo = "local"
+    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
+    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
+    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
+    monkeypatch.setattr(presupuesto_visor, "presupuestos_por_ticket", lambda: {})
+    ahora = __import__("time").time()
+    cerca = kayako.datos_del_ticket({**FILA, "id": 1, "ticket": "CER-1", "vence": int(ahora + 5 * 86400)})
+    lejos = kayako.datos_del_ticket({**FILA, "id": 2, "ticket": "LEJ-2", "vence": int(ahora + 40 * 86400)})
+    sin = kayako.datos_del_ticket({**FILA, "id": 3, "ticket": "SIN-3", "vence": 0})
+    monkeypatch.setattr(kayako, "vista_previa", lambda *a, **k: [dict(cerca), dict(lejos), dict(sin)])
+    r = api.tickets_pendientes()
+    assert [t["ticket"] for t in r["tickets"]] == ["CER-1", "SIN-3"] and r["plazo_max_dias"] == 20
+    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda *a, **k: [dict(cerca), dict(lejos)])
+    assert [t["ticket"] for t in api.tickets_carpeta("instalaciones")["tickets"]] == ["CER-1"]
+    monkeypatch.setattr(kayako, "buscar_por_numero", lambda *a, **k: [dict(lejos)])
+    assert [t["ticket"] for t in api.ticket_buscar("LEJ-2")["tickets"]] == ["LEJ-2"]                       # searching by number ignores the deadline

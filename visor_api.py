@@ -102,12 +102,35 @@ class Limitador:
                     f"intente de nuevo en {espera} minuto{'s' if espera != 1 else ''}"))
             consultas.append(ahora)
 
+    def uso(self, persona: str, ahora: float | None = None) -> tuple[int, float | None]:
+        """(queries in the last hour, seconds until the oldest one stops counting — None when there are none). It does not count a new one."""
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            consultas = self._consultas.get(persona)
+            if not consultas:
+                return 0, None
+            while consultas and ahora - consultas[0] >= 3600:
+                consultas.popleft()
+            return len(consultas), (max(0.0, 3600 - (ahora - consultas[0])) if consultas else None)
+
     def reiniciar(self) -> None:
         with self._lock:
             self._consultas.clear()
 
 
 limitador = Limitador()
+
+
+def consumo_google(usuario: dict[str, Any]) -> dict[str, Any]:
+    """What the person has used of their hourly limit of Google queries (for the bar of the user section): {sin_limite} for the super administrator, else
+    {usadas, limite, restantes, libera_en_min (minutes until one more is free, when none is left), propio (the limit was set for them)}."""
+    if usuario.get("rol") == "super_administrador":
+        return {"sin_limite": True}
+    propio = usuario.get("limite_consultas_hora")
+    limite = int(propio or limite_por_hora())
+    usadas, libera = limitador.uso(f"#id:{usuario['id']}")
+    return {"sin_limite": False, "usadas": usadas, "limite": limite, "restantes": max(0, limite - usadas), "propio": bool(propio),
+            "libera_en_min": (max(1, round(libera / 60)) if libera is not None and usadas >= limite else None)}
 
 
 def persona_de_sesion(request: Request) -> str | None:

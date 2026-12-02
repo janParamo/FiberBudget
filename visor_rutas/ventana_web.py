@@ -179,7 +179,7 @@ class Api:
         if not kayako.configurada():
             return {"ok": False, "error": "Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD)"}
         try:
-            lista = kayako.vista_previa(None, 300)
+            lista = [x for x in kayako.vista_previa(None, 300, estados=[str(e) for e in kayako.configuracion()["estados_vista"]]) if kayako.dentro_del_plazo(x)]
             hechos = presupuesto_visor.presupuestos_por_ticket()
         except Exception as exc:                                       # noqa: BLE001 - the VPN is off, the password changed...: in words, without the detail
             log.warning("Visor web: Kayako could not be read (%s: %s)", type(exc).__name__, str(exc)[:160])
@@ -187,7 +187,7 @@ class Api:
         for t in lista:
             t["presupuestos"] = hechos.get(t["ticket"].casefold(), [])
             t["pendiente"] = not t["presupuestos"]
-        return {"ok": True, "tickets": a_json(lista)}
+        return {"ok": True, "tickets": a_json(lista), "plazo_max_dias": kayako.configuracion().get("plazo_max_dias")}
 
     def tickets_carpeta(self, carpeta: str) -> dict[str, Any]:
         """The tickets of another folder of «Tickets» («incidencias_masivas», «instalaciones»): every ticket of that Kayako department except the closed ones. Read only.
@@ -198,11 +198,30 @@ class Api:
         if not kayako.configurada():
             return {"ok": False, "error": "Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD)"}
         try:
-            lista = kayako.tickets_de_carpeta(carpeta)
+            lista = [x for x in kayako.tickets_de_carpeta(carpeta) if kayako.dentro_del_plazo(x)]
         except Exception as exc:                                       # noqa: BLE001 - the VPN is off, the password changed...: in words, without the detail
             log.warning("Visor web: Kayako could not be read (%s: %s)", type(exc).__name__, str(exc)[:160])
             return {"ok": False, "error": f"No se pudo leer Kayako ({_motivo_kayako(exc)}): revise la VPN o la red hacia Kayako y los datos KAYAKO_DB_* del .env"}
         return {"ok": True, "carpeta": carpeta, "titulo": kayako.carpetas_de_tickets()[carpeta].get("titulo") or carpeta, "tickets": a_json(lista)}
+
+    def ticket_buscar(self, texto: Any = "") -> dict[str, Any]:
+        """Looks a ticket up by its number (or part of it): any status, department or date, the closed ones too. The tickets come like the budget ones (with the budgets already
+        made for each). Kayako is only read."""
+        from visor_rutas import kayako
+        if not kayako.configurada():
+            return {"ok": False, "error": "Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD)"}
+        try:
+            lista = kayako.buscar_por_numero(texto)
+            hechos = presupuesto_visor.presupuestos_por_ticket()
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:                                       # noqa: BLE001 - the VPN is off, the password changed...: in words, without the detail
+            log.warning("Visor web: Kayako could not be read (%s: %s)", type(exc).__name__, str(exc)[:160])
+            return {"ok": False, "error": f"No se pudo leer Kayako ({_motivo_kayako(exc)}): revise la VPN o la red hacia Kayako y los datos KAYAKO_DB_* del .env"}
+        for t in lista:
+            t["presupuestos"] = hechos.get(t["ticket"].casefold(), [])
+            t["pendiente"] = not t["presupuestos"]
+        return {"ok": True, "texto": str(texto or "").strip(), "tickets": a_json(lista)}
 
     def ticket_historial(self, kayako_id: int) -> dict[str, Any]:
         """The comments and the notes of a ticket of the folders «Incidencias masivas» / «Instalaciones» (Kayako is only read). Remote mode: the server's connection."""

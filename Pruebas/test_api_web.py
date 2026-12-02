@@ -492,3 +492,29 @@ def test_the_excel_edited_on_the_pc_goes_back_up_and_the_budget_changes(web, ent
     assert _llamar(ana, "subir_excel_editado", "no_existe.xlsx", _subir(ana, "y.xlsx", editado)).json()["ok"] is False
     assert _llamar(luis, "subir_excel_editado", archivo, _subir(ana, "z.xlsx", editado)).json()["ok"] is False                           # nor with someone else's upload
     assert _llamar(prueba, "subir_excel_editado", archivo, "x").status_code == 403                                                        # the read-only role does not write
+
+
+def test_the_bar_of_queries_says_what_was_used_and_what_is_left(web, con_redes, monkeypatch):
+    from visor_rutas.redes import usuarios
+    cliente, _, visor_api = web
+    monkeypatch.setenv("VISOR_RATE_LIMIT_PER_HOUR", "4")
+    visor_api.limitador.reiniciar()
+    ana, jan = cliente("ana", "editor"), cliente("jan", "super_administrador")
+    primera = ana.get("/auth/consultas").json()
+    assert primera == {"ok": True, "sin_limite": False, "usadas": 0, "limite": 4, "restantes": 4, "propio": False, "libera_en_min": None}
+    for _ in range(3):
+        _llamar(ana, "calcular_con_ruta", 12.13, -86.25, [], 0)
+    r = ana.get("/auth/consultas").json()
+    assert r["usadas"] == 3 and r["restantes"] == 1 and r["libera_en_min"] is None                      # one left: nothing to wait for yet
+    assert _llamar(ana, "mis_consultas").json()["usadas"] == 3                                           # the same, for the viewer's own menu
+    _llamar(ana, "calcular_con_ruta", 12.13, -86.25, [], 0)
+    r = ana.get("/auth/consultas").json()
+    assert r["usadas"] == 4 and r["restantes"] == 0 and 55 <= r["libera_en_min"] <= 60                  # none left: when one is freed
+    fila = con_redes.execute("SELECT * FROM redes.usuarios WHERE usuario = 'ana'").fetchone()
+    usuarios.guardar(con_redes, con_redes.execute("SELECT * FROM redes.usuarios WHERE usuario = 'jan'").fetchone(),
+                     datos={"nombre": "Ana", "usuario": "ana", "rol": "editor", "id": fila["id"], "version": fila["version"], "limite_consultas_hora": "10"})
+    ana2 = ana.get("/auth/consultas").json()                                                             # her own limit counts from the next call (the session reads the user each time)
+    assert ana2["limite"] == 10 and ana2["propio"] is True and ana2["restantes"] == 6
+    assert jan.get("/auth/consultas").json() == {"ok": True, "sin_limite": True}                         # the super administrator has none
+    from fastapi.testclient import TestClient
+    assert TestClient(main.app).get("/auth/consultas").status_code == 401                                # and it needs a session

@@ -28,7 +28,7 @@ from visor_rutas.redes.db import DatosInvalidos, ErrorRedes, RedesNoDisponible, 
 log = logging.getLogger("web_auth")
 
 PAGINAS = Path(__file__).resolve().parent / "paginas"
-EXENTOS_EXACTOS = {"/health", "/login", "/auth/login", "/mfa", "/favicon.ico", "/origen", "/campo", "/cuadrilla", "/planificacion"}
+EXENTOS_EXACTOS = {"/health", "/login", "/auth/login", "/auth/recuperar", "/olvido", "/mfa", "/auth/estilo.css", "/auth/logo.svg", "/auth/red.svg", "/favicon.ico", "/origen", "/campo", "/cuadrilla", "/planificacion"}
 # Las páginas de la app de campo, de cuadrillas y de planificación son solo la «carcasa» (sus datos van por /visor/* con X-Visor-Key): quedan como estaban.
 EXENTOS_PREFIJO = ("/visor/", "/presupuesto", "/campo/", "/cuadrilla/", "/planificacion/", "/auth/mfa/")      # /auth/mfa/*: each route checks its own session (full or pending)
 PERMITIDOS_CON_CAMBIO_PENDIENTE = ("/cuenta", "/auth/")             # lo que se puede usar mientras hay que elegir contraseña nueva
@@ -160,6 +160,22 @@ async def pantalla_entrada(request: Request) -> Response:
     return _pagina("login.html")
 
 
+@router.get("/olvido", include_in_schema=False)
+async def pantalla_olvido() -> Response:
+    return _pagina("olvido.html")
+
+
+def _servir_estatico(archivo: str, tipo: str) -> None:
+    """Registers /auth/<archivo>: the style, the logo and the picture shared by the login, recovery, MFA and account screens (public: they are shown before there is a session)."""
+    async def servir() -> Response:
+        return Response((PAGINAS / archivo).read_bytes(), media_type=tipo, headers={"Cache-Control": "public, max-age=3600"})
+    router.add_api_route(f"/auth/{archivo}", servir, methods=["GET"], include_in_schema=False)
+
+
+for _archivo, _tipo in (("estilo.css", "text/css; charset=utf-8"), ("logo.svg", "image/svg+xml"), ("red.svg", "image/svg+xml")):
+    _servir_estatico(_archivo, _tipo)
+
+
 @router.get("/mfa", include_in_schema=False)
 async def pantalla_mfa() -> Response:
     return _pagina("mfa.html")
@@ -204,6 +220,28 @@ async def entrar(request: Request) -> Response:
     return respuesta
 
 
+@router.post("/auth/recuperar", include_in_schema=False)
+async def recuperar(request: Request) -> Response:
+    """«Olvidé mi contraseña»: {usuario, codigo} checks a recovery code; {usuario, codigo, nueva} also sets the new password (the code is spent). Rate limited."""
+    datos = await _json(request)
+    if datos is None:
+        return _error("Solicitud no válida", 415)
+    usuario = str(datos.get("usuario") or "").strip().lower()[:64]
+    try:
+        mfa.limitar(usuario or "?", _ip(request), "recuperar")
+        resultado = await anyio.to_thread.run_sync(lambda: servicio().con_conexion(
+            lambda con: auth.recuperar_password(con, str(datos.get("usuario") or ""), datos.get("codigo"), datos.get("nueva"), ip=_ip(request))))
+    except mfa.DemasiadasPeticiones as exc:
+        return _error(str(exc), 429)
+    except auth.EntradaRechazada as exc:
+        return _error(str(exc), 401)
+    except DatosInvalidos as exc:
+        return _error("Revise los datos marcados", 422, errores=exc.errores)
+    except RedesNoDisponible as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({"ok": True, "cambiada": datos.get("nueva") is not None, **resultado})
+
+
 @router.post("/auth/logout", include_in_schema=False)
 async def salir(request: Request) -> Response:
     token = request.cookies.get(auth.COOKIE)
@@ -219,6 +257,16 @@ async def salir(request: Request) -> Response:
 @router.get("/auth/yo", include_in_schema=False)
 async def quien_soy(request: Request) -> Response:
     return JSONResponse({"ok": True, "usuario": auth.publico(usuario_actual(request) or {})} if usuario_actual(request) else {"ok": False}, status_code=200 if usuario_actual(request) else 401)
+
+
+@router.get("/auth/consultas", include_in_schema=False)
+async def consultas(request: Request) -> Response:
+    """The hourly queries to Google that this person has used and has left (the bar of «Mi cuenta» and of the menu)."""
+    usuario = usuario_actual(request)
+    if usuario is None:
+        return _error("Inicie sesión", 401)
+    import visor_api
+    return JSONResponse({"ok": True, **visor_api.consumo_google(usuario)}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/auth/cambiar_password", include_in_schema=False)

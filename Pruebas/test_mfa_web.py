@@ -110,16 +110,45 @@ def test_the_whole_flow_enrol_save_codes_logout_and_login_with_the_code(web, con
     assert c3.post("/auth/mfa/verificar", json={"codigo": codigo}).status_code == 401
 
 
-def test_a_recovery_code_logs_in_once_with_the_warning(web, con_redes):
+def test_a_recovery_code_resets_the_password_through_http_and_does_not_open_the_login(web, con_redes):
     c, _ = _cliente(web, con_redes, "root", "administrador")
     _, codigos = _activar(c)
     c.post("/auth/mfa/continuar", json={})
     c.post("/auth/logout", json={})
-    c2, _ = _cliente(web, con_redes, "root", "administrador")
-    r = c2.post("/auth/mfa/verificar", json={"codigo": codigos[0]})
-    assert r.status_code == 200 and r.json()["aviso"] == "Te quedan 9 códigos de recuperación"
-    c3, _ = _cliente(web, con_redes, "root", "administrador")
-    assert c3.post("/auth/mfa/verificar", json={"codigo": codigos[0]}).status_code == 401
+    c2, r = _cliente(web, con_redes, "root", "administrador")
+    assert r.json()["estado"] == "pendiente_mfa"
+    assert c2.post("/auth/mfa/verificar", json={"codigo": codigos[0]}).status_code == 401      # a recovery code is not the code of the application
+    anonimo = TestClient(main.app, follow_redirects=False)                                     # «olvidé mi contraseña» needs no session
+    assert anonimo.get("/olvido").status_code == 200
+    r = anonimo.post("/auth/recuperar", json={"usuario": "root", "codigo": codigos[0]})
+    assert r.status_code == 200 and r.json() == {"ok": True, "cambiada": False, "restantes": 10}      # the check does not spend it
+    r = anonimo.post("/auth/recuperar", json={"usuario": "root", "codigo": "ZZZZ-9999", "nueva": "Otra-clave-Nueva-77"})
+    assert r.status_code == 401 and r.json()["error"] == "Usuario o código de recuperación incorrectos"
+    assert anonimo.post("/auth/recuperar", json={"usuario": "root", "codigo": codigos[0], "nueva": "corta"}).status_code == 422
+    r = anonimo.post("/auth/recuperar", json={"usuario": "root", "codigo": codigos[0], "nueva": "Otra-clave-Nueva-77"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "cambiada": True, "restantes": 9}
+    assert anonimo.post("/auth/recuperar", json={"usuario": "root", "codigo": codigos[0], "nueva": "Tercera-clave-88"}).status_code == 401     # once
+    assert anonimo.post("/auth/login", json={"usuario": "root", "password": CLAVE}).status_code == 401
+    assert anonimo.post("/auth/login", json={"usuario": "root", "password": "Otra-clave-Nueva-77"}).json()["estado"] == "pendiente_mfa"
+    assert anonimo.post("/auth/recuperar", data="usuario=root").status_code == 415            # only JSON (a form of another site cannot send it)
+
+
+def test_the_recovery_endpoint_has_a_rate_limit(web, con_redes):
+    anonimo = TestClient(main.app, follow_redirects=False)
+    estados = [anonimo.post("/auth/recuperar", json={"usuario": "nadie", "codigo": "ABCD-2345"}).status_code for _ in range(mfa.MAX_POR_USUARIO + 3)]
+    assert 401 in estados[:mfa.MAX_POR_USUARIO] and estados[-1] == 429
+
+
+def test_the_style_logo_and_picture_of_the_entry_screens_are_public_and_the_other_auth_routes_still_work(web, con_redes):
+    anonimo = TestClient(main.app, follow_redirects=False)
+    for ruta, tipo in (("/auth/estilo.css", "text/css"), ("/auth/logo.svg", "image/svg+xml"), ("/auth/red.svg", "image/svg+xml")):
+        r = anonimo.get(ruta)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(tipo) and len(r.content) > 200, ruta
+    assert anonimo.get("/auth/otra.css").status_code in (401, 404)
+    assert anonimo.get("/auth/yo").status_code == 401 and anonimo.get("/auth/consultas").status_code == 401           # they are still behind the session
+    for pagina in ("/login", "/olvido", "/mfa"):
+        cuerpo = anonimo.get(pagina).text
+        assert "/auth/estilo.css" in cuerpo and "Bienvenido" in cuerpo and "Fiber Budget" in cuerpo and "/auth/red.svg" in cuerpo, pagina
 
 
 def test_five_wrong_codes_close_the_session_and_the_cookie_is_gone(web, con_redes):

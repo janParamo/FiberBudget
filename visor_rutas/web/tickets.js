@@ -17,16 +17,19 @@
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const st = { ctx: null, tickets: [], error: "", elegido: null, coordenada: 0, conHechos: false, cargado: 0, cargando: false,
+  const st = { ctx: null, tickets: [], error: "", elegido: null, coordenada: 0, cargado: 0, cargando: false, plazo: 20, textoBusqueda: "",
                carpeta: "presupuesto", listas: {},                          // listas: the other folders {tickets, error, cargado, cargando}
                pestanas: [], pestana: "lista", historiales: {}, firma: "" };  // pestanas: the tickets opened in their own tab {clave, carpeta, ticket, copia}; historiales: {kayakoId: {datos, error, cargado, cargando}}
   const PESTANAS_MAX = 12, HISTORIAL_FRESCO_MS = 60000;
   const CARPETAS = {
-    presupuesto: { titulo: "Tickets pendientes de presupuesto", corto: "Presup.", nota: "Tickets abiertos de Kayako que piden un presupuesto de FO.", vacio: "No hay tickets pendientes de presupuesto" },
-    incidencias_masivas: { titulo: "Incidencias masivas", corto: "Incid.", nota: "Todos los tickets de Incidencias Masivas, menos los cerrados. Con sus comentarios y notas.", vacio: "No hay incidencias masivas sin cerrar" },
+    presupuesto: { titulo: "Tickets pendientes de presupuesto", corto: "Presup.", nota: "Tickets abiertos o en progreso de Kayako que piden un presupuesto de FO.", vacio: "No hay tickets pendientes de presupuesto" },
+    incidencias_masivas: { titulo: "Incidencias masivas", corto: "Incid.", nota: "Todos los tickets de Incidencias Masivas, menos los cerrados (incluye los en progreso). Con sus comentarios y notas.", vacio: "No hay incidencias masivas sin cerrar" },
     instalaciones: { titulo: "Instalaciones", corto: "Instal.", nota: "Tickets de Instalaciones abiertos, agendados, en planificación, en progreso o en espera del cliente. Con sus comentarios y notas.", vacio: "No hay instalaciones en esos estados" },
+    busqueda: { titulo: "Resultado de la búsqueda", corto: "Busq.", nota: "Los tickets que coinciden con ese número, sea cual sea su estado (también los cerrados).", vacio: "Ningún ticket coincide con ese número" },
   };
+  const textoPlazo = () => (st.plazo ? ` No se muestran los de plazo mayor a ${st.plazo} días (búsquelos por su número).` : "");
   const esPresupuesto = () => st.carpeta === "presupuesto";
+  const esBusqueda = () => st.carpeta === "busqueda";
   const actual = () => (esPresupuesto() ? st : st.listas[st.carpeta] || { tickets: [], error: "", cargado: 0, cargando: false });
   const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString("es-NI", { dateStyle: "short", timeStyle: "short" }) : "—");
 
@@ -36,7 +39,28 @@
     let r;
     try { r = await st.ctx.api().tickets_pendientes(); } catch (e) { r = { ok: false, error: `Los tickets no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
     st.cargando = false;
-    if (r.ok) { st.tickets = r.tickets; st.error = ""; st.cargado = Date.now(); } else { st.error = r.error; st.tickets = []; }
+    if (r.ok) { st.tickets = r.tickets; st.error = ""; st.cargado = Date.now(); if (r.plazo_max_dias != null) st.plazo = r.plazo_max_dias; } else { st.error = r.error; st.tickets = []; }
+    pintar();
+  }
+
+  /** Looks a ticket up by its number: any status (closed ones too), any date. Its results are a folder of their own while the search is on. */
+  async function buscar(texto) {
+    texto = String(texto || "").trim();
+    if (!texto) { quitarBusqueda(); return; }
+    const lista = st.listas.busqueda || (st.listas.busqueda = { tickets: [], error: "", cargado: 0, cargando: false });
+    st.textoBusqueda = texto; st.carpeta = "busqueda"; st.elegido = null; st.coordenada = 0; st.pestana = "lista";
+    lista.cargando = true; lista.error = ""; lista.tickets = []; pintar();
+    let r;
+    try { r = await st.ctx.api().ticket_buscar(texto); } catch (e) { r = { ok: false, error: `La búsqueda no está disponible: cierre el visor y ábralo de nuevo (${e})` }; }
+    lista.cargando = false;
+    if (r.ok) { lista.tickets = r.tickets; lista.error = ""; lista.cargado = Date.now(); } else { lista.error = r.error; lista.tickets = []; }
+    pintar();
+    if (r.ok && r.tickets.length === 1) { st.elegido = r.tickets[0].ticket; pintar(); }                 // a single answer opens by itself
+  }
+
+  function quitarBusqueda() {
+    $("tk-buscar").value = ""; st.textoBusqueda = "";
+    if (esBusqueda()) { st.carpeta = "presupuesto"; st.elegido = null; st.coordenada = 0; st.pestana = "lista"; }
     pintar();
   }
 
@@ -53,10 +77,11 @@
   }
 
   /** Reads the folder that is open (the budget one has its own read, which also feeds the badge of the menu). */
-  function recargar() { if (esPresupuesto()) cargar(); else cargarCarpeta(st.carpeta); }
+  function recargar() { if (esPresupuesto()) cargar(); else if (esBusqueda()) buscar(st.textoBusqueda); else cargarCarpeta(st.carpeta); }
 
   function elegirCarpeta(clave) {
     if (!CARPETAS[clave] || clave === st.carpeta) return;
+    if (clave === "busqueda") return;                                                   // only the search form goes there
     st.carpeta = clave; st.elegido = null; st.coordenada = 0; st.pestana = "lista";
     const lista = esPresupuesto() ? null : st.listas[clave];
     if (!esPresupuesto() && (!lista || !lista.cargado)) cargarCarpeta(clave); else pintar();
@@ -80,20 +105,20 @@
     const lista = $("tk-lista");
     if (!lista) return;
     const c = actual(), info = CARPETAS[st.carpeta];
-    $("tk-titulo").textContent = info.titulo; $("tk-nota").textContent = info.nota;
-    $("tk-hechos-caja").hidden = !esPresupuesto();
+    $("tk-titulo").textContent = esBusqueda() ? `${info.titulo}: «${st.textoBusqueda}»` : info.titulo; $("tk-nota").textContent = info.nota + (esBusqueda() ? "" : textoPlazo());
+    $("tk-buscar-quitar").hidden = !esBusqueda();
     document.querySelectorAll(".tk-carpeta").forEach((b) => { const activa = b.dataset.carpeta === st.carpeta; b.classList.toggle("activa", activa); b.setAttribute("aria-selected", activa ? "true" : "false"); });
     Object.entries(st.listas).forEach(([clave, l]) => { const n = $(`tk-n-${clave}`); if (n && l.cargado) { n.hidden = false; n.textContent = l.tickets.length; } });
     const nP = $("tk-n-presupuesto"); if (nP && st.cargado) { nP.hidden = !pendientes; nP.textContent = pendientes; }
     $("tk-estado").textContent = c.cargando ? "Leyendo Kayako…" : c.cargado ? `Actualizado ${new Date(c.cargado).toLocaleTimeString("es-NI", { timeStyle: "short" })}` : "";
-    const vistos = esPresupuesto() ? c.tickets.filter((t) => st.conHechos || t.pendiente) : c.tickets;
+    const vistos = esPresupuesto() ? c.tickets.filter((t) => t.pendiente) : c.tickets;             // the ones that already have a budget are found by their number (the search)
     const cuerpo = lista.querySelector("tbody");
     cuerpo.innerHTML = c.error ? `<tr><td colspan="9" class="error" style="padding:20px">${esc(c.error)}</td></tr>`
       : vistos.length ? vistos.map((t) => {
         const p = String(t.prioridad || "").toLowerCase();
         return `<tr data-ticket="${esc(t.ticket)}" class="${t.vencido ? "vencido" : ""} ${st.elegido === t.ticket ? "sel" : ""}"><td class="id">${esc(t.ticket)}</td>
           <td class="prioridad ${p.includes("alta") ? "alta" : p.includes("nivel") ? "nivel" : ""}">${esc(t.prioridad)}</td><td class="org" title="${esc(t.organizacion)}">${esc(t.organizacion)}</td>
-          <td class="estado">${esc(t.estado)}</td><td class="asunto">${esc(t.asunto)}${esPresupuesto() ? (t.pendiente ? "" : ' <span class="vp-hist-etiqueta">Con presupuesto</span>') : (t.tipo ? ` <span class="tk-tipo">${esc(t.tipo)}</span>` : "")}</td>
+          <td class="estado">${esc(t.estado)}</td><td class="asunto">${esc(t.asunto)}${esPresupuesto() ? (t.pendiente ? "" : ' <span class="vp-hist-etiqueta">Con presupuesto</span>') : (t.tipo ? ` <span class="tk-tipo">${esc(t.tipo)}</span>` : "")}${esBusqueda() ? `${t.departamento ? ` <span class="tk-tipo">${esc(t.departamento)}</span>` : ""}${t.pendiente ? "" : ' <span class="vp-hist-etiqueta">Con presupuesto</span>'}` : ""}</td>
           <td class="actividad">${esc(haceCuanto(t.ultima_actividad))}</td><td>${esc(t.ultimo_respondedor)}</td><td class="n">${t.respuestas}</td><td>${esc(t.owner || "")}</td></tr>`;
       }).join("")
         : `<tr><td colspan="9" class="nota" style="text-align:center;padding:24px">${c.cargando ? "Leyendo…" : esc(info.vacio)}</td></tr>`;
@@ -241,7 +266,9 @@
       <details><summary>Texto del ticket</summary><pre class="tk-texto">${esc(t.comentario || "(sin comentario)")}${t.ultimo_comentario ? "\\n\\n--- último comentario ---\\n" + esc(t.ultimo_comentario) : ""}</pre></details>`;
   }
 
-  const htmlDetalle = (t, enPagina) => (esPresupuesto() ? htmlPresupuesto(t, enPagina) : htmlGeneral(t, enPagina));
+  /** A ticket of the Fibra Óptica department (the budget ones, found by the search whatever their status) keeps the budget detail; any other one shows the general detail with its history. */
+  const conDetallePresupuesto = (t) => esPresupuesto() || (esBusqueda() && /fibra\s*[oó]ptica/i.test(String(t.departamento || "")));
+  const htmlDetalle = (t, enPagina) => (conDetallePresupuesto(t) ? htmlPresupuesto(t, enPagina) : htmlGeneral(t, enPagina));
 
   /** The detail under the list (the ticket chosen); it is drawn again only when the ticket or what is shown of it changes. */
   function pintarDetalle() {
@@ -295,7 +322,8 @@
     conectarDivisor();
     $("tk-recargar").addEventListener("click", recargar);
     document.querySelector(".tk-carpetas").addEventListener("click", (e) => { const b = e.target.closest("[data-carpeta]"); if (b) elegirCarpeta(b.dataset.carpeta); });
-    $("tk-con-hechos").addEventListener("change", (e) => { st.conHechos = e.target.checked; pintar(); });
+    $("tk-buscar-form").addEventListener("submit", (e) => { e.preventDefault(); buscar($("tk-buscar").value); });
+    $("tk-buscar-quitar").addEventListener("click", quitarBusqueda);
   }
 
   /** The height of the list is changed by dragging the bar under it (or with the arrows); a double click puts it back. It is remembered. */
@@ -329,7 +357,7 @@
     st.ctx = ctx;
     if (!listo) { listo = true; conectar(); }
     cargar();                                                                  // the badge of the menu counts the pending ones from the start
-    setInterval(() => { if (!document.hidden) { cargar(); if (!esPresupuesto() && $("vista-tickets") && !$("vista-tickets").hidden) cargarCarpeta(st.carpeta); } }, 120000);
+    setInterval(() => { if (!document.hidden) { cargar(); if (!esPresupuesto() && !esBusqueda() && $("vista-tickets") && !$("vista-tickets").hidden) cargarCarpeta(st.carpeta); } }, 120000);
     setInterval(() => { if (!document.hidden && $("vista-tickets") && !$("vista-tickets").hidden) pintar(); }, 30000);          // «hace cuánto» keeps counting
   }
 

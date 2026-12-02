@@ -988,7 +988,11 @@
     <header class="vp-cabecera">
       <h1 id="tk-titulo">Tickets pendientes de presupuesto</h1>
       <span class="vp-nota"><span id="tk-nota">Tickets abiertos de Kayako que piden un presupuesto de FO.</span> Kayako solo se lee. <span id="tk-estado"></span></span>
-      <label class="nota" id="tk-hechos-caja"><input id="tk-con-hechos" type="checkbox"> Mostrar los que ya tienen presupuesto</label>
+      <form id="tk-buscar-form" class="tk-buscar" role="search" autocomplete="off">
+        <input id="tk-buscar" type="search" maxlength="40" placeholder="Buscar ticket por ID…" aria-label="Buscar ticket por ID" spellcheck="false" autocapitalize="characters">
+        <button type="submit" class="btn btn-chico" id="tk-buscar-ir">Buscar</button>
+        <button type="button" class="btn btn-chico" id="tk-buscar-quitar" hidden>✕ Quitar búsqueda</button>
+      </form>
       <button id="tk-recargar" type="button" class="btn btn-chico">Actualizar</button>
     </header>
     <nav id="tk-pestanas" class="tk-pestanas" role="tablist" aria-label="Pestañas de tickets"><button type="button" role="tab" class="tk-pest activa" data-pestana="lista" aria-selected="true">Tickets</button></nav>

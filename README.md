@@ -1046,7 +1046,7 @@ La activación muestra un QR y 10 códigos de recuperación de un solo uso. Deta
 - **`MFA_ENCRYPTION_KEY`** cifra el secreto de cada persona. Generarla una vez: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
   Guárdela fuera de la VM; **si se pierde, todos deben reenrolar** (no está en los respaldos de la base). Con `MFA_HABILITADO=1` y sin clave la app no arranca (y lo dice en el log).
 - **La hora de la VM** debe estar sincronizada: `timedatectl` debe mostrar `System clock synchronized: yes`; si no, `sudo timedatectl set-ntp true`.
-- **Si un usuario pierde el teléfono**: entra con un código de recuperación, o un administrador usa «Resetear MFA» en la pantalla de usuarios; si es el único administrador:
+- **Si un usuario olvida la contraseña**: «¿Olvidé mi contraseña?» en la pantalla de entrada (usuario + un código de recuperación + contraseña nueva; sin MFA activo no hay códigos y lo restablece un administrador). **Si pierde el teléfono**: los códigos de recuperación no sirven para entrar; un administrador usa «Resetear MFA» en la pantalla de usuarios; si es el único administrador:
   `docker compose exec app python -m visor_rutas.crear_admin --reset-mfa USUARIO` (pide confirmación, queda en la auditoría con origen `cli`).
 - **Apagar MFA en una emergencia**: `MFA_HABILITADO=0` y reiniciar. Queda una advertencia en el log y un registro en la auditoría.
 - Todo (activar, desactivar, reseteo, códigos usados y fallidos) queda en `redes.auditoria`; el secreto y los códigos nunca van al log ni a la auditoría.

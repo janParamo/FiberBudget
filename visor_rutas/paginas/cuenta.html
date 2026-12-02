@@ -4,80 +4,67 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mi cuenta – Fiber Budget</title>
-<style>
-  :root { color-scheme: dark; --fondo:#0f1420; --panel:#171e2e; --borde:#2a3550; --texto:#e8ecf5; --suave:#9aa6c0; --acento:#3b82f6; --error:#ff7b7b; --ok:#5fd38d; }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--fondo); color:var(--texto); font:16px/1.4 system-ui, "Segoe UI", sans-serif; }
-  main { width:min(420px, 92vw); background:var(--panel); border:1px solid var(--borde); border-radius:14px; padding:28px 26px; }
-  h1 { margin:0 0 4px; font-size:22px; }
-  p.sub { margin:0 0 6px; color:var(--suave); font-size:14px; }
-  label { display:block; margin:14px 0 6px; font-size:14px; color:var(--suave); }
-  input { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--borde); background:#0f1420; color:var(--texto); font:inherit; }
-  input:focus { outline:2px solid var(--acento); outline-offset:1px; }
-  small { display:block; margin-top:4px; color:var(--error); min-height:16px; font-size:13px; }
-  .botones { display:flex; gap:10px; margin-top:18px; }
-  button, a.boton { flex:1; padding:12px; border:0; border-radius:9px; background:var(--acento); color:#fff; font:inherit; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; }
-  button.sec, a.sec { background:transparent; border:1px solid var(--borde); color:var(--texto); }
-  #msg { min-height:20px; margin-top:14px; font-size:14px; }
-  hr { border:0; border-top:1px solid var(--borde); margin:26px 0 18px; }
-  h2 { margin:0 0 4px; font-size:18px; }
-  .pastilla { display:inline-block; padding:2px 9px; border-radius:99px; font-size:13px; font-weight:600; background:#2a3550; } .pastilla.ok { background:#16402a; color:var(--ok); }
-  .codigos { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin:12px 0; padding:14px; background:#0f1420; border:1px solid var(--borde); border-radius:9px; font:600 15px ui-monospace, Consolas, monospace; text-align:center; }
-  .caja { margin-top:14px; padding:14px; border:1px solid var(--borde); border-radius:10px; }
-  .caja h3 { margin:0 0 6px; font-size:15px; }
-  [hidden] { display:none !important; }
-  .aviso { background:#2a2410; border:1px solid #6b5a1c; color:#f2d98b; padding:10px 12px; border-radius:9px; font-size:14px; margin:12px 0 0; }
-</style>
+<link rel="icon" href="/auth/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/auth/estilo.css">
 </head>
 <body>
-<main>
-  <h1>Mi cuenta</h1>
-  <p class="sub" id="quien">…</p>
-  <div class="aviso" id="aviso" hidden>Debe elegir una contraseña nueva para continuar.</div>
-  <form id="form" autocomplete="off">
-    <label for="actual">Contraseña actual</label>
-    <input id="actual" type="password" autocomplete="current-password" required>
-    <small id="e-actual"></small>
-    <label for="nueva">Contraseña nueva</label>
-    <input id="nueva" type="password" autocomplete="new-password" required>
-    <small id="e-password">Mínimo 10 caracteres, con letras y números.</small>
-    <label for="repetir">Repita la contraseña nueva</label>
-    <input id="repetir" type="password" autocomplete="new-password" required>
-    <div class="botones">
-      <button type="submit" id="guardar">Cambiar contraseña</button>
-      <a class="boton sec" href="/" id="volver">Volver</a>
-    </div>
-    <div id="msg" role="status"></div>
-  </form>
+<div class="escena">
+  <main class="tarjeta sola">
+    <section class="panel-form">
+      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber Budget</span></div>
+      <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.9-3.7 3.9-5.5 7.5-5.5s6.6 1.8 7.5 5.5"/></svg></div>
+      <h1>Mi cuenta</h1>
+      <p class="sub" id="quien">…</p>
+      <div class="aviso" id="aviso" hidden>Debe elegir una contraseña nueva para continuar.</div>
+      <form id="form" autocomplete="off">
+        <label class="campo" for="actual"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="actual" type="password" placeholder="Contraseña actual" autocomplete="current-password" required></label>
+        <small class="err" id="e-actual"></small>
+        <label class="campo" for="nueva"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="nueva" type="password" placeholder="Contraseña nueva" autocomplete="new-password" required></label>
+        <small class="err" id="e-password">Mínimo 10 caracteres, con letras y números.</small>
+        <label class="campo" for="repetir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="repetir" type="password" placeholder="Repita la contraseña nueva" autocomplete="new-password" required></label>
+        <div class="botones">
+          <button type="submit" id="guardar">CAMBIAR CONTRASEÑA</button>
+          <a class="boton sec" href="/" id="volver">Volver</a>
+        </div>
+        <div id="msg" class="mensaje" role="status"></div>
+      </form>
 
-  <hr>
-  <section id="mfa" hidden>
-    <h2>Verificación en dos pasos</h2>
-    <p class="sub">Estado: <span class="pastilla" id="mfa-estado">…</span> <span id="mfa-restantes"></span></p>
-    <p class="sub" id="mfa-obligatorio" hidden>Su rol exige la verificación en dos pasos: no se puede desactivar. Si pierde el teléfono, use un código de recuperación o pida al administrador «Resetear MFA».</p>
-    <div class="botones"><a class="boton" id="mfa-activar" href="/mfa" hidden>Activar</a></div>
+      <section class="seccion" id="consumo" hidden>
+        <h2>Consultas por hora</h2>
+        <p class="sub" id="consumo-texto" style="text-align:left">…</p>
+        <div class="barra" id="barra" role="progressbar" aria-label="Consultas usadas en la última hora" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="barra-relleno"></i></div>
+        <p class="sub" id="consumo-nota" style="text-align:left;font-size:12.5px">Cada ruta que se calcula con Google, cada presupuesto y cada punto de un lote de coordenadas cuenta una consulta. Se van liberando con el paso de la hora.</p>
+      </section>
 
-    <div class="caja" id="mfa-regenerar" hidden>
-      <h3>Códigos de recuperación nuevos</h3>
-      <p class="sub">Los anteriores dejan de servir. Escriba un código actual de su aplicación.</p>
-      <form id="f-regenerar" autocomplete="off"><input id="r-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
-        <small id="e-regenerar"></small><div class="botones"><button type="submit" class="sec">Generar códigos nuevos</button></div></form>
-      <div id="nuevos" hidden>
-        <div class="codigos" id="lista-nuevos"></div>
-        <form method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-nuevos"><div class="botones"><button type="submit">Descargar como .txt</button></div></form>
-        <p class="sub">Guárdelos ahora: no se vuelven a mostrar.</p>
-      </div>
-    </div>
+      <section class="seccion" id="mfa" hidden>
+        <h2>Verificación en dos pasos</h2>
+        <p class="sub" style="text-align:left">Estado: <span class="pastilla" id="mfa-estado">…</span> <span id="mfa-restantes"></span></p>
+        <p class="sub" id="mfa-obligatorio" hidden style="text-align:left">Su rol exige la verificación en dos pasos: no se puede desactivar. Los códigos de recuperación sirven para recuperar su contraseña si la olvida; si pierde el teléfono, pida al administrador «Resetear MFA».</p>
+        <div class="botones"><a class="boton" id="mfa-activar" href="/mfa" hidden>ACTIVAR</a></div>
 
-    <div class="caja" id="mfa-desactivar" hidden>
-      <h3>Desactivar</h3>
-      <form id="f-desactivar" autocomplete="off">
-        <label for="x-password">Contraseña</label><input id="x-password" type="password" autocomplete="current-password" required>
-        <label for="x-codigo">Código de 6 dígitos</label><input id="x-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
-        <small id="e-desactivar"></small><div class="botones"><button type="submit" class="sec">Desactivar verificación en dos pasos</button></div></form>
-    </div>
-  </section>
-</main>
+        <div class="caja" id="mfa-regenerar" hidden>
+          <h3>Códigos de recuperación nuevos</h3>
+          <p class="sub" style="text-align:left">Los anteriores dejan de servir. Escriba un código actual de su aplicación.</p>
+          <form id="f-regenerar" autocomplete="off"><label class="campo" for="r-codigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg><input id="r-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required></label>
+            <small class="err" id="e-regenerar"></small><button type="submit" class="sec" style="margin-top:6px">Generar códigos nuevos</button></form>
+          <div id="nuevos" hidden>
+            <div class="codigos" id="lista-nuevos"></div>
+            <form method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-nuevos"><button type="submit">DESCARGAR COMO .TXT</button></form>
+            <p class="sub">Guárdelos ahora: no se vuelven a mostrar.</p>
+          </div>
+        </div>
+
+        <div class="caja" id="mfa-desactivar" hidden>
+          <h3>Desactivar</h3>
+          <form id="f-desactivar" autocomplete="off">
+            <label class="campo" for="x-password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="x-password" type="password" placeholder="Contraseña" autocomplete="current-password" required></label>
+            <label class="campo" for="x-codigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg><input id="x-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Código de 6 dígitos" required></label>
+            <small class="err" id="e-desactivar"></small><button type="submit" class="sec" style="margin-top:6px">Desactivar verificación en dos pasos</button></form>
+        </div>
+      </section>
+    </section>
+  </main>
+</div>
 <script>
   const $ = (id) => document.getElementById(id);
   (async () => {
@@ -123,6 +110,20 @@
     $("nuevos").hidden = true; pintarMfa();
   });
   pintarMfa();
+
+  async function pintarConsumo() {
+    const d = await fetch("/auth/consultas", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({}));
+    if (!d.ok) return;
+    $("consumo").hidden = false;
+    if (d.sin_limite) { $("consumo-texto").textContent = "Su rol no tiene límite de consultas."; $("barra").hidden = true; $("consumo-nota").hidden = true; return; }
+    const pct = Math.min(100, Math.round((d.usadas / d.limite) * 100));
+    $("barra").hidden = false; $("consumo-nota").hidden = false;
+    $("consumo-texto").textContent = `Ha usado ${d.usadas} de ${d.limite} consultas en la última hora · le quedan ${d.restantes}` + (d.libera_en_min ? ` · se libera una en ${d.libera_en_min} min` : "");
+    $("barra-relleno").style.width = pct + "%";
+    $("barra-relleno").className = pct >= 100 ? "lleno" : pct >= 80 ? "alto" : "";
+    $("barra").setAttribute("aria-valuenow", String(pct));
+  }
+  pintarConsumo(); setInterval(pintarConsumo, 30000);
 
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();

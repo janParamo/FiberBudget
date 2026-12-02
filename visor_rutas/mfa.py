@@ -271,6 +271,24 @@ def _gastar_recuperacion(con: Any, usuario_id: int, codigo: str) -> bool:
     return True
 
 
+def codigo_de_recuperacion_valido(con: Any, usuario_id: int, codigo: Any, *, gastar: bool) -> bool:
+    """True if `codigo` is one of the person's unused recovery codes; with `gastar` it is also marked as used (it works once). Recovery codes are only for forgetting the
+    PASSWORD (auth.recuperar_password): they do not open the second step of the login. Call it inside a transaction."""
+    formato = _normalizar_recuperacion(codigo)
+    if formato is None:
+        return False
+    for fila in con.execute("SELECT id, codigo_hash FROM redes.mfa_codigos_recuperacion WHERE usuario_id = %s AND usado_en IS NULL ORDER BY id FOR UPDATE", (usuario_id,)).fetchall():
+        try:
+            acierto = _hasher.verify(fila["codigo_hash"], formato)
+        except Exception:                                                  # noqa: BLE001 - argon2 raises when it does not match
+            continue
+        if acierto:
+            if gastar:
+                con.execute("UPDATE redes.mfa_codigos_recuperacion SET usado_en = now() WHERE id = %s", (fila["id"],))
+            return True
+    return False
+
+
 # --------------------------------------------------------------------------- verificar (segundo paso del login y confirmaciones del perfil)
 def verificar_codigo(con: Any, usuario_id: int, codigo: Any, *, permitir_recuperacion: bool = False, ahora: float | None = None) -> str | None:
     """«totp» or «recuperacion» if the code is valid (and it is consumed: it does not work again); None if not; «ilegible» if the person's secret cannot be

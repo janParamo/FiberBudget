@@ -84,8 +84,8 @@ METODOS_WEB: dict[str, Metodo] = {
     # --- the network module (it checks the role of each of its own operations) and the other windows
     "redes": Metodo(TODOS, propio=True),
     "guardar_imagen": Metodo(PERSONAL, propio=True),
-    "tickets_pendientes": Metodo(PERSONAL), "tickets_carpeta": Metodo(PERSONAL), "ticket_historial": Metodo(PERSONAL),
-    "planificacion_acceso": Metodo(PERSONAL, propio=True),
+    "tickets_pendientes": Metodo(PERSONAL), "tickets_carpeta": Metodo(PERSONAL), "ticket_buscar": Metodo(PERSONAL), "ticket_historial": Metodo(PERSONAL),
+    "planificacion_acceso": Metodo(PERSONAL, propio=True), "mis_consultas": Metodo(TODOS, propio=True),
 }
 
 # operations of the network module that go to the audit table (who did it and when); the edits of the network itself are already in redes.historial
@@ -278,7 +278,12 @@ def _planificacion_acceso(usuario: dict[str, Any], api: Any) -> dict[str, Any]:
     return {"ok": True, "url": "", "clave": "", "modo": "web"}
 
 
+def _mis_consultas(usuario: dict[str, Any], api: Any) -> dict[str, Any]:
+    return {"ok": True, **visor_api.consumo_google(usuario)}
+
+
 PROPIOS: dict[str, Callable[..., dict[str, Any]]] = {
+    "mis_consultas": _mis_consultas,
     "preferencias": _preferencias, "guardar_preferencias": _guardar_preferencias, "capas_estado": _capas_estado, "guardar_capas_estado": _guardar_capas_estado,
     "redes": _redes, "generar_presupuesto": _generar_presupuesto, "guardar_como": _guardar_como, "guardar_imagen": _guardar_imagen, "preparar_descarga": _preparar_descarga,
     "planificacion_acceso": _planificacion_acceso, "estado": _estado,

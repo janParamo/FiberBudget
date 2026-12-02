@@ -81,22 +81,35 @@ def test_mfa_from_the_password_to_the_viewer_in_a_real_browser(mundo, monkeypatc
             await _escribir_y_enviar(p, "codigo", "f-codigo", totp.at(time.time() + 30))
             await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa", 40)
             assert (await p.evaluar("window.pywebview.api.estado()"))["modo"] == "remoto"           # the session is a full one: the API answers
-            # ---- a recovery code gets in too, with its warning, and only once
+            # ---- the code of the second step is typed hidden (asterisks) and there is no way to use a recovery code there
             await p.evaluar("document.getElementById('menu-salir').click()")
             await p.esperar("location.pathname === '/login'", 15)
             await _entrar(p, base)
             await p.esperar("location.pathname === '/mfa' && !document.getElementById('v-codigo').hidden", 30)
-            await _escribir_y_enviar(p, "codigo", "f-codigo", codigos[0])
-            await p.esperar("!document.getElementById('v-aviso').hidden", 20)
-            assert await p.evaluar("document.getElementById('t-aviso').textContent") == "Te quedan 9 códigos de recuperación"
-            await p.evaluar("document.getElementById('seguir-aviso').click()")
-            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa", 40)
-            await p.evaluar("document.getElementById('menu-salir').click()")
-            await p.esperar("location.pathname === '/login'", 15)
-            await _entrar(p, base)
-            await p.esperar("location.pathname === '/mfa' && !document.getElementById('v-codigo').hidden", 30)
-            await _escribir_y_enviar(p, "codigo", "f-codigo", codigos[0])                            # the same recovery code again
+            assert await p.evaluar("document.getElementById('codigo').type") == "password" and await p.evaluar("document.getElementById('codigo').maxLength") == 6
+            assert await p.evaluar("document.getElementById('codigo').pattern") == "[0-9]*"              # letters (a recovery code) are not accepted by the field
+            await _escribir_y_enviar(p, "codigo", "f-codigo", "000000")
             await p.esperar("document.getElementById('error').textContent.includes('no es correcto')", 15)
+            # ---- «¿Olvidé mi contraseña?»: user, then a recovery code (only once), then the new password
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.querySelector('a[href=\"/olvido\"]')", 15)
+            await p.evaluar("document.querySelector('a[href=\"/olvido\"]').click()")
+            await p.esperar("location.pathname === '/olvido' && !document.getElementById('f-usuario').hidden", 15)
+            await _escribir_y_enviar(p, "usuario", "f-usuario", "ana")
+            await p.esperar("!document.getElementById('f-codigo').hidden", 10)
+            await _escribir_y_enviar(p, "codigo", "f-codigo", "ZZZZ-9999")
+            await p.esperar("document.getElementById('error').textContent.includes('incorrectos')", 15)
+            await _escribir_y_enviar(p, "codigo", "f-codigo", codigos[0])
+            await p.esperar("!document.getElementById('f-nueva').hidden", 15)
+            await p.evaluar("(document.getElementById('nueva').value = 'Clave-Nueva-2026', document.getElementById('repetir').value = 'Clave-Nueva-2026', document.getElementById('f-nueva').requestSubmit(), true)")
+            await p.esperar("!document.getElementById('listo').hidden", 20)
+            assert "Le quedan 9 códigos" in await p.evaluar("document.getElementById('restantes').textContent")
+            # the new password works, and MFA still asks for the code of the application
+            await _entrar(p, base, "ana", "Clave-Nueva-2026")
+            await p.esperar("location.pathname === '/mfa' && !document.getElementById('v-codigo').hidden", 30)
+            monkeypatch.setattr(mfa, "_paso_actual", lambda ahora=None: int(time.time() // mfa.INTERVALO_S) + 3)            # «a minute and a half later»: each code works once and the test is faster than that
+            await _escribir_y_enviar(p, "codigo", "f-codigo", totp.at(time.time() + 90))
+            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa", 40)
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))
@@ -157,6 +170,25 @@ def test_a_field_technician_signs_in_with_user_and_password_and_works_in_the_fie
             # the crew app also opens with the session
             await p.enviar("Page.navigate", url=base + "/cuadrilla/")
             await p.esperar("document.readyState === 'complete' && document.getElementById('app').hidden === false", 30)
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
+def test_the_bar_of_queries_is_in_the_menu_and_in_my_account(mundo):
+    """The person sees how many of their hourly queries to Google they have used and how many are left: a small bar in the menu and the full one in «Mi cuenta»."""
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await _entrar(p, base)
+            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa && document.getElementById('menu-consumo') && !document.getElementById('menu-consumo').hidden", 40)
+            assert await p.evaluar("document.getElementById('menu-consumo-texto').textContent") == "Consultas 0/60 por hora"
+            assert await p.evaluar("document.getElementById('menu-consumo-relleno').style.width") == "0%"
+            await p.enviar("Page.navigate", url=base + "/cuenta")
+            await p.esperar("document.getElementById('consumo') && !document.getElementById('consumo').hidden && document.getElementById('consumo-texto').textContent.includes('de 60')", 20)
+            assert "Ha usado 0 de 60 consultas" in await p.evaluar("document.getElementById('consumo-texto').textContent")
+            assert "le quedan 60" in await p.evaluar("document.getElementById('consumo-texto').textContent")
+            assert await p.evaluar("document.getElementById('barra').getAttribute('aria-valuenow')") == "0"
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))

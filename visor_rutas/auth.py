@@ -269,7 +269,7 @@ def _fallo_de_codigo(con: Any, token: str, usuario: dict[str, Any], ip: str | No
 
 
 def verificar_segundo_paso(con: Any, token: str | None, codigo: Any, *, ip: str | None = None, agente: str | None = None) -> tuple[str, dict[str, Any], dict[str, Any]]:
-    """Step 2 of the login: the TOTP code (or a recovery code) of a «pendiente_mfa» session. Returns (NEW token of the full session, user, {metodo, restantes}).
+    """Step 2 of the login: the TOTP code of a «pendiente_mfa» session. Returns (NEW token of the full session, user, {metodo, restantes}).
     CodigoIncorrecto / EntradaReiniciar / mfa.SecretoIlegible with the message for the screen."""
     from visor_rutas import mfa
     encontrada = sesion_para_mfa(con, token, (PENDIENTE_MFA,))
@@ -280,16 +280,55 @@ def verificar_segundo_paso(con: Any, token: str | None, codigo: Any, *, ip: str 
         con.execute("DELETE FROM redes.sesiones WHERE token_hash = %s", (_huella(token),))
         raise EntradaReiniciar("El usuario está bloqueado por intentos fallidos: espere unos minutos o pida a un administrador que lo desbloquee")
     with con.transaction():
-        resultado = mfa.verificar_codigo(con, usuario["id"], codigo, permitir_recuperacion=True)
+        resultado = mfa.verificar_codigo(con, usuario["id"], codigo)                       # only the code of the application: the recovery codes are for the forgotten PASSWORD
     if resultado == "ilegible":
         mfa.reportar_ilegible(con, usuario, "login", ip)
     if resultado is None:
         _fallo_de_codigo(con, token, usuario, ip, "login")
     nuevo, fila = _completar(con, token, usuario, resultado, ip, agente)
-    restantes = mfa.codigos_restantes(con, fila["id"])
-    if resultado == "recuperacion":
-        registrar(con, "mfa_codigo_recuperacion_usado", fila, {"restantes": restantes}, ip)
-    return nuevo, fila, {"metodo": resultado, "restantes": restantes}
+    return nuevo, fila, {"metodo": resultado, "restantes": mfa.codigos_restantes(con, fila["id"])}
+
+
+ERROR_RECUPERACION = "Usuario o código de recuperación incorrectos"
+
+
+def recuperar_password(con: Any, usuario: str, codigo: Any, nueva: Any = None, *, ip: str | None = None) -> dict[str, Any]:
+    """«Olvidé mi contraseña»: the person writes their user and ONE of their recovery codes (the ones given when MFA was activated); with the new password too, it is
+    changed. Without `nueva` it only checks the code (so the screen can say so before asking for the password) and does not spend it. The code is spent when the password
+    is changed; every session of the person ends. A wrong code counts as a failed attempt (5 lock the user as with a wrong password). The same message for an unknown user,
+    one without MFA (no recovery codes) and a wrong code. The password does not skip MFA: the login still asks for the code of the application.
+    Returns {restantes: recovery codes left}. EntradaRechazada / DatosInvalidos with the message for the screen."""
+    from visor_rutas import mfa
+    usuario = (usuario or "").strip()[:64]
+    if not mfa.habilitado():
+        raise EntradaRechazada("La recuperación de contraseña no está disponible: pida a un administrador que la restablezca")
+    if not usuario or not isinstance(codigo, str) or len(codigo) > 40:
+        raise EntradaRechazada(ERROR_RECUPERACION)
+    if nueva is not None:
+        validar_password(nueva if isinstance(nueva, str) else "", usuario)               # a weak password is told before the code is spent
+    rechazo: str | None = None
+    fila: dict[str, Any] | None = None
+    with con.transaction():
+        fila = _por_usuario(con, usuario, bloquear=True)
+        if fila is None or fila["borrado_en"] is not None or not mfa.esta_activo(con, fila["id"]):
+            verificar_password(None, "x")                                              # the same time as a real check
+            registrar(con, "recuperacion_rechazada", None, {"usuario": usuario, "motivo": "desconocido, desactivado o sin MFA"}, ip)
+            rechazo, fila = ERROR_RECUPERACION, None
+        elif fila["bloqueado_hasta"] is not None and fila["bloqueado_hasta"] > _ahora():
+            registrar(con, "recuperacion_bloqueada", fila, None, ip)
+            rechazo = "Demasiados intentos fallidos. Espere unos minutos o pida a un administrador que desbloquee el usuario"
+        elif not mfa.codigo_de_recuperacion_valido(con, fila["id"], codigo, gastar=nueva is not None):
+            intentos = fila["intentos_fallidos"] + 1
+            hasta = _ahora() + timedelta(minutes=BLOQUEO_MINUTOS) if intentos >= MAX_INTENTOS else None
+            con.execute("UPDATE redes.usuarios SET intentos_fallidos = %s, bloqueado_hasta = %s WHERE id = %s", (0 if hasta else intentos, hasta, fila["id"]))
+            registrar(con, "recuperacion_rechazada", fila, {"intentos": intentos, "bloqueado": bool(hasta)}, ip)
+            rechazo = ERROR_RECUPERACION
+    if rechazo or fila is None:
+        raise EntradaRechazada(rechazo or ERROR_RECUPERACION)
+    if nueva is not None:
+        poner_password(con, fila["id"], nueva, cambiar_al_entrar=False, ip=ip, actor=fila)      # also ends their sessions and lifts the lock
+        registrar(con, "password_recuperada", fila, {"restantes": mfa.codigos_restantes(con, fila["id"])}, ip)
+    return {"restantes": mfa.codigos_restantes(con, fila["id"])}
 
 
 def continuar_tras_enrolar(con: Any, token: str | None, *, ip: str | None = None, agente: str | None = None) -> tuple[str, dict[str, Any]]:

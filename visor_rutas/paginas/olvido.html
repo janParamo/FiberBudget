@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recuperar contraseña – Fiber Budget</title>
+<link rel="icon" href="/auth/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/auth/estilo.css">
+</head>
+<body>
+<div class="escena">
+  <main class="tarjeta">
+    <section class="panel-form">
+      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber Budget</span></div>
+      <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l3 3M14 9l2 2"/></svg></div>
+      <h1>¿Olvidó su contraseña?</h1>
+      <p class="sub" id="sub">Escriba su usuario</p>
+      <div class="pasos" aria-hidden="true"><i class="on" id="p1"></i><i id="p2"></i><i id="p3"></i></div>
+
+      <form id="f-usuario" autocomplete="off">
+        <label class="campo" for="usuario"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.9-3.7 3.9-5.5 7.5-5.5s6.6 1.8 7.5 5.5"/></svg><input id="usuario" placeholder="Usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+        <button type="submit">CONTINUAR</button>
+      </form>
+
+      <form id="f-codigo" autocomplete="off" hidden>
+        <div class="aviso">Escriba uno de los <b>códigos de recuperación</b> que descargó al activar la verificación en dos pasos (formato XXXX-XXXX). Cada uno sirve una sola vez.</div>
+        <label class="campo mono" for="codigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg><input id="codigo" placeholder="ABCD-2345" maxlength="9" autocomplete="off" spellcheck="false" required></label>
+        <button type="submit" id="b-codigo">CONTINUAR</button>
+        <button type="button" class="sec" data-atras="1">Atrás</button>
+      </form>
+
+      <form id="f-nueva" autocomplete="off" hidden>
+        <label class="campo" for="nueva"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="nueva" type="password" placeholder="Contraseña nueva" autocomplete="new-password" required></label>
+        <small class="err" id="e-nueva">Mínimo 10 caracteres, con letras y números.</small>
+        <label class="campo" for="repetir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="repetir" type="password" placeholder="Repita la contraseña" autocomplete="new-password" required></label>
+        <button type="submit" id="b-nueva">CAMBIAR CONTRASEÑA</button>
+        <button type="button" class="sec" data-atras="2">Atrás</button>
+      </form>
+
+      <section id="listo" hidden>
+        <div class="aviso" style="border-color:rgba(95,224,160,.45);color:var(--ok);background:rgba(95,224,160,.10)">Su contraseña se cambió. Todas sus sesiones abiertas se cerraron.</div>
+        <p class="sub" id="restantes" style="margin-top:12px"></p>
+        <a class="boton" href="/login">IR A INICIAR SESIÓN</a>
+      </section>
+
+      <div id="error" role="alert"></div>
+      <div class="enlaces"><a href="/login">← Volver a iniciar sesión</a></div>
+      <p class="sub" style="margin:14px 0 0;font-size:12.5px">¿No tiene códigos de recuperación (o no activó la verificación en dos pasos)? Pida a un administrador que restablezca su contraseña.</p>
+    </section>
+    <section class="panel-visual" aria-hidden="true">
+      <img class="red" src="/auth/red.svg" alt="">
+      <span class="halo"></span>
+      <div class="bienvenido"><h2>Bienvenido.</h2><p>Presupuestos de fibra óptica, rutas y la red de IDEAY en un solo lugar.</p><div class="rayas"><i></i><i></i><i></i></div></div>
+    </section>
+  </main>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const TITULOS = { 1: "Escriba su usuario", 2: "Escriba un código de recuperación", 3: "Elija su contraseña nueva" };
+  let paso = 1;
+  function ir(n) {
+    paso = n; $("error").textContent = "";
+    $("f-usuario").hidden = n !== 1; $("f-codigo").hidden = n !== 2; $("f-nueva").hidden = n !== 3; $("listo").hidden = n !== 4;
+    $("sub").hidden = n === 4; if (n < 4) $("sub").textContent = TITULOS[n];
+    document.querySelectorAll(".pasos i").forEach((el, i) => el.classList.toggle("on", i < Math.min(n, 3)));
+    $("p1").parentElement.hidden = n === 4;
+    const foco = { 1: "usuario", 2: "codigo", 3: "nueva" }[n]; if (foco) $(foco).focus();
+  }
+  async function enviar(cuerpo) {
+    try {
+      const r = await fetch("/auth/recuperar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+      const d = await r.json().catch(() => ({}));
+      return r.ok && d.ok ? d : { ok: false, error: d.errores ? Object.values(d.errores).join(" ") : (d.error || "No se pudo completar"), estado: r.status };
+    } catch (e) { return { ok: false, error: "No se pudo conectar con el servidor" }; }
+  }
+  $("f-usuario").addEventListener("submit", (e) => { e.preventDefault(); if ($("usuario").value.trim()) ir(2); });
+  $("f-codigo").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("b-codigo").disabled = true;
+    const r = await enviar({ usuario: $("usuario").value, codigo: $("codigo").value });            // only checks the code: it is spent when the password is changed
+    $("b-codigo").disabled = false;
+    if (r.ok) ir(3); else { $("error").textContent = r.error; $("codigo").select(); }
+  });
+  $("f-nueva").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("e-nueva").style.color = ""; $("e-nueva").textContent = "Mínimo 10 caracteres, con letras y números.";
+    if ($("nueva").value !== $("repetir").value) { $("e-nueva").style.color = "var(--error)"; $("e-nueva").textContent = "Las contraseñas no coinciden"; return; }
+    $("b-nueva").disabled = true;
+    const r = await enviar({ usuario: $("usuario").value, codigo: $("codigo").value, nueva: $("nueva").value });
+    $("b-nueva").disabled = false;
+    if (r.ok) { $("restantes").textContent = `Le quedan ${r.restantes} código${r.restantes === 1 ? "" : "s"} de recuperación.` + (r.restantes <= 2 ? " Genere códigos nuevos en «Mi cuenta»." : ""); ir(4); return; }
+    if (r.estado === 422) { $("e-nueva").style.color = "var(--error)"; $("e-nueva").textContent = r.error; }
+    else { ir(2); $("error").textContent = r.error; }
+  });
+  document.querySelectorAll("[data-atras]").forEach((b) => b.addEventListener("click", () => ir(Number(b.dataset.atras))));
+</script>
+</body>
+</html>

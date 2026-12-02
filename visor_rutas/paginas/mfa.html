@@ -4,100 +4,82 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verificación en dos pasos – Fiber Budget</title>
-<style>
-  :root { color-scheme: dark; --fondo:#0f1420; --panel:#171e2e; --borde:#2a3550; --texto:#e8ecf5; --suave:#9aa6c0; --acento:#3b82f6; --error:#ff7b7b; --ok:#5fd38d; }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--fondo); color:var(--texto); font:16px/1.4 system-ui, "Segoe UI", sans-serif; padding:16px 0; }
-  main { width:min(440px, 92vw); background:var(--panel); border:1px solid var(--borde); border-radius:14px; padding:28px 26px; }
-  h1 { margin:0 0 4px; font-size:22px; }
-  p.sub { margin:0 0 16px; color:var(--suave); font-size:14px; }
-  label { display:block; margin:14px 0 6px; font-size:14px; color:var(--suave); }
-  input[type=text] { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--borde); background:#0f1420; color:var(--texto); font:inherit; letter-spacing:.12em; }
-  input[type=text]:focus { outline:2px solid var(--acento); outline-offset:1px; }
-  button, a.boton { display:block; margin-top:18px; width:100%; padding:12px; border:0; border-radius:9px; background:var(--acento); color:#fff; font:inherit; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  button.sec, a.sec { background:transparent; border:1px solid var(--borde); color:var(--texto); margin-top:10px; }
-  #error { min-height:20px; margin-top:12px; color:var(--error); font-size:14px; }
-  .aviso { background:#2a2410; border:1px solid #6b5a1c; color:#f2d98b; padding:10px 12px; border-radius:9px; font-size:14px; margin:12px 0 0; }
-  ol { margin:0 0 6px; padding-left:20px; color:var(--suave); font-size:14px; } ol li { margin:4px 0; }
-  .qr { display:grid; place-items:center; margin:14px 0 8px; }
-  .qr img { width:200px; height:200px; background:#fff; border-radius:10px; padding:8px; }
-  .secreto { text-align:center; font:600 15px/1.3 ui-monospace, Consolas, monospace; letter-spacing:.08em; background:#0f1420; border:1px dashed var(--borde); border-radius:9px; padding:10px; word-break:break-word; user-select:all; }
-  .codigos { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin:12px 0; padding:14px; background:#0f1420; border:1px solid var(--borde); border-radius:9px; font:600 15px ui-monospace, Consolas, monospace; text-align:center; }
-  .marca { display:flex; gap:10px; align-items:center; margin-top:16px; font-size:14px; } .marca input { width:18px; height:18px; }
-  [hidden] { display:none !important; }
-</style>
+<link rel="icon" href="/auth/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/auth/estilo.css">
 </head>
 <body>
-<main>
-  <!-- carga -->
-  <section id="v-carga"><h1>Fiber Budget</h1><p class="sub">Un momento…</p></section>
+<div class="escena">
+  <main class="tarjeta">
+    <section class="panel-form" id="cuerpo">
+      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber Budget</span></div>
+      <!-- carga -->
+      <section id="v-carga"><h1>Un momento…</h1></section>
 
-  <!-- paso 2 del login: el código -->
-  <section id="v-codigo" hidden>
-    <h1>Verificación en dos pasos</h1>
-    <p class="sub">Escriba el código de 6 dígitos de su aplicación (Microsoft Authenticator o Google Authenticator), o un código de recuperación.</p>
-    <form id="f-codigo" autocomplete="off">
-      <label for="codigo">Código</label>
-      <input id="codigo" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="123456  o  ABCD-2345" required autofocus>
-      <button type="submit" id="b-codigo">Verificar</button>
-    </form>
-    <a class="boton sec" href="/login">Volver a iniciar sesión</a>
-  </section>
+      <!-- paso 2 del login: el código de la aplicación (solo se ven asteriscos) -->
+      <section id="v-codigo" hidden>
+        <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg></div>
+        <h1>Verificación en dos pasos</h1>
+        <p class="sub">Escriba el código de 6 dígitos de su aplicación (Microsoft Authenticator o Google Authenticator).</p>
+        <form id="f-codigo" autocomplete="off">
+          <label class="campo" for="codigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="codigo" class="codigo" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="Código" spellcheck="false" required autofocus></label>
+          <button type="submit" id="b-codigo">VERIFICAR</button>
+        </form>
+        <a class="boton sec" href="/login">Volver a iniciar sesión</a>
+        <p class="sub" style="margin:12px 0 0;font-size:12.5px">¿Perdió el teléfono? Pida a un administrador que restablezca su verificación.</p>
+      </section>
 
-  <!-- aviso tras usar un código de recuperación -->
-  <section id="v-aviso" hidden>
-    <h1>Entró con un código de recuperación</h1>
-    <div class="aviso" id="t-aviso"></div>
-    <p class="sub" style="margin-top:14px">Cuando pueda, genere códigos nuevos desde «Mi cuenta».</p>
-    <a class="boton" id="seguir-aviso" href="/">Continuar</a>
-  </section>
+      <!-- activar: QR + código -->
+      <section id="v-activar" hidden>
+        <h1>Active la verificación en dos pasos</h1>
+        <p class="sub" id="t-activar">Su rol la exige: sin este paso no puede entrar al sistema.</p>
+        <ol class="instrucciones">
+          <li>Instale <b>Microsoft Authenticator</b> o <b>Google Authenticator</b> en su teléfono.</li>
+          <li>Agregue una cuenta («Otra cuenta») y escanee este código QR, o escriba la clave a mano.</li>
+          <li>Escriba abajo el código de 6 dígitos que le muestra la aplicación.</li>
+        </ol>
+        <div class="qr"><img id="qr" alt="Código QR para la aplicación de autenticación" width="184" height="184"></div>
+        <p class="sub" style="margin:4px 0">Clave para escribir a mano:</p>
+        <div class="secreto" id="secreto"></div>
+        <form id="f-activar" autocomplete="off">
+          <label class="campo" for="codigo2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg><input id="codigo2" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Código de 6 dígitos" required></label>
+          <button type="submit" id="b-activar">CONFIRMAR Y ACTIVAR</button>
+        </form>
+        <a class="boton sec" id="cancelar-activar" href="/login" hidden>Cancelar</a>
+      </section>
 
-  <!-- activar: QR + código -->
-  <section id="v-activar" hidden>
-    <h1>Active la verificación en dos pasos</h1>
-    <p class="sub" id="t-activar">Su rol la exige: sin este paso no puede entrar al sistema.</p>
-    <ol>
-      <li>Instale <b>Microsoft Authenticator</b> o <b>Google Authenticator</b> en su teléfono.</li>
-      <li>Agregue una cuenta y escanee este código QR (o escriba la clave a mano).</li>
-      <li>Escriba abajo el código de 6 dígitos que le muestra la aplicación.</li>
-    </ol>
-    <div class="qr"><img id="qr" alt="Código QR para la aplicación de autenticación" width="200" height="200"></div>
-    <p class="sub" style="margin:6px 0 4px;text-align:center">Clave para escribir a mano:</p>
-    <div class="secreto" id="secreto"></div>
-    <form id="f-activar" autocomplete="off">
-      <label for="codigo2">Código de 6 dígitos</label>
-      <input id="codigo2" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
-      <button type="submit" id="b-activar">Confirmar y activar</button>
-    </form>
-    <a class="boton sec" id="cancelar-activar" href="/login" hidden>Cancelar</a>
-  </section>
+      <!-- códigos de recuperación (una sola vez) -->
+      <section id="v-codigos" hidden>
+        <h1>Guarde sus códigos de recuperación</h1>
+        <p class="sub">Sirven para <b>recuperar su contraseña</b> si la olvida (opción «¿Olvidé mi contraseña?»). Cada uno vale <b>una sola vez</b> y esta es la única vez que se muestran.</p>
+        <div class="codigos" id="lista-codigos"></div>
+        <form id="f-descarga" method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-codigos">
+          <button type="submit" class="sec" style="margin-top:0">Descargar como .txt</button></form>
+        <label class="marca-check"><input type="checkbox" id="guardados"> Ya los guardé</label>
+        <button type="button" id="b-seguir" disabled>CONTINUAR</button>
+      </section>
 
-  <!-- códigos de recuperación (una sola vez) -->
-  <section id="v-codigos" hidden>
-    <h1>Guarde sus códigos de recuperación</h1>
-    <p class="sub">Cada código sirve <b>una sola vez</b> si pierde el teléfono. Esta es la única vez que se muestran.</p>
-    <div class="codigos" id="lista-codigos"></div>
-    <form id="f-descarga" method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-codigos">
-      <button type="submit" class="sec" style="margin-top:0">Descargar como .txt</button></form>
-    <label class="marca"><input type="checkbox" id="guardados"> Ya los guardé</label>
-    <button type="button" id="b-seguir" disabled>Continuar</button>
-  </section>
-
-  <!-- no se puede leer el secreto -->
-  <section id="v-reenrolar" hidden>
-    <h1>Verificación en dos pasos</h1>
-    <div class="aviso" id="t-reenrolar">Tu MFA debe configurarse de nuevo. Contacta al administrador.</div>
-    <a class="boton sec" href="/login">Volver a iniciar sesión</a>
-  </section>
-  <div id="error" role="alert"></div>
-</main>
+      <!-- no se puede leer el secreto -->
+      <section id="v-reenrolar" hidden>
+        <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg></div>
+        <h1>Verificación en dos pasos</h1>
+        <div class="aviso" id="t-reenrolar">Tu MFA debe configurarse de nuevo. Contacta al administrador.</div>
+        <a class="boton sec" href="/login">Volver a iniciar sesión</a>
+      </section>
+      <div id="error" role="alert"></div>
+    </section>
+    <section class="panel-visual" aria-hidden="true">
+      <img class="red" src="/auth/red.svg" alt="">
+      <span class="halo"></span>
+      <div class="bienvenido"><h2>Bienvenido.</h2><p>Presupuestos de fibra óptica, rutas y la red de IDEAY en un solo lugar.</p><div class="rayas"><i></i><i></i><i></i></div></div>
+    </section>
+  </main>
+</div>
 <script>
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const sigue = () => { const n = params.get("next") || "/"; return n.startsWith("/") && !n.startsWith("//") ? n : "/"; };
   let info = null, codigos = [];
-  const ver = (id) => { for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== id; $("error").textContent = ""; };
+  const ver = (id) => { for (const s of document.querySelectorAll("#cuerpo > section")) s.hidden = s.id !== id; $("error").textContent = ""; };
   const mostrarError = (m) => { $("error").textContent = m || "No se pudo completar"; };
 
   async function enviar(ruta, cuerpo) {
@@ -136,11 +118,7 @@
   $("f-codigo").addEventListener("submit", async (e) => {
     e.preventDefault(); $("b-codigo").disabled = true; $("error").textContent = "";
     const r = await enviar("/auth/mfa/verificar", { codigo: $("codigo").value });
-    if (r.ok) {
-      const destino = r.usuario && r.usuario.cambiar_password ? "/cuenta" : sigue();
-      if (r.aviso) { $("t-aviso").textContent = r.aviso; $("seguir-aviso").href = destino; ver("v-aviso"); return; }
-      location.href = destino; return;
-    }
+    if (r.ok) { location.href = r.usuario && r.usuario.cambiar_password ? "/cuenta" : sigue(); return; }
     if (!r.cerrado) { mostrarError(r.error); $("codigo").value = ""; $("codigo").focus(); }
     $("b-codigo").disabled = false;
   });

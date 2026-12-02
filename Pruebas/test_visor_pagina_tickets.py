@@ -22,6 +22,12 @@ def _tickets():
     return [uno, otro]
 
 
+async def _buscar(p, texto, tickets):
+    """Types a ticket number in the search box and sends it (the server is simulated: it answers with `tickets`, whatever their status)."""
+    await p.evaluar("(() => { window.__busquedas = window.__busquedas || []; window.__stubs.ticket_buscar = (t) => { window.__busquedas.push(t); return {ok: true, texto: t, tickets: %s}; }; return true; })()" % json.dumps(tickets))
+    await p.evaluar("(() => { document.getElementById('tk-buscar').value = %s; document.getElementById('tk-buscar-form').requestSubmit(); return true; })()" % json.dumps(texto))
+
+
 STUBS = """(() => {
   window.__stubs.tickets_pendientes = () => ({ok: true, tickets: %s});
   window.__stubs.presupuesto_config = () => ({ok: true, servicios: ['Residencial', 'Empresarial', 'Corporativo'], medios: ['FO', 'Radio'], estimacion: {bandwidth: '10 Mbps'}, libreoffice: true});
@@ -36,21 +42,18 @@ async def _recorrido():
         await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1", 10)                  # only the pending one
         assert await p.evaluar("document.getElementById('tickets-contador').textContent") == "1" and await p.evaluar("document.getElementById('tickets-contador').hidden") is False
-        await p.evaluar("document.getElementById('tk-con-hechos').click(); true")
-        assert await p.evaluar("document.querySelectorAll('#tk-lista [data-ticket]').length") == 2 and "Con presupuesto" in await p.evaluar("document.getElementById('tk-lista').innerText")
+        assert "Con presupuesto" not in await p.evaluar("document.getElementById('tk-lista').innerText")          # the ones that already have a budget are not listed any more (no checkbox): the search finds them
+        assert await p.evaluar("document.getElementById('tk-con-hechos')") is None
         # the list looks like Kayako's: its columns, the green «Nivel», the red high priority, the yellow status and the pink row of what is overdue
         cabecera = await p.evaluar("[...document.querySelectorAll('#tk-lista thead th')].map((e) => e.textContent.trim())")
         assert cabecera == ["Ticket ID", "Prioridad", "Organización", "Estado", "Asunto", "Última actividad ▾", "Último en responder", "Respuestas", "Dueño"]
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"]').classList.contains('vencido')") is False
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.prioridad').classList.contains('nivel')") is True
-        assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"]').classList.contains('vencido')") is True
-        assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"] td.prioridad').classList.contains('alta')") is True
         assert await p.evaluar("getComputedStyle(document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.estado')).backgroundColor") == "rgba(250, 204, 21, 0.12)"      # the soft yellow of the dark theme, the default one (tema.css: --aviso-fondo)
         await p.evaluar("window.Tema.elegir('claro'); true")                                           # Configuración > Apariencia: the light theme
         assert await p.evaluar("getComputedStyle(document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.estado')).backgroundColor") == "rgb(255, 244, 204)"      # ...and the one of the light theme
         await p.evaluar("window.Tema.elegir('oscuro'); true")
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.org').textContent") == "Equipos y Sistemas"
-        await p.evaluar("document.getElementById('tk-con-hechos').click(); true")
         # what was read from the ticket
         await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"]').click(); true")
         texto = await p.evaluar("document.getElementById('tk-detalle').innerText")
@@ -65,7 +68,13 @@ async def _recorrido():
                            "f-contact_name": "Carlos Canales", "f-contact_phone": "7877 3419", "f-coordenada": "11.446029, -85.824754", "f-bandwidth": "25 Mbps", "f-medium": "FO", "f-raw_comment": ""}
         # a ticket with two coordinates: the one chosen in the list is the one that goes to the form
         await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
-        await p.evaluar("document.getElementById('tk-con-hechos').click(); true")
+        # a ticket with a budget already made is found by its number, whatever its status, and shows how Kayako's list does (overdue row, high priority)
+        await _buscar(p, "FMO-311-48543", [_tickets()[1]])
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1 && document.getElementById('tk-titulo').textContent.includes('FMO-311-48543')", 10)
+        assert await p.evaluar("window.__busquedas") == ["FMO-311-48543"] and "Con presupuesto" in await p.evaluar("document.getElementById('tk-lista').innerText")
+        assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"]').classList.contains('vencido')") is True
+        assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"] td.prioridad').classList.contains('alta')") is True
+        assert await p.evaluar("document.getElementById('tk-buscar-quitar').hidden") is False
         await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"]').click(); true")
         assert await p.evaluar("document.querySelectorAll('#tk-coordenada option').length") == 2
         await p.evaluar("(() => { const s = document.getElementById('tk-coordenada'); s.value = '1'; s.dispatchEvent(new Event('change', {bubbles: true})); document.querySelector('#tk-detalle [data-tk=hacer]').click(); return true; })()")
@@ -83,12 +92,14 @@ async def _todas():
         await p.evaluar(STUBS)
         await p.evaluar("window.Redes = window.Redes || {}; try { window.Redes.disponible = true; } catch (e) {} window.__stubs.estado = () => ({ok: true, modo: 'local'}); true")      # the window of bulk coordinates needs the redes module
         await p.evaluar("window.Tickets._st.cargando = false; true")
-        await p.evaluar("document.querySelector('[data-vista=tickets]').click(); document.getElementById('tk-con-hechos').click(); true")
-        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 2", 10)
+        await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1", 10)
         # a ticket with one coordinate does not offer it
         await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"]').click(); true")
         assert await p.evaluar("document.querySelector('#tk-detalle [data-tk=todas]')") is None
-        # the one with two does: the window of «Coordenadas masivas» opens at the preview with both points, the ticket, the client and the code
+        # the one with two does (found by its number: it already has a budget): the window of «Coordenadas masivas» opens at the preview with both points, the ticket, the client and the code
+        await _buscar(p, "FMO-311-48543", [_tickets()[1]])
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1 && document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"]')", 10)
         await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"FMO-311-48543\"]').click(); true")
         assert "2 coordenadas" in await p.evaluar("document.querySelector('#tk-detalle [data-tk=todas]').textContent")
         await p.evaluar("document.querySelector('#tk-detalle [data-tk=todas]').click(); true")
@@ -128,11 +139,11 @@ async def _carpetas():
         await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1", 10)                  # Presupuesto is the folder that opens, as before
         assert await p.evaluar("[...document.querySelectorAll('.tk-carpeta')].map((b) => b.dataset.carpeta)") == ["presupuesto", "incidencias_masivas", "instalaciones"]
-        assert await p.evaluar("document.getElementById('tk-hechos-caja').hidden") is False and await p.evaluar("window.__carpetas.length") == 0       # the other folders are not read until opened
+        assert await p.evaluar("document.getElementById('tk-buscar-form').hidden") is False and await p.evaluar("window.__carpetas.length") == 0       # the other folders are not read until opened
         # Incidencias masivas: every ticket the server sent (it already left the closed ones out), shown like the budget ones, without the budget buttons
         await p.evaluar("document.querySelector('[data-carpeta=incidencias_masivas]').click(); true")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 2", 10)
-        assert await p.evaluar("document.getElementById('tk-titulo').textContent") == "Incidencias masivas" and await p.evaluar("document.getElementById('tk-hechos-caja').hidden") is True
+        assert await p.evaluar("document.getElementById('tk-titulo').textContent") == "Incidencias masivas" and await p.evaluar("document.getElementById('tk-buscar-form').hidden") is False
         assert await p.evaluar("document.getElementById('tk-n-incidencias_masivas').textContent") == "2"
         assert await p.evaluar("[...document.querySelectorAll('#tk-lista thead th')].length") == 9 and "FO – Caída Total Nodo" in await p.evaluar("document.getElementById('tk-lista').innerText")
         await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"INC-1\"]').click(); true")
@@ -195,3 +206,44 @@ async def _carpetas():
 
 def test_the_three_folders_of_tickets():
     asyncio.run(_carpetas())
+
+
+async def _busqueda():
+    async with pagina_edge(1366, 768) as p:
+        await p.esperar("window.visor && window.Tickets && document.querySelector('[data-vista=tickets]')", 20)
+        await p.evaluar(STUBS)
+        await p.evaluar("window.__historiales = []; window.__stubs.ticket_historial = (id) => { window.__historiales.push(id); return %s; }; true" % json.dumps(HISTORIAL))
+        await p.evaluar("window.Tickets._st.cargando = false; true")
+        await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1", 10)
+        assert await p.evaluar("document.getElementById('tk-con-hechos')") is None                            # no checkbox: the search replaces it
+        assert await p.evaluar("document.getElementById('tk-buscar-quitar').hidden") is True
+        # a closed ticket of another department is found by its number, whatever its status: general detail with its history
+        cerrado = {**kayako.datos_del_ticket({**LICORERA, "id": 800, "ticket": "ZZZ-100-00001", "asunto": "Caída resuelta", "departamento": "Incidencias Masivas", "estado": "Cerrado"}),
+                   "presupuestos": [], "pendiente": True, "ultima_actividad": "2026-11-10T08:00:00"}
+        await _buscar(p, "ZZZ-100", [cerrado])
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1 && document.getElementById('tk-lista').innerText.includes('Cerrado')", 10)
+        assert await p.evaluar("document.getElementById('tk-titulo').textContent") == "Resultado de la búsqueda: «ZZZ-100»"
+        assert await p.evaluar("window.__busquedas") == ["ZZZ-100"] and "Incidencias Masivas" in await p.evaluar("document.getElementById('tk-lista').innerText")
+        await p.esperar("document.querySelectorAll('#tk-detalle .tk-msg, #tk-detalle .tk-nota-k').length === 3", 10)       # the only answer opens by itself, with its history
+        assert await p.evaluar("document.querySelector('#tk-detalle [data-tk=hacer]')") is None                # not a budget ticket: no budget button
+        # nothing matches: it says so
+        await _buscar(p, "NOEXISTE-9", [])
+        await p.esperar("document.getElementById('tk-lista').innerText.includes('Ningún ticket coincide')", 10)
+        # a server error is shown in the list
+        await p.evaluar("window.__stubs.ticket_buscar = () => ({ok: false, error: 'No se pudo leer Kayako (OperationalError 2003): revise la VPN'}); document.getElementById('tk-buscar').value = 'X-1'; document.getElementById('tk-buscar-form').requestSubmit(); true")
+        await p.esperar("document.getElementById('tk-lista').innerText.includes('OperationalError 2003')", 10)
+        # «Quitar búsqueda» (or an empty search) goes back to the pending ones; so does a folder button
+        await p.evaluar("document.getElementById('tk-buscar-quitar').click(); true")
+        await p.esperar("document.getElementById('tk-titulo').textContent === 'Tickets pendientes de presupuesto' && document.querySelectorAll('#tk-lista [data-ticket]').length === 1", 10)
+        assert await p.evaluar("document.getElementById('tk-buscar').value") == "" and await p.evaluar("document.getElementById('tk-buscar-quitar').hidden") is True
+        assert "20 días" in await p.evaluar("document.getElementById('tk-nota').textContent")                   # the list says what it leaves out
+        await _buscar(p, "ZZZ-100", [cerrado])
+        await p.esperar("document.getElementById('tk-titulo').textContent.includes('búsqueda')", 10)
+        await p.evaluar("document.querySelector('[data-carpeta=presupuesto]').click(); true")
+        await p.esperar("document.getElementById('tk-titulo').textContent === 'Tickets pendientes de presupuesto'", 10)
+        assert await p.errores() == []
+
+
+def test_a_ticket_is_looked_up_by_its_number_whatever_its_status():
+    asyncio.run(_busqueda())

@@ -19,6 +19,9 @@ from typing import Any, Callable
 log = logging.getLogger(__name__)
 
 POR_DEFECTO = {"departamento_like": "%Fibra%Optica%", "tipo_like": "%", "estados": ["Abierto"], "campo_ejecutivo_id": 64, "dias_atras": 30,
+               # the «Tickets» view of the viewer: the budget folder also shows the tickets «En Progreso» (`estados` stays the one of planning), and no folder shows a ticket whose
+               # due time is more than `plazo_max_dias` days away (0 = no limit); searching by ticket number ignores both
+               "estados_vista": ["Abierto", "En Progreso"], "plazo_max_dias": 20,
                "campos_personalizados": ["Código de Cliente", "Sucursal", "Ejecutivo de Cuenta", "Tipo de Cliente", "Servicio Asociado", "Medio", "Coordenadas"],
                # the other folders of the «Tickets» view: the tickets of a department (no date, no type) in the wanted statuses (`estados`) or, without that list,
                # in every status except the ones in `excluir_estados`
@@ -65,20 +68,21 @@ def conectar() -> Any:
     return con
 
 
-def consulta(base: str, estados: int, con_tipo: bool = True, excluir: bool = False) -> str:
-    """The SELECT of the tickets (the query of n8n plus what Kayako's own list shows: priority, organization, last replier, replies, owner and due time; the dates stay
-    as Unix numbers and are converted here). `estados`: how many status placeholders; `con_tipo`: filter by the ticket type (with «%» every type is wanted);
-    `excluir`: the statuses are the ones left OUT (NOT IN) instead of the only ones wanted."""
+_ULTIMA = "GREATEST(IFNULL(T.dateline, 0), IFNULL(T.lastactivity, 0), IFNULL(TP.editeddateline, 0), IFNULL(TL.dateline, 0), IFNULL(TL.editeddateline, 0))"
+
+
+def _desde(base: str) -> str:
+    """The SELECT list and the joins shared by every query of tickets (the query of n8n plus what Kayako's own list shows: priority, organization, last replier, replies, owner and
+    due time; the dates stay as Unix numbers and are converted here). The first placeholder is the custom field of the account executive."""
     if not _RE_ETIQUETA.match(base):
         raise ValueError("Nombre de base no válido")
-    ultima = ("GREATEST(IFNULL(T.dateline, 0), IFNULL(T.lastactivity, 0), IFNULL(TP.editeddateline, 0), IFNULL(TL.dateline, 0), IFNULL(TL.editeddateline, 0))")
     return f"""
 SELECT T.ticketid AS id, T.ticketmaskid AS ticket, T.subject AS asunto, T.fullname AS cliente, CFO.optionvalue AS ejecutivo,
        T.departmenttitle AS departamento, T.tickettypetitle AS tipo, T.ticketstatustitle AS estado, T.ownerstaffname AS owner, T.dateline AS creado,
        TP.contents AS primer_comentario, TP.ishtml AS primer_html,
        CASE WHEN TL.ticketpostid <> TP.ticketpostid THEN TL.contents ELSE NULL END AS ultimo_comentario,
        CASE WHEN TL.ticketpostid <> TP.ticketpostid THEN TL.ishtml ELSE NULL END AS ultimo_html,
-       {ultima} AS ultima_actividad, T.prioritytitle AS prioridad, ORG.organizationname AS organizacion, T.lastreplier AS ultimo_respondedor,
+       {_ULTIMA} AS ultima_actividad, T.prioritytitle AS prioridad, ORG.organizationname AS organizacion, T.lastreplier AS ultimo_respondedor,
        T.totalreplies AS respuestas, T.duetime AS vence
 FROM {base}.swtickets AS T
   LEFT JOIN {base}.swusers AS U ON U.userid = T.userid
@@ -87,8 +91,21 @@ FROM {base}.swtickets AS T
   LEFT JOIN {base}.swticketposts AS TL ON TL.ticketpostid = T.lastpostid
   LEFT JOIN {base}.swcustomfieldvalues AS CFV ON CFV.typeid = T.ticketid AND CFV.customfieldid = %s
   LEFT JOIN {base}.swcustomfieldoptions AS CFO ON CFO.customfieldoptionid = CFV.fieldvalue
-WHERE T.departmenttitle LIKE %s{" AND T.tickettypetitle LIKE %s" if con_tipo else ""} AND T.ticketstatustitle {"NOT IN" if excluir else "IN"} ({", ".join(["%s"] * estados)}) AND {ultima} >= %s
-ORDER BY {ultima} DESC
+"""
+
+
+def consulta(base: str, estados: int, con_tipo: bool = True, excluir: bool = False) -> str:
+    """The SELECT of the tickets of a department. `estados`: how many status placeholders; `con_tipo`: filter by the ticket type (with «%» every type is wanted);
+    `excluir`: the statuses are the ones left OUT (NOT IN) instead of the only ones wanted."""
+    return _desde(base) + f"""WHERE T.departmenttitle LIKE %s{" AND T.tickettypetitle LIKE %s" if con_tipo else ""} AND T.ticketstatustitle {"NOT IN" if excluir else "IN"} ({", ".join(["%s"] * estados)}) AND {_ULTIMA} >= %s
+ORDER BY {_ULTIMA} DESC
+LIMIT %s"""
+
+
+def consulta_busqueda(base: str) -> str:
+    """The SELECT to find a ticket by its number: the mask written on the ticket («ABC-123-45678», or part of it) or the internal id; any department, any status, any date."""
+    return _desde(base) + f"""WHERE (T.ticketmaskid LIKE %s OR T.ticketid = %s)
+ORDER BY {_ULTIMA} DESC
 LIMIT %s"""
 
 
@@ -123,21 +140,62 @@ def tickets(desde_unix: int, limite: int = 500, abrir: Callable[[], Any] = conec
             cur.execute(consulta(_entorno()["base"], len(estados), con_tipo, excluir),
                         (int(cfg["campo_ejecutivo_id"]), departamento, *([cfg["tipo_like"]] if con_tipo else []), *estados, int(desde_unix), max(1, min(int(limite), 5000))))
             filas = list(cur.fetchall())
-            titulos = [str(t) for t in cfg["campos_personalizados"] or []]
-            por_ticket: dict[Any, dict[str, str]] = {}
-            if filas and titulos:
-                try:
-                    cur.execute(consulta_personalizados(_entorno()["base"], len(filas), len(titulos)), (*[f["id"] for f in filas], *titulos))
-                    for v in cur.fetchall():
-                        if v["valor"] not in (None, ""):
-                            por_ticket.setdefault(v["ticketid"], {}).setdefault(str(v["titulo"]), str(v["valor"]).strip())
-                except Exception as exc:                          # noqa: BLE001 - the names of those tables are not ours: the tickets are still useful without them
-                    log.warning("Kayako: the additional fields could not be read (%s: %s)", type(exc).__name__, str(exc)[:120])
-            for f in filas:
-                f["personalizados"] = por_ticket.get(f["id"], {})
+            _con_personalizados(cur, filas, cfg)
             return filas
     finally:
         con.close()
+
+
+def _con_personalizados(cur: Any, filas: list[dict[str, Any]], cfg: dict[str, Any]) -> None:
+    """Puts `personalizados` ({title: value} of the additional fields) in each ticket; if that second query fails the tickets still come, without them."""
+    titulos = [str(t) for t in cfg["campos_personalizados"] or []]
+    por_ticket: dict[Any, dict[str, str]] = {}
+    if filas and titulos:
+        try:
+            cur.execute(consulta_personalizados(_entorno()["base"], len(filas), len(titulos)), (*[f["id"] for f in filas], *titulos))
+            for v in cur.fetchall():
+                if v["valor"] not in (None, ""):
+                    por_ticket.setdefault(v["ticketid"], {}).setdefault(str(v["titulo"]), str(v["valor"]).strip())
+        except Exception as exc:                          # noqa: BLE001 - the names of those tables are not ours: the tickets are still useful without them
+            log.warning("Kayako: the additional fields could not be read (%s: %s)", type(exc).__name__, str(exc)[:120])
+    for f in filas:
+        f["personalizados"] = por_ticket.get(f["id"], {})
+
+
+_RE_NUMERO = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def buscar_por_numero(texto: Any, limite: int = 20, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
+    """The tickets whose number («ABC-123-45678», or a part of it) or internal id is `texto`, in ANY status and department (a closed one too), parsed like the others.
+    ValueError («Escriba el número del ticket») if `texto` is empty or has strange characters. Reads only."""
+    limpio = str(texto or "").strip().lstrip("#").strip()
+    if not _RE_NUMERO.match(limpio):
+        raise ValueError("Escriba el número del ticket (letras, números y guiones)")
+    cfg = configuracion()
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            cur.execute(consulta_busqueda(_entorno()["base"]), (int(cfg["campo_ejecutivo_id"]), f"%{limpio}%", int(limpio) if limpio.isdigit() else -1, max(1, min(int(limite), 100))))
+            filas = list(cur.fetchall())
+            _con_personalizados(cur, filas, cfg)
+    finally:
+        con.close()
+    return [datos_del_ticket(f) for f in filas]
+
+
+def dentro_del_plazo(ticket: dict[str, Any], ahora: float | None = None) -> bool:
+    """False for a ticket whose due time is more than `plazo_max_dias` days away (business_rules.yaml, `kayako`; 0 = no limit). A ticket with no due time, or an overdue one, stays."""
+    try:
+        maximo = float(configuracion().get("plazo_max_dias") or 0)
+    except (TypeError, ValueError):
+        maximo = 0
+    vence = ticket.get("vence")
+    if maximo <= 0 or not vence:
+        return True
+    try:
+        return datetime.fromisoformat(str(vence)).timestamp() <= (time.time() if ahora is None else ahora) + maximo * 86400
+    except ValueError:
+        return True
 
 
 def a_texto(contenido: Any, es_html: Any) -> str:
@@ -216,10 +274,12 @@ def datos_del_ticket(fila: dict[str, Any]) -> dict[str, Any]:
     return datos
 
 
-def vista_previa(dias: float | None = None, limite: int = 50, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
-    """The tickets that would reach planning (last `dias` days of activity), parsed. Reads only; creates nothing anywhere."""
+def vista_previa(dias: float | None = None, limite: int = 50, abrir: Callable[[], Any] = conectar, estados: list[str] | None = None) -> list[dict[str, Any]]:
+    """The tickets that would reach planning (last `dias` days of activity), parsed. Reads only; creates nothing anywhere. `estados`: other statuses than the
+    configured ones (the viewer's budget folder also wants the «En Progreso»)."""
     dias = float(dias if dias is not None else configuracion()["dias_atras"])
-    return [datos_del_ticket(f) for f in tickets(int(time.time() - dias * 86400), limite, abrir)]
+    extra = {"estados": estados} if estados else {}                 # only when given: planning keeps asking as always
+    return [datos_del_ticket(f) for f in tickets(int(time.time() - dias * 86400), limite, abrir, **extra)]
 
 
 def carpetas_de_tickets() -> dict[str, dict[str, Any]]:

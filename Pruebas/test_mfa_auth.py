@@ -144,13 +144,69 @@ def test_an_expired_pending_session_does_not_work_and_is_cleaned_with_the_expire
     assert _fila_sesion(con_redes, token) is None
 
 
-def test_a_recovery_code_logs_in_once_and_reports_what_is_left(con_redes):
+def test_a_recovery_code_does_not_open_the_second_step_of_the_login(con_redes):
+    """The recovery codes are for forgetting the PASSWORD; the second step of the login only takes the code of the application."""
     _, _, codigos = _con_mfa(con_redes)
-    nuevo, _, info = auth.verificar_segundo_paso(con_redes, auth.entrar(con_redes, "ana", CLAVE)[0], codigos[0])
-    assert info == {"metodo": "recuperacion", "restantes": 9} and auth.usuario_de_sesion(con_redes, nuevo)
+    token, _ = auth.entrar(con_redes, "ana", CLAVE)
     with pytest.raises(mfa.CodigoIncorrecto):
-        auth.verificar_segundo_paso(con_redes, auth.entrar(con_redes, "ana", CLAVE)[0], codigos[0])
-    assert "mfa_codigo_recuperacion_usado" in [f["accion"] for f in auth.auditoria_reciente(con_redes)]
+        auth.verificar_segundo_paso(con_redes, token, codigos[0])
+    assert mfa.codigos_restantes(con_redes, con_redes.execute("SELECT id FROM redes.usuarios WHERE usuario = 'ana'").fetchone()["id"]) == 10      # and it was not spent
+
+
+# --------------------------------------------------------------------------- «olvidé mi contraseña»: usuario + código de recuperación
+NUEVA = "Otra-clave-Nueva-77"
+
+
+def test_a_recovery_code_resets_the_forgotten_password_once_and_ends_every_session(con_redes):
+    fila, totp, codigos = _con_mfa(con_redes)
+    sesion, _ = auth.entrar(con_redes, "ana", CLAVE)                                          # a pending session that must die with the reset
+    assert auth.recuperar_password(con_redes, "ANA", codigos[0]) == {"restantes": 10}          # only checks: it is not spent
+    assert auth.recuperar_password(con_redes, "ana", codigos[0].lower().replace("-", ""), NUEVA) == {"restantes": 9}      # case and dash do not matter; now it is spent
+    with pytest.raises(auth.EntradaRechazada, match="incorrectos"):
+        auth.recuperar_password(con_redes, "ana", codigos[0], "Tercera-clave-88")              # the same code again: no
+    assert auth.sesion_para_mfa(con_redes, sesion) is None                                     # every session ended
+    with pytest.raises(auth.EntradaRechazada):
+        auth.entrar(con_redes, "ana", CLAVE)                                                   # the old password is gone
+    token, nueva = auth.entrar(con_redes, "ana", NUEVA)                                        # the new one works, but MFA still asks for the code of the application
+    assert nueva["estado_sesion"] == "pendiente_mfa" and auth.usuario_de_sesion(con_redes, token) is None
+    acciones = [f["accion"] for f in auth.auditoria_reciente(con_redes)]
+    assert "password_recuperada" in acciones and all(NUEVA not in str(f["detalle"]) and codigos[0] not in str(f["detalle"]) for f in auth.auditoria_reciente(con_redes))
+    assert con_redes.execute("SELECT cambiar_password FROM redes.usuarios WHERE usuario = 'ana'").fetchone()["cambiar_password"] is False
+
+
+def test_a_weak_new_password_is_told_before_the_code_is_spent(con_redes):
+    fila, _, codigos = _con_mfa(con_redes)
+    with pytest.raises(DatosInvalidos) as exc:
+        auth.recuperar_password(con_redes, "ana", codigos[0], "corta1")
+    assert "password" in exc.value.errores and mfa.codigos_restantes(con_redes, fila["id"]) == 10
+    assert auth.recuperar_password(con_redes, "ana", codigos[0], NUEVA)["restantes"] == 9
+
+
+def test_the_recovery_gives_the_same_answer_for_an_unknown_user_a_user_without_mfa_and_a_wrong_code(con_redes):
+    _con_mfa(con_redes)
+    _usuario(con_redes, "sin", "lector")                                                       # no MFA: no recovery codes
+    for usuario, codigo in (("nadie", "ABCD-2345"), ("sin", "ABCD-2345"), ("ana", "ABCD-2345"), ("ana", ""), ("", "ABCD-2345"), ("ana", None)):
+        with pytest.raises(auth.EntradaRechazada) as exc:
+            auth.recuperar_password(con_redes, usuario, codigo, NUEVA)
+        assert str(exc.value) == auth.ERROR_RECUPERACION, (usuario, codigo)
+
+
+def test_wrong_recovery_codes_count_towards_the_lock_of_the_user(con_redes):
+    _con_mfa(con_redes)
+    for _ in range(auth.MAX_INTENTOS):
+        with pytest.raises(auth.EntradaRechazada):
+            auth.recuperar_password(con_redes, "ana", "ZZZZ-9999")
+    with pytest.raises(auth.EntradaRechazada, match="Demasiados intentos"):
+        auth.recuperar_password(con_redes, "ana", "ZZZZ-9999")
+    with pytest.raises(auth.EntradaRechazada, match="Demasiados intentos"):
+        auth.entrar(con_redes, "ana", CLAVE)                                                   # the same lock as with a wrong password
+
+
+def test_with_mfa_switched_off_the_recovery_is_not_offered(con_redes, monkeypatch):
+    _, _, codigos = _con_mfa(con_redes)
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+    with pytest.raises(auth.EntradaRechazada, match="administrador"):
+        auth.recuperar_password(con_redes, "ana", codigos[0], NUEVA)
 
 
 def test_an_unreadable_secret_says_so_instead_of_wrong_code(con_redes, monkeypatch):
