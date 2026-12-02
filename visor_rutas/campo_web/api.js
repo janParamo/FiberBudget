@@ -12,7 +12,7 @@
   function leer(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function guardar(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
 
-  const clave = () => leer(CLAVE) || "";
+  const clave = () => leer(CLAVE) || "";                  // «» = the person came in with their web session (usuario y contraseña): no key travels, the cookie does
   const ponerClave = (v) => guardar(CLAVE, v ? String(v).trim() : null);
 
   function uuid() {
@@ -26,7 +26,7 @@
   /* JSON (o el cuerpo crudo de una foto) con la clave. Lanza ErrorApi: estado 0 = sin conexión. */
   async function pedir(metodo, ruta, cuerpo, opciones) {
     const o = opciones || {};
-    const cabeceras = { "X-Visor-Key": clave() };
+    const cabeceras = clave() ? { "X-Visor-Key": clave() } : {};
     let body;
     if (o.crudo) { body = cuerpo; cabeceras["Content-Type"] = o.tipo || "application/octet-stream"; }
     else if (cuerpo !== undefined) { body = JSON.stringify(cuerpo); cabeceras["Content-Type"] = "application/json"; }
@@ -38,7 +38,7 @@
     try { datos = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) {
       const texto = (datos && (datos.error || (typeof datos.detail === "string" && datos.detail))) ||
-        (r.status === 401 ? "La clave no es válida" : r.status === 404 ? "El servicio de campo no está disponible" : `Error ${r.status}`);
+        (r.status === 401 ? (clave() ? "La clave no es válida" : "Su sesión terminó: inicie sesión de nuevo") : r.status === 404 ? "El servicio de campo no está disponible" : `Error ${r.status}`);
       throw new ErrorApi(texto, r.status, datos && datos.errores);
     }
     return datos;

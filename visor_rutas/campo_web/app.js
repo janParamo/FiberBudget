@@ -36,7 +36,9 @@
         return false;
       }
     }
-    try { await Cola.ponerMeta("clave", clave()); } catch (e) { /* IndexedDB blocked: the points are then sent from the page only */ }
+    $("m-salir").querySelector("b").textContent = clave() ? "Cambiar de clave" : "Cerrar sesión";          // with the web session there is no key to change
+    $("m-cuadrilla").hidden = !!clave();                                                                      // the crew app of the same person (it has its own key when one is used)
+    try { await Cola.ponerMeta("clave", clave() || "@sesion"); } catch (e) { /* IndexedDB blocked: the points are then sent from the page only */ }
     $("pantalla-clave").hidden = true; $("app").hidden = false;
     if (!arrancada) {
       arrancada = true;
@@ -93,8 +95,14 @@
   }
 
   async function salir() {
-    if (E.cola.length) { aviso("Primero envíe lo pendiente (o elimínelo): está a nombre de esta clave", "malo"); return; }
-    if (!(await C.dialogo.confirmar("¿Cambiar de clave?", "Se cierra la sesión en este teléfono.", [{ texto: "Cambiar", valor: true, primario: true }, { texto: "Cancelar", valor: false }]))) return;
+    const conSesion = !clave();
+    if (E.cola.length) { aviso(conSesion ? "Primero envíe lo pendiente (o elimínelo): está a nombre de esta sesión" : "Primero envíe lo pendiente (o elimínelo): está a nombre de esta clave", "malo"); return; }
+    if (!(await C.dialogo.confirmar(conSesion ? "¿Cerrar la sesión?" : "¿Cambiar de clave?", "Se cierra la sesión en este teléfono.", [{ texto: conSesion ? "Cerrar sesión" : "Cambiar", valor: true, primario: true }, { texto: "Cancelar", valor: false }]))) return;
+    if (conSesion) {
+      try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: "{}" }); } catch (e) { /* the cookie ends anyway */ }
+      C.guardar("campo.sesion", null); C.guardar("campo.puntos", null); Cola.ponerMeta("clave", null).finally(() => { location.href = "/login?next=/campo/"; });
+      return;
+    }
     ponerClave(null); C.guardar("campo.sesion", null); C.guardar("campo.puntos", null); Cola.ponerMeta("clave", null).finally(() => location.reload());
   }
 
@@ -146,7 +154,7 @@
                 : r.enviados.length === 1 ? `«${r.enviados[0].nombre}» enviado` : `${r.enviados.length} elementos enviados`, dup ? "malo" : "ok");
     }
     if (manual || !r.enviados.length) {
-      if (r.detenido === "clave") aviso("La clave ya no es válida o perdió el rol de técnico. Pida ayuda al administrador.", "malo");
+      if (r.detenido === "clave") aviso(clave() ? "La clave ya no es válida o perdió el rol de técnico. Pida ayuda al administrador." : "Su sesión terminó o su usuario perdió el rol de técnico. Cierre sesión y entre de nuevo: lo pendiente sigue guardado.", "malo");
       else if (r.detenido === "limite") aviso("Demasiados envíos seguidos; se reintentará más tarde", "malo");
       else if (manual && r.detenido === "red") aviso("Sin conexión: todo sigue guardado y se enviará al volver la señal");
       else if (manual && r.detenido === "servidor") aviso("El servidor no responde; se reintentará solo", "malo");
@@ -214,5 +222,11 @@
   Object.assign(C, { listo: false, enviarUbicacion, cargarPuntos, enviarCola, leerCola });
   conectar();
   $("aviso-http").hidden = Ayuda.contextoSeguro();
-  if (clave()) entrar().then((ok) => { if (!ok) $("clave").value = ""; }); else pantallaClave("");
+  /* With a key saved, as always. Without one: if the person already has a web session (usuario y contraseña) it enters with that, and if not it shows the key screen
+     (which also offers the login). */
+  async function probarSesion() {
+    try { await api.config(); } catch (e) { pantallaClave(""); return; }
+    entrar();
+  }
+  if (clave()) entrar().then((ok) => { if (!ok) $("clave").value = ""; }); else probarSesion();
 })();

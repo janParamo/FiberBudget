@@ -305,6 +305,32 @@ def desbloquear(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
     return {"usuario": publico(fila)}
 
 
+def eliminar(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
+    """Deletes for good a user that is ALREADY deactivated (the screen's «Eliminar»). Administrators only; the super administrator for administrators; never yourself.
+    A person who made things (projects, edits, field points, planning...) is NOT deleted: those records point to them and would lose who made them; the answer says
+    where the records are and the person stays deactivated. A person who only appeared (a name of the viewer keys or of Windows, created the first time they were seen)
+    has nothing but their own «identificar» entries in the history, and those go with them. Audited."""
+    import psycopg
+    from visor_rutas import auth
+    exigir_admin(actor)
+    with con.transaction():
+        actual = repositorio.obtener(con, "usuarios", int(id), bloquear=True)
+        _exigir_gestion(con, actor, actual["rol"], actual["rol"])
+        if actual["id"] == actor["id"]:
+            raise DatosInvalidos({"usuario": "No puede eliminarse a sí mismo"})
+        if actual["borrado_en"] is None:
+            raise DatosInvalidos({"usuario": "Primero desactívelo: solo se elimina a quien ya está desactivado"})
+    try:
+        with con.transaction():
+            con.execute("DELETE FROM redes.historial WHERE usuario_id = %s AND entidad = 'usuario' AND entidad_id = %s AND accion = 'identificar'", (actual["id"], actual["id"]))
+            con.execute("DELETE FROM redes.usuarios WHERE id = %s", (actual["id"],))
+    except psycopg.errors.ForeignKeyViolation as exc:
+        tabla = (exc.diag.table_name or "otros registros").replace("_", " ")
+        raise DatosInvalidos({"usuario": f"No se puede eliminar: {actual['nombre']} tiene registros propios ({tabla}…). Déjelo desactivado: así conserva quién hizo cada cambio."}) from None
+    auth.registrar(con, "usuario_eliminado", actor, {"usuario_id": actual["id"], "usuario": actual.get("usuario") or actual["nombre"], "rol": actual["rol"]})
+    return {"eliminado": actual["id"]}
+
+
 def resetear_mfa(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
     """The administrator deletes the secret and the recovery codes of someone (lost phone, changed key): their sessions end and, if their role requires MFA,
     they enrol again at the next login. Only the super administrator does it to administrators. Audited (who reset whom)."""

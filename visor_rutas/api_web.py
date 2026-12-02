@@ -31,7 +31,7 @@ from urllib.parse import quote
 
 import anyio
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from psycopg.types.json import Jsonb
 
 import visor_api
@@ -402,7 +402,11 @@ def pagina_visor() -> str:
 
 
 @router.get("/", include_in_schema=False)
-async def inicio() -> Response:
+async def inicio(request: Request) -> Response:
+    """The viewer (the map and everything else). A field technician (role «tecnico») does not use it: their home is the field app, which is where login sends them."""
+    usuario = getattr(request.state, "usuario", None) or {}
+    if usuario.get("rol") == "tecnico":
+        return RedirectResponse("/campo/", status_code=303)
     return HTMLResponse(pagina_visor(), headers={"Cache-Control": "no-store"})
 
 

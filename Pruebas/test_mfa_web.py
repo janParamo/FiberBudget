@@ -248,3 +248,82 @@ def test_only_an_administrator_resets_mfa_and_only_the_super_administrator_does_
     ed = _admin_dentro(web, con_redes, monkeypatch, "ed", "editor")
     r = _redes(ed, "resetear_mfa_usuario", {"id": simple["id"]}).json()
     assert r["ok"] is False and "administrador" in r["error"]                                  # an editor cannot
+
+
+# --------------------------------------------------------------------------- eliminar usuarios desactivados
+def _eliminar(c, id_):
+    return _redes(c, "eliminar_usuario", {"id": id_}).json()
+
+
+def _desactivar(con_redes, id_):
+    con_redes.execute("UPDATE redes.usuarios SET borrado_en = now() WHERE id = %s", (id_,))
+
+
+def test_a_deactivated_user_without_records_is_deleted_for_good_and_it_is_audited(web, con_redes, monkeypatch):
+    root = _admin_dentro(web, con_redes, monkeypatch)
+    ana = auth.crear_o_actualizar(con_redes, usuario="ana", password=CLAVE, nombre="Ana", rol="lector")
+    r = _eliminar(root, ana["id"])                                                             # active: not yet
+    assert r["ok"] is False and "desactívelo" in r["error"].lower()
+    _desactivar(con_redes, ana["id"])
+    assert _eliminar(root, ana["id"]) == {"ok": True, "eliminado": ana["id"]}
+    assert con_redes.execute("SELECT count(*) AS n FROM redes.usuarios WHERE id = %s", (ana["id"],)).fetchone()["n"] == 0
+    evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "usuario_eliminado"][0]
+    assert evento["usuario"] == "root" and evento["detalle"]["usuario"] == "ana"
+
+
+def test_a_person_who_was_only_seen_by_the_viewer_keys_is_deleted_with_their_identification_entries(web, con_redes, monkeypatch):
+    from visor_rutas.redes import usuarios
+    root = _admin_dentro(web, con_redes, monkeypatch)
+    visto = usuarios.identificar(con_redes, persona_visor="marlon")                              # created the first time the key was seen: it leaves an «identificar» entry
+    assert con_redes.execute("SELECT count(*) AS n FROM redes.historial WHERE usuario_id = %s", (visto["id"],)).fetchone()["n"] == 1
+    _desactivar(con_redes, visto["id"])
+    assert _eliminar(root, visto["id"])["ok"] is True
+
+
+def test_a_user_with_records_of_their_own_is_not_deleted_and_the_answer_says_why(web, con_redes, monkeypatch):
+    root = _admin_dentro(web, con_redes, monkeypatch)
+    eli = auth.crear_o_actualizar(con_redes, usuario="eli", password=CLAVE, nombre="Eli", rol="editor")
+    con_redes.execute("INSERT INTO redes.historial (usuario_id, entidad, entidad_id, accion) VALUES (%s, 'proyecto', 1, 'crear')", (eli["id"],))      # something she did
+    _desactivar(con_redes, eli["id"])
+    r = _eliminar(root, eli["id"])
+    assert r["ok"] is False and "registros propios" in r["error"] and "desactivado" in r["error"]
+    assert con_redes.execute("SELECT count(*) AS n FROM redes.usuarios WHERE id = %s", (eli["id"],)).fetchone()["n"] == 1      # nothing was lost
+
+
+def test_nobody_deletes_themselves_and_only_the_super_administrator_deletes_administrators(web, con_redes, monkeypatch):
+    root = _admin_dentro(web, con_redes, monkeypatch)
+    adm = _admin_dentro(web, con_redes, monkeypatch, "adm", "administrador")
+    otro = auth.crear_o_actualizar(con_redes, usuario="otro", password=CLAVE, nombre="Otro", rol="administrador")
+    _desactivar(con_redes, otro["id"])
+    assert "super administrador" in _eliminar(adm, otro["id"])["error"]                         # an administrator cannot delete an administrator
+    yo = con_redes.execute("SELECT id FROM redes.usuarios WHERE usuario = 'root'").fetchone()["id"]
+    assert "sí mismo" in _eliminar(root, yo)["error"]
+    assert _eliminar(root, otro["id"])["ok"] is True                                            # the super administrator does
+    ed = _admin_dentro(web, con_redes, monkeypatch, "ed", "editor")
+    simple = auth.crear_o_actualizar(con_redes, usuario="simple", password=CLAVE, nombre="Simple", rol="lector")
+    _desactivar(con_redes, simple["id"])
+    assert _eliminar(ed, simple["id"])["ok"] is False                                           # an editor cannot
+
+
+# --------------------------------------------------------------------------- el técnico de campo entra con usuario y contraseña
+def test_a_field_technician_created_in_the_users_screen_signs_in_and_lands_in_the_field_app(web, con_redes, monkeypatch):
+    root = _admin_dentro(web, con_redes, monkeypatch)
+    r = _redes(root, "guardar_usuario", {"datos": {"nombre": "Pedro Técnico", "rol": "tecnico", "usuario": "pedro", "password": "Temporal-clave-7"}}).json()
+    assert r["ok"] is True, r
+    pedro = TestClient(main.app, follow_redirects=False)
+    assert pedro.post("/auth/login", json={"usuario": "pedro", "password": "Temporal-clave-7"}).json()["estado"] == "completa"      # MFA is not mandatory for him
+    assert pedro.post("/api/cambiar_password_falso", json={"args": []}).status_code in (403, 404)
+    # the first thing is to choose his own password (as for everyone created by an administrator): then he goes where his role goes
+    assert pedro.post("/auth/cambiar_password", json={"actual": "Temporal-clave-7", "nueva": "Mi-clave-nueva-8"}).status_code == 200
+    casa = pedro.get("/", headers=HTML)
+    assert casa.status_code == 303 and casa.headers["location"] == "/campo/"                  # not the map: his own section
+    assert pedro.post("/api/estado", json={"args": []}).status_code == 403                    # and the viewer's API is not for him
+    assert pedro.get("/visor/campo/config").status_code == 200                                # the field app works with the session, no key
+    assert pedro.post("/visor/campo/jornadas", json={"accion": "abrir"}).status_code == 200
+    assert pedro.get("/visor/planificacion/mia").status_code in (200, 403)                    # the crew app answers (403 only if he is in no crew yet: not 401)
+
+
+def test_the_viewer_page_is_still_the_home_of_the_other_roles(web, con_redes, monkeypatch):
+    c = _admin_dentro(web, con_redes, monkeypatch, "ana", "editor")
+    assert c.get("/", headers=HTML).status_code == 200
+    assert TestClient(main.app, follow_redirects=False).get("/visor/campo/config").status_code in (401, 404)         # no session and no key: closed

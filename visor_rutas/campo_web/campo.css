@@ -234,3 +234,4 @@ label.btn { cursor: pointer; }
   #cap-grab { left: 50%; right: auto; width: min(520px, 90vw); transform: translateX(-50%); border-radius: 14px 14px 0 0; }
 }
 @media (max-height: 520px) { #cap-tipos { top: calc(74px + var(--arriba)); } #cap-banner { font-size: .85rem; padding-top: calc(6px + var(--arriba)); padding-bottom: 6px; } }
+a.m-item { text-decoration: none; color: inherit; }

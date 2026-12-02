@@ -115,3 +115,48 @@ def test_the_my_account_link_of_the_menu_opens_the_account_page(mundo):
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))
+
+
+def test_the_planning_app_opens_with_the_session_and_without_a_key(mundo):
+    """In the web version the session is the key: a person with the right role (editor, administrator, super administrator) opens /planificacion/ without typing any key;
+    without a session it still asks for the key."""
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/planificacion/")                          # nobody logged in: the key screen
+            await p.esperar("document.readyState === 'complete' && !document.getElementById('pantalla-clave').hidden", 20)
+            assert await p.evaluar("document.getElementById('app').hidden") is True
+            await _entrar(p, base)
+            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa", 40)
+            await p.enviar("Page.navigate", url=base + "/planificacion/")                          # with the session: straight into the app
+            await p.esperar("document.readyState === 'complete' && document.getElementById('app').hidden === false", 20)
+            assert await p.evaluar("document.getElementById('pantalla-clave').hidden") is True
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
+def test_a_field_technician_signs_in_with_user_and_password_and_works_in_the_field_app_without_a_key(mundo, con_redes):
+    """The technician's login sends him to the field app (not the map); it starts with the web session and no key; its menu offers «Cerrar sesión» and the crew app;
+    without a session the app still shows the key screen, now with a link to the login."""
+    from visor_rutas import auth as auth_
+    auth_.crear_o_actualizar(con_redes, usuario="pedro", password=CLAVE, nombre="Pedro Técnico", rol="tecnico")
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/campo/")                                  # nobody logged in: the key screen with the way to the login
+            await p.esperar("document.readyState === 'complete' && !document.getElementById('pantalla-clave').hidden", 30)
+            assert await p.evaluar("!!document.querySelector('#pantalla-clave a[href^=\"/login\"]')")
+            await _entrar(p, base, "pedro")
+            await p.esperar("location.pathname === '/campo/' && window.Campo && window.Campo.listo === true", 60)         # «/» sent him to the field app
+            assert await p.evaluar("document.getElementById('app').hidden") is False
+            assert await p.evaluar("document.getElementById('m-salir').querySelector('b').textContent") == "Cerrar sesión"
+            assert await p.evaluar("document.getElementById('m-cuadrilla').hidden") is False
+            assert await p.evaluar("localStorage.getItem('campo.clave')") is None                  # no key was ever typed or saved
+            # the crew app also opens with the session
+            await p.enviar("Page.navigate", url=base + "/cuadrilla/")
+            await p.esperar("document.readyState === 'complete' && document.getElementById('app').hidden === false", 30)
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))

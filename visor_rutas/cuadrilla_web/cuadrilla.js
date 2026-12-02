@@ -19,7 +19,7 @@
   }
 
   async function pedir(metodo, ruta, cuerpo) {
-    const cab = { "X-Visor-Key": leer(CLAVE) || "" };
+    const cab = leer(CLAVE) ? { "X-Visor-Key": leer(CLAVE) } : {};            // no key: the web session of the person (cookie)
     if (cuerpo !== undefined) cab["Content-Type"] = "application/json";
     let r;
     try { r = await fetch(ruta, { method: metodo, headers: cab, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) }); }
@@ -27,7 +27,7 @@
     let datos = null;
     try { datos = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) {
-      const texto = r.status === 401 ? "La clave no es válida" : (datos && (datos.error || (typeof datos.detail === "string" && datos.detail))) ||
+      const texto = r.status === 401 ? (leer(CLAVE) ? "La clave no es válida" : "Su sesión terminó: inicie sesión de nuevo") : (datos && (datos.error || (typeof datos.detail === "string" && datos.detail))) ||
         (r.status === 404 ? "El servicio no está disponible" : `Error ${r.status}`);
       throw new ErrorApi(texto, r.status, datos && datos.errores);
     }
@@ -202,7 +202,7 @@
     async function conectar() {
       if (envivo.parar) return;
       try {
-        const r = await fetch("/visor/planificacion/eventos", { headers: { "X-Visor-Key": leer(CLAVE) || "" } });
+        const r = await fetch("/visor/planificacion/eventos", { headers: leer(CLAVE) ? { "X-Visor-Key": leer(CLAVE) } : {} });
         if (!r.ok || !r.body) throw new Error(String(r.status));
         envivo.activo = true; envivo.espera = 1000; etiquetaVivo(true);
         alCambiar();                                    // what changed while it was not connected (or before the server was listening)
@@ -247,7 +247,14 @@
         const b = ev.target.closest("[data-a]");
         if (b) cambiarEstado(Number(b.dataset.id), b.dataset.a);
       });
-      $("salir").addEventListener("click", () => { guardar(CLAVE, null); clearInterval(st.temporizador); location.reload(); });
+      $("salir").addEventListener("click", async () => {
+        clearInterval(st.temporizador);
+        if (!leer(CLAVE)) {                                               // the web session: it is closed on the server and the person goes to the login
+          try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: "{}" }); } catch (e) { /* the cookie ends anyway */ }
+          location.href = "/login?next=/cuadrilla/"; return;
+        }
+        guardar(CLAVE, null); location.reload();
+      });
       setInterval(tic, 1000);
       setInterval(() => { if (!document.hidden) mandarUbicacion(); }, UBICACION_MS);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) { cargar(); mandarUbicacion(); } });
@@ -266,7 +273,12 @@
     guardar(CLAVE, v); entrar();
   });
   $("clave").addEventListener("keydown", (e) => { if (e.key === "Enter") $("clave-entrar").click(); });
-  if (leer(CLAVE)) entrar(); else mostrarClave("");
+  // Without a saved key: if the person has a web session it enters with that; if not, the key screen (which also offers the login).
+  async function probarSesion() {
+    try { await pedir("GET", "/visor/planificacion/mia"); entrar(); }
+    catch (e) { if (e.estado === 403) entrar(); else mostrarClave(""); }               // 403: a valid session whose person is in no crew yet (the app says so); anything else: the key screen
+  }
+  if (leer(CLAVE)) entrar(); else probarSesion();
 
   window.Cuadrilla = { _st: st };
 })();

@@ -541,7 +541,12 @@
     guardar(CLAVE, v); entrar();
   });
   $("clave").addEventListener("keydown", (e) => { if (e.key === "Enter") $("clave-entrar").click(); });
-  if (leer(CLAVE)) entrar(); else mostrarClave("");
+  // In the web version the session of the person is the key: without a saved key it asks the server first, and only shows the key screen if the session is not
+  // enough (not logged in, or a role that cannot use the planning).
+  async function probarSesion() {
+    try { await pedir("GET", "/catalogo"); entrar(); } catch (e) { mostrarClave(""); }
+  }
+  if (leer(CLAVE)) entrar(); else probarSesion();
 
   window.Planificacion = { _st: st, duracion };
 })();

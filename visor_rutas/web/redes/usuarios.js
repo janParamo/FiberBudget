@@ -60,7 +60,8 @@
         ${u.usuario && u.activo ? `<button type="button" class="btn btn-chico" data-us-reset="${u.id}" title="Pone una contraseña temporal: la persona la cambia al entrar">Resetear contraseña</button>` : ""}
         ${u.bloqueado ? `<button type="button" class="btn btn-chico" data-us-desbloquear="${u.id}">Desbloquear</button>` : ""}
         ${u.usuario && (u.mfa === "activo" || u.mfa === "requiere reenrolar") ? `<button type="button" class="btn btn-chico" data-us-resetmfa="${u.id}" title="Borra su secreto y sus códigos de recuperación: tendrá que activar MFA de nuevo">Resetear MFA</button>` : ""}
-        <button type="button" class="btn btn-chico" data-us-estado="${u.id}">${u.activo ? "Desactivar" : "Reactivar"}</button>` : ""}</td>
+        <button type="button" class="btn btn-chico" data-us-estado="${u.id}">${u.activo ? "Desactivar" : "Reactivar"}</button>
+        ${u.activo ? "" : `<button type="button" class="btn btn-chico peligro" data-us-eliminar="${u.id}" title="Borra a la persona para siempre (solo si no tiene registros propios)">Eliminar</button>`}` : ""}</td>
     </tr>`).join("") || `<tr><td colspan="10" class="vacio">Sin usuarios</td></tr>`;
   }
 
@@ -122,6 +123,15 @@
     estado(`Contraseña de ${usuario.nombre} reseteada`, "ok");
   }
 
+  async function eliminar(usuario) {
+    const ok = await Redes.confirmar(`¿ELIMINAR a ${usuario.nombre} para siempre? No se puede deshacer. Si esa persona tiene registros propios (proyectos, cambios, puntos de campo…) no se elimina y queda desactivada.`, "Eliminar");
+    if (!ok) return;
+    const r = await Redes.llamar("eliminar_usuario", { id: usuario.id });
+    if (!r.ok) { estado(r.error, "error"); return; }
+    await cargar();
+    estado(`${usuario.nombre} eliminado`, "ok");
+  }
+
   async function resetearMfa(usuario) {
     const ok = await Redes.confirmar(`¿Resetear el MFA de ${usuario.nombre}? Se borran su secreto y sus códigos de recuperación y se cierran sus sesiones. Si su rol lo exige, deberá activarlo de nuevo en su próximo ingreso.`, "Resetear MFA");
     if (!ok) return;
@@ -174,7 +184,7 @@
     $("us-cerrar").addEventListener("click", cerrarFormulario);
     $("modal-usuario").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); cerrarFormulario(); } });
     $("us-filas").addEventListener("click", (e) => {
-      const boton = e.target.closest("[data-us-editar], [data-us-historial], [data-us-estado], [data-us-reset], [data-us-desbloquear], [data-us-resetmfa]");
+      const boton = e.target.closest("[data-us-editar], [data-us-historial], [data-us-estado], [data-us-reset], [data-us-desbloquear], [data-us-resetmfa], [data-us-eliminar]");
       if (!boton) return;
       const id = Number(boton.dataset.usEditar || boton.dataset.usHistorial || boton.dataset.usEstado || boton.dataset.usReset || boton.dataset.usDesbloquear);
       const usuario = lista.find((u) => u.id === id);
@@ -184,6 +194,7 @@
       else if (boton.dataset.usReset) resetear(usuario);
       else if (boton.dataset.usDesbloquear) desbloquear(usuario);
       else if (boton.dataset.usResetmfa) resetearMfa(usuario);
+      else if (boton.dataset.usEliminar) eliminar(usuario);
       else cambiarEstado(usuario);
     });
   }

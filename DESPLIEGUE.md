@@ -130,7 +130,7 @@ Pide la contraseña dos veces (mínimo 10 caracteres, con letras y números). El
 | admin | `administrador` / `super_administrador` | Todo, incluidos los usuarios y los archivos de actualización. |
 | editor (verificador) | `editor` | Genera presupuestos y edita la red. |
 | consulta | `lector` | Solo ve el mapa, las rutas y la red. |
-| tecnico | `tecnico` | Reservado para la app de campo. |
+| tecnico | `tecnico` | App de campo (`/campo/`) y de cuadrilla (`/cuadrilla/`). Entra con usuario y contraseña (se crea en **Usuarios** como cualquiera) y el login lo lleva directo a su app, no al mapa; no necesita clave en el `.env`. Las claves `CAMPO_API_KEYS` siguen funcionando como antes. La sesión dura 8 horas: si vence, lo pendiente sigue guardado en el teléfono y se envía al volver a entrar. |
 
 Sesión: cookie `httpOnly`, 8 horas; 5 contraseñas malas bloquean al usuario 15 minutos; cada persona cambia su contraseña en **Mi cuenta**. Con MFA (sección **7.1**) la sesión completa solo se abre después del código.
 

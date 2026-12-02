@@ -50,7 +50,7 @@
 
   /* Una petición al servidor: { estado, datos } (estado 0 = sin conexión). */
   async function pedir(clave, metodo, ruta, cuerpo, tipo) {
-    const cabeceras = { "X-Visor-Key": clave };
+    const cabeceras = clave && clave !== "@sesion" ? { "X-Visor-Key": clave } : {};        // «@sesion»: the person's web session (cookie), no key
     let body;
     if (tipo) { body = cuerpo; cabeceras["Content-Type"] = tipo; }
     else { body = JSON.stringify(cuerpo); cabeceras["Content-Type"] = "application/json"; }
