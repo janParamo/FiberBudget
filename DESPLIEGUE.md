@@ -61,6 +61,7 @@ nano .env
 | `PUERTO` | `80` (la web queda en `http://10.0.40.154`, sin puerto). **No use el 5730**: es el SSH de la VM. |
 | `COMPOSE_PROFILES` | `db` (PostgreSQL en esta VM; así no hace falta escribir `--profile db`). |
 | `COOKIE_SEGURA` | Vacío mientras sea `http://`. `1` cuando haya HTTPS. |
+| `MFA_HABILITADO`, `MFA_OBLIGATORIO_ROLES`, `MFA_ENCRYPTION_KEY` | Verificación en dos pasos: `1`, `super_administrador,administrador,editor` y la clave Fernet (ver **7.1**: generarla ANTES de actualizar y guardarla fuera de la VM). |
 | `REDES_POOL_MIN` / `REDES_POOL_MAX` | `2` y `10`. |
 | `MASIVAS_MAX_SIMULTANEOS` / `MASIVAS_GOOGLE_POR_SEGUNDO` | `2` y `1`. |
 | `KAYAKO_DB_*` | Los datos de la base de tickets (MySQL, solo lectura). Vacío = el panel Tickets apagado. |
@@ -127,11 +128,11 @@ Pide la contraseña dos veces (mínimo 10 caracteres, con letras y números). El
 | Rol del pedido | `--rol` | Qué puede |
 |---|---|---|
 | admin | `administrador` / `super_administrador` | Todo, incluidos los usuarios y los archivos de actualización. |
-| verificador | `editor` | Genera presupuestos y edita la red. |
+| editor (verificador) | `editor` | Genera presupuestos y edita la red. |
 | consulta | `lector` | Solo ve el mapa, las rutas y la red. |
 | tecnico | `tecnico` | Reservado para la app de campo. |
 
-Sesión: cookie `httpOnly`, 8 horas; 5 contraseñas malas bloquean al usuario 15 minutos; cada persona cambia su contraseña en **Mi cuenta**.
+Sesión: cookie `httpOnly`, 8 horas; 5 contraseñas malas bloquean al usuario 15 minutos; cada persona cambia su contraseña en **Mi cuenta**. Con MFA (sección **7.1**) la sesión completa solo se abre después del código.
 
 ## 8. Firewall (ufw) y puertos
 
@@ -172,6 +173,49 @@ PY
 
 Si Kayako no conecta desde el contenedor pero `nc` sí, falta el `GRANT SELECT` para la IP de la VM (ver `docs/kayako_solicitud_acceso_vm.md`).
 
+## 7.1 Verificación en dos pasos (MFA)
+
+Con MFA, después de la contraseña se pide un código de 6 dígitos de **Microsoft Authenticator** o **Google Authenticator** (cambia cada 30 s). Los roles `super_administrador`,
+`administrador` y `editor` (el verificador) están **obligados** (`MFA_OBLIGATORIO_ROLES`): en su próximo ingreso ven la pantalla de activación con un QR y reciben 10 códigos de recuperación
+(se muestran una sola vez; cada uno sirve una vez). Los demás roles pueden activarla en **Mi cuenta**. La API de n8n y las claves del visor/campo (`X-API-Key`, `X-Visor-Key`) no usan MFA.
+
+### Orden seguro para activarlo en la VM
+
+1. **Generar `MFA_ENCRYPTION_KEY`** y ponerla en el `.env` de la VM (todavía con `MFA_HABILITADO=0`):
+
+   ```bash
+   openssl rand -base64 32 | tr '+/' '-_'        # 44 caracteres; es una clave Fernet válida
+   nano .env                                      # MFA_ENCRYPTION_KEY=<la clave>   y   MFA_HABILITADO=0
+   ```
+
+   **Guarde una copia de la clave FUERA de la VM** (gestor de contraseñas de la empresa). No está en el repositorio ni en los respaldos de la base: **si se pierde, todos deben reenrolarse**
+   (cada persona vuelve a activar MFA; un administrador usa «Resetear MFA»). Tampoco la cambie sin necesidad: cambiarla equivale a perderla.
+2. **Actualizar con `MFA_HABILITADO=0`** y comprobar que todo funciona como antes: `./actualizar.sh`, entrar con usuario y contraseña, generar un presupuesto. En el log del arranque aparece la
+   advertencia «MFA_HABILITADO=0» y queda un registro en la auditoría: es lo esperado en este paso.
+3. **Comprobar la hora de la VM** (los códigos dependen del reloj): `timedatectl` debe decir `System clock synchronized: yes`. Si no: `sudo timedatectl set-ntp true`.
+4. **Cambiar a `MFA_HABILITADO=1`** en el `.env` y reiniciar: `docker compose up -d`. (Sin `MFA_ENCRYPTION_KEY` la app no arranca y el log lo dice: `docker compose logs app`.)
+5. **Enrolar primero al super administrador**, con **una sesión SSH abierta** en otra ventana por si hay que usar `--reset-mfa` (abajo). Entre con usuario y contraseña, escanee el QR, escriba el código,
+   **guarde los 10 códigos** (descárguelos) y marque «Ya los guardé».
+6. **Luego los demás usuarios** (administradores y editores): cada uno la activa en su próximo ingreso. En la pantalla de usuarios la columna **MFA** dice «Activo» o «Pendiente».
+
+### Si alguien pierde el teléfono
+
+- Entra con un **código de recuperación** (el sistema le avisa cuántos le quedan) y genera códigos nuevos en **Mi cuenta**.
+- Si no tiene códigos: un administrador abre **Usuarios → Resetear MFA** (con confirmación); al siguiente ingreso la persona activa MFA de nuevo. El super administrador es el único que lo hace a los administradores.
+- Si es **el único super administrador** (o todos los administradores) el que quedó fuera, por la línea de comandos en la VM:
+
+  ```bash
+  docker compose exec app python -m visor_rutas.crear_admin --reset-mfa jan        # pide confirmación (escribir el usuario); sin -T
+  ```
+
+  Queda en la auditoría con origen `cli`. Si la **clave** cambió o se perdió, en la pantalla de usuarios el estado dice «requiere reenrolar» y quien intente entrar lee «Tu MFA debe configurarse de nuevo»:
+  se arregla igual, con «Resetear MFA» para cada persona.
+
+### Apagarlo en una emergencia
+
+`MFA_HABILITADO=0` en el `.env` y `docker compose up -d`: el login vuelve a pedir solo la contraseña (los secretos y códigos guardados no se tocan). Al arrancar queda una advertencia clara en el log y un
+registro en `redes.auditoria`. Vuelva a `1` en cuanto pase la emergencia.
+
 ## 10. Respaldo diario (7 días)
 
 ```bash
@@ -191,6 +235,8 @@ docker compose stop app
 docker compose exec -T db pg_restore -U postgres -d Presupuesto_visio --no-owner --clean --if-exists < volumenes/respaldos/db/Presupuesto_visio_AAAA-MM-DD_HHMMSS.dump
 docker compose start app
 ```
+
+**La `MFA_ENCRYPTION_KEY` no está en estos respaldos** (ni debe estar): guárdela aparte, fuera de la VM. Sin ella, tras restaurar, cada persona debe activar MFA de nuevo.
 
 Un respaldo que nunca se probó no es un respaldo: restáurelo una vez en una base de prueba. Y pida a Cloud que copie `volumenes/respaldos/db/` fuera de la VM.
 

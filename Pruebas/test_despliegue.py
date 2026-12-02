@@ -188,3 +188,22 @@ def test_the_update_script_asks_for_the_right_things_and_explains_the_way_back()
         assert pieza in texto, pieza
     assert texto.index("respaldo_diario.sh") < texto.index("docker compose build") < texto.index("docker compose up -d")      # backup first, then build, then restart
     assert "PUERTO" in texto and "ngrok" not in texto
+
+
+def test_the_mfa_settings_are_in_the_templates_with_mfa_on_and_no_key_inside_and_the_docs_use_editor():
+    for archivo in (".env.example", "docker/env.ejemplo"):
+        valores = dict(l.split("=", 1) for l in (RAIZ / archivo).read_text(encoding="utf-8").splitlines() if "=" in l and not l.lstrip().startswith("#"))
+        assert valores["MFA_HABILITADO"].strip() == "1", archivo                             # on by default: only the older tests switch it off
+        assert valores["MFA_ENCRYPTION_KEY"].strip() == "", archivo                          # the key is never in the repository
+        roles = valores["MFA_OBLIGATORIO_ROLES"].strip().split(",")
+        assert roles == ["super_administrador", "administrador", "editor"], archivo          # «editor», not «verificador» (that one is only an accepted alias)
+    texto = (RAIZ / "DESPLIEGUE.md").read_text(encoding="utf-8")
+    assert "MFA_ENCRYPTION_KEY" in texto and "timedatectl" in texto and "--reset-mfa" in texto and "MFA_HABILITADO=0" in texto
+    assert texto.index("Generar `MFA_ENCRYPTION_KEY`") < texto.index("Actualizar con `MFA_HABILITADO=0`") < texto.index("Cambiar a `MFA_HABILITADO=1`") < texto.index("Enrolar primero al super administrador")
+
+
+def test_the_mfa_libraries_are_in_both_requirements_files_that_the_dockerfile_installs():
+    for archivo in ("requirements.txt", "requirements-servicio.txt"):
+        texto = (RAIZ / archivo).read_text(encoding="utf-8")
+        assert "pyotp==" in texto and "segno==" in texto and "cryptography==" in texto, archivo
+    assert "requirements-servicio.txt" in (RAIZ / "Dockerfile").read_text(encoding="utf-8")
