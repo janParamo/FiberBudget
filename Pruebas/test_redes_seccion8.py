@@ -110,7 +110,8 @@ def test_schema_architecture_rules(base_redes, con_redes):
                    "almacen_archivos",
                    "plan_empresas", "plan_cuadrilla_miembros", "plan_control_catalogo",          # planning: a list, a link and a catalog
                    "plan_actividad_control", "plan_actividad_historial", "plan_mensajes",
-                   "sesiones", "auditoria", "preferencias_usuario",                      # login sessions (created and deleted whole) and the audit log (only inserted)
+                   "sesiones", "auditoria", "preferencias_usuario", "usuarios_mfa", "mfa_codigos_recuperacion",     # MFA: one row per person (replaced or deleted whole) and one-use codes
+                                         # login sessions (created and deleted whole) and the audit log (only inserted)
                    "lienzo_elementos"}                          # where each element is on a zone canvas: replaced whole on every save        # the state of each control point (replaced) and two logs (only inserted)                       # files by (space, key): replaced whole, deleted by age                # images / shares: replaced or logically deleted by their owner; the rows of an import go away with it
     for tabla, cols in columnas.items():
         if tabla in sin_version or tabla.startswith(("geography_", "geometry_")):
