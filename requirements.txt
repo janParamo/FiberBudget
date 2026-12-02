@@ -11,6 +11,9 @@ polyline==2.0.2
 openpyxl==3.1.5
 PyYAML==6.0.2
 argon2-cffi==25.1.0       # contraseñas de la versión web (visor_rutas/auth.py)
+pyotp==2.12.3             # MFA: códigos TOTP (visor_rutas/mfa.py)
+segno==1.6.6              # MFA: el código QR de activación, hecho en el servidor
+cryptography==51.0.0      # MFA: Fernet cifra el secreto de cada persona (MFA_ENCRYPTION_KEY)
 staticmap==0.5.7
 Pillow==12.3.0
 # --- tests ---
