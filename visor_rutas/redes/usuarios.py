@@ -116,7 +116,9 @@ def identificar(con: Any, *, persona_visor: str | None = None, usuario_windows: 
 def listar(con: Any, actor: dict[str, Any], *, incluir_inactivos: bool = True) -> dict[str, Any]:
     filas = con.execute("SELECT * FROM redes.usuarios" + ("" if incluir_inactivos else " WHERE borrado_en IS NULL")
                         + " ORDER BY borrado_en IS NOT NULL, lower(nombre)").fetchall()
-    return {"usuarios": [publico(f) for f in filas], "puede_administrar": es_admin(actor), "es_super": es_super(actor)}
+    from visor_rutas import mfa
+    estados = mfa.estados_de(con, filas)                                  # «activo», «pendiente», «no aplica», «requiere reenrolar» or «apagado»
+    return {"usuarios": [{**publico(f), "mfa": estados[f["id"]]} for f in filas], "puede_administrar": es_admin(actor), "es_super": es_super(actor)}
 
 
 def _limpio(valor: Any) -> str | None:
@@ -301,6 +303,19 @@ def desbloquear(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
         auth.registrar(con, "usuario_desbloqueado", actor, {"usuario_id": actual["id"], "usuario": actual.get("usuario") or actual["nombre"]})
         fila = repositorio.obtener(con, "usuarios", actual["id"])
     return {"usuario": publico(fila)}
+
+
+def resetear_mfa(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
+    """The administrator deletes the secret and the recovery codes of someone (lost phone, changed key): their sessions end and, if their role requires MFA,
+    they enrol again at the next login. Only the super administrator does it to administrators. Audited (who reset whom)."""
+    from visor_rutas import mfa
+    exigir_admin(actor)
+    with con.transaction():
+        actual = repositorio.obtener(con, "usuarios", int(id), bloquear=True)
+        _exigir_gestion(con, actor, actual["rol"], actual["rol"])
+        mfa.resetear(con, actual["id"], actor=actor, origen="web")
+        fila = repositorio.obtener(con, "usuarios", actual["id"])
+    return {"usuario": {**publico(fila), "mfa": mfa.estado_de(con, fila)}}
 
 
 def auditoria(con: Any, actor: dict[str, Any], *, limite: int = 200, usuario_id: int | None = None, accion: str | None = None) -> dict[str, Any]:

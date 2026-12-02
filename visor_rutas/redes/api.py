@@ -35,6 +35,7 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "historial_usuario": usuarios.historial,
     "resetear_password_usuario": usuarios.resetear_password,
     "desbloquear_usuario": usuarios.desbloquear,
+    "resetear_mfa_usuario": usuarios.resetear_mfa,
     "auditoria": usuarios.auditoria,
     # fase 2: proyectos
     "proyectos": proyectos.listar,

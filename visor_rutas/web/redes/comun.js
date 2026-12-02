@@ -10,7 +10,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const ROLES = { super_administrador: "Super administrador", administrador: "Administrador", editor: "Verificador", lector: "Consulta", tecnico: "Técnico de campo", guest: "Guest", prueba: "Prueba (solo lectura)" };
+  const ROLES = { super_administrador: "Super administrador", administrador: "Administrador", editor: "Editor", lector: "Consulta", tecnico: "Técnico de campo", guest: "Guest", prueba: "Prueba (solo lectura)" };
   const ACCIONES = { crear: "Creó", editar: "Editó", eliminar: "Eliminó / desactivó", restaurar: "Restauró / reactivó",
                      duplicar: "Duplicó", identificar: "Primer ingreso" };
 

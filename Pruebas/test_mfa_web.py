@@ -203,3 +203,48 @@ def test_n8n_and_the_viewer_keys_do_not_use_mfa(web, con_redes, entorno):
     assert r.json().get("error") not in ("unauthorized", "mfa_pendiente") and "Inicie sesión" not in r.text
     r = TestClient(main.app).get("/visor/campo/jornadas", headers={"X-Visor-Key": "clave-jan"})
     assert r.json().get("error") not in ("unauthorized", "mfa_pendiente") and "Inicie sesión" not in r.text
+
+
+# --------------------------------------------------------------------------- administración de usuarios
+def _admin_dentro(web, con_redes, monkeypatch, usuario="root", rol="super_administrador"):
+    """A client of an administrator with a FULL session (it enters with MFA off, then MFA is turned on for the rest of the test)."""
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+    c, r = _cliente(web, con_redes, usuario, rol)
+    assert r.json()["estado"] == "completa"
+    monkeypatch.setenv("MFA_HABILITADO", "1")
+    return c
+
+
+def _redes(c, metodo, datos=None):
+    return c.post("/api/redes", json={"args": [metodo, datos or {}]})
+
+
+def test_the_users_list_shows_the_mfa_state_and_the_administrator_resets_it(web, con_redes, monkeypatch):
+    root = _admin_dentro(web, con_redes, monkeypatch)
+    ana = auth.crear_o_actualizar(con_redes, usuario="ana", password=CLAVE, nombre="Ana", rol="lector")
+    eli = auth.crear_o_actualizar(con_redes, usuario="eli", password=CLAVE, nombre="Eli", rol="editor")
+    secreto = mfa.iniciar_enrolamiento(con_redes, ana)["secreto"].replace(" ", "")
+    mfa.confirmar_enrolamiento(con_redes, ana, pyotp.TOTP(secreto).now())
+    auth.entrar(con_redes, "ana", CLAVE)                                                       # a pending session of ana
+    estados = {u["usuario"]: u["mfa"] for u in _redes(root, "usuarios").json()["usuarios"]}
+    assert estados == {"root": "pendiente", "ana": "activo", "eli": "pendiente"}
+    r = _redes(root, "resetear_mfa_usuario", {"id": ana["id"]})
+    assert r.status_code == 200 and r.json()["usuario"]["mfa"] == "no aplica"
+    assert not mfa.esta_activo(con_redes, ana["id"]) and con_redes.execute("SELECT count(*) AS n FROM redes.sesiones WHERE usuario_id = %s", (ana["id"],)).fetchone()["n"] == 0
+    evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "mfa_reseteado"][0]
+    assert evento["usuario"] == "root" and evento["detalle"]["usuario"] == "ana" and evento["detalle"]["origen"] == "web"
+    assert eli["id"]
+
+
+def test_only_an_administrator_resets_mfa_and_only_the_super_administrator_does_it_to_administrators(web, con_redes, monkeypatch):
+    cliente, _, _ = web
+    _admin_dentro(web, con_redes, monkeypatch)                                                 # the super administrator exists
+    adm = _admin_dentro(web, con_redes, monkeypatch, "adm", "administrador")
+    otro = auth.crear_o_actualizar(con_redes, usuario="otro", password=CLAVE, nombre="Otro", rol="administrador")
+    simple = auth.crear_o_actualizar(con_redes, usuario="simple", password=CLAVE, nombre="Simple", rol="lector")
+    r = _redes(adm, "resetear_mfa_usuario", {"id": otro["id"]}).json()                         # the module answers 200 with ok=false and the reason
+    assert r["ok"] is False and "super administrador" in r["error"]                            # an administrator cannot touch another administrator
+    assert _redes(adm, "resetear_mfa_usuario", {"id": simple["id"]}).json()["ok"] is True
+    ed = _admin_dentro(web, con_redes, monkeypatch, "ed", "editor")
+    r = _redes(ed, "resetear_mfa_usuario", {"id": simple["id"]}).json()
+    assert r["ok"] is False and "administrador" in r["error"]                                  # an editor cannot

@@ -19,6 +19,13 @@
   button, a.boton { flex:1; padding:12px; border:0; border-radius:9px; background:var(--acento); color:#fff; font:inherit; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; }
   button.sec, a.sec { background:transparent; border:1px solid var(--borde); color:var(--texto); }
   #msg { min-height:20px; margin-top:14px; font-size:14px; }
+  hr { border:0; border-top:1px solid var(--borde); margin:26px 0 18px; }
+  h2 { margin:0 0 4px; font-size:18px; }
+  .pastilla { display:inline-block; padding:2px 9px; border-radius:99px; font-size:13px; font-weight:600; background:#2a3550; } .pastilla.ok { background:#16402a; color:var(--ok); }
+  .codigos { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin:12px 0; padding:14px; background:#0f1420; border:1px solid var(--borde); border-radius:9px; font:600 15px ui-monospace, Consolas, monospace; text-align:center; }
+  .caja { margin-top:14px; padding:14px; border:1px solid var(--borde); border-radius:10px; }
+  .caja h3 { margin:0 0 6px; font-size:15px; }
+  [hidden] { display:none !important; }
   .aviso { background:#2a2410; border:1px solid #6b5a1c; color:#f2d98b; padding:10px 12px; border-radius:9px; font-size:14px; margin:12px 0 0; }
 </style>
 </head>
@@ -42,6 +49,34 @@
     </div>
     <div id="msg" role="status"></div>
   </form>
+
+  <hr>
+  <section id="mfa" hidden>
+    <h2>Verificación en dos pasos</h2>
+    <p class="sub">Estado: <span class="pastilla" id="mfa-estado">…</span> <span id="mfa-restantes"></span></p>
+    <p class="sub" id="mfa-obligatorio" hidden>Su rol exige la verificación en dos pasos: no se puede desactivar. Si pierde el teléfono, use un código de recuperación o pida al administrador «Resetear MFA».</p>
+    <div class="botones"><a class="boton" id="mfa-activar" href="/mfa" hidden>Activar</a></div>
+
+    <div class="caja" id="mfa-regenerar" hidden>
+      <h3>Códigos de recuperación nuevos</h3>
+      <p class="sub">Los anteriores dejan de servir. Escriba un código actual de su aplicación.</p>
+      <form id="f-regenerar" autocomplete="off"><input id="r-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
+        <small id="e-regenerar"></small><div class="botones"><button type="submit" class="sec">Generar códigos nuevos</button></div></form>
+      <div id="nuevos" hidden>
+        <div class="codigos" id="lista-nuevos"></div>
+        <form method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-nuevos"><div class="botones"><button type="submit">Descargar como .txt</button></div></form>
+        <p class="sub">Guárdelos ahora: no se vuelven a mostrar.</p>
+      </div>
+    </div>
+
+    <div class="caja" id="mfa-desactivar" hidden>
+      <h3>Desactivar</h3>
+      <form id="f-desactivar" autocomplete="off">
+        <label for="x-password">Contraseña</label><input id="x-password" type="password" autocomplete="current-password" required>
+        <label for="x-codigo">Código de 6 dígitos</label><input id="x-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
+        <small id="e-desactivar"></small><div class="botones"><button type="submit" class="sec">Desactivar verificación en dos pasos</button></div></form>
+    </div>
+  </section>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -52,6 +87,43 @@
     $("aviso").hidden = !d.usuario.cambiar_password;
     if (d.usuario.cambiar_password) $("volver").hidden = true;
   })();
+  async function mfaPost(ruta, cuerpo) {
+    try {
+      const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(cuerpo || {}) });
+      const d = await r.json().catch(() => ({}));
+      return r.ok && d.ok ? d : { ok: false, error: d.errores ? Object.values(d.errores).join(" ") : (d.error || "No se pudo completar"), reenrolar: !!d.reenrolar };
+    } catch (e) { return { ok: false, error: "No se pudo conectar con el servidor" }; }
+  }
+  async function pintarMfa() {
+    const d = await fetch("/auth/mfa/estado", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({}));
+    if (!d.ok) return;
+    $("mfa").hidden = !d.habilitado;
+    if (!d.habilitado) return;
+    $("mfa-estado").textContent = d.activo ? "Activa" : (d.obligatorio ? "Pendiente (obligatoria para su rol)" : "Desactivada");
+    $("mfa-estado").classList.toggle("ok", !!d.activo);
+    $("mfa-restantes").textContent = d.activo ? `· Le quedan ${d.restantes} código${d.restantes === 1 ? "" : "s"} de recuperación` : "";
+    $("mfa-activar").hidden = !!d.activo;
+    $("mfa-regenerar").hidden = !d.activo;
+    $("mfa-desactivar").hidden = !d.activo || !!d.obligatorio;
+    $("mfa-obligatorio").hidden = !(d.activo && d.obligatorio);
+  }
+  $("f-regenerar").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("e-regenerar").textContent = "";
+    const r = await mfaPost("/auth/mfa/regenerar", { codigo: $("r-codigo").value });
+    $("r-codigo").value = "";
+    if (!r.ok) { $("e-regenerar").style.color = "var(--error)"; $("e-regenerar").textContent = r.error; return; }
+    $("lista-nuevos").innerHTML = ""; r.codigos.forEach((c) => { const s = document.createElement("span"); s.textContent = c; $("lista-nuevos").appendChild(s); });
+    $("d-nuevos").value = r.codigos.join("\n"); $("nuevos").hidden = false; pintarMfa();
+  });
+  $("f-desactivar").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("e-desactivar").textContent = "";
+    const r = await mfaPost("/auth/mfa/desactivar", { password: $("x-password").value, codigo: $("x-codigo").value });
+    $("x-password").value = ""; $("x-codigo").value = "";
+    if (!r.ok) { $("e-desactivar").style.color = "var(--error)"; $("e-desactivar").textContent = r.error; return; }
+    $("nuevos").hidden = true; pintarMfa();
+  });
+  pintarMfa();
+
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
     for (const k of ["actual", "password"]) $("e-" + k).textContent = k === "password" ? "Mínimo 10 caracteres, con letras y números." : "";

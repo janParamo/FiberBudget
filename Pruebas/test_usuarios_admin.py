@@ -201,7 +201,7 @@ async def _pantalla(con):
         await p.evaluar("""(() => { const v = (id, x) => { document.getElementById(id).value = x; };
             v('us-nombre', 'Pedro Gómez'); v('us-usuario', 'pedro'); v('us-password', 'Inicial-12345'); v('us-rol', 'editor');
             document.getElementById('us-form').requestSubmit(); return true; })()""")
-        await p.esperar("[...document.querySelectorAll('#us-filas tr')].some((f) => f.textContent.includes('pedro') && f.textContent.includes('Verificador') && f.textContent.includes('cambiar contraseña'))", 10)
+        await p.esperar("[...document.querySelectorAll('#us-filas tr')].some((f) => f.textContent.includes('pedro') && f.textContent.includes('Editor') && f.textContent.includes('cambiar contraseña'))", 10)
         # reset: the temporary password is shown once
         await p.evaluar("window.__prompt = null; window.prompt = (t, v) => { window.__prompt = v; return null; }; true")
         await p.evaluar("[...document.querySelectorAll('#us-filas tr')].find((f) => f.textContent.includes('pedro')).querySelector('[data-us-reset]').click(); true")
