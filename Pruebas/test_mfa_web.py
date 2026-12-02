@@ -265,7 +265,7 @@ def test_a_deactivated_user_without_records_is_deleted_for_good_and_it_is_audite
     r = _eliminar(root, ana["id"])                                                             # active: not yet
     assert r["ok"] is False and "desactívelo" in r["error"].lower()
     _desactivar(con_redes, ana["id"])
-    assert _eliminar(root, ana["id"]) == {"ok": True, "eliminado": ana["id"]}
+    assert _eliminar(root, ana["id"]) == {"ok": True, "eliminado": ana["id"], "conserva_registros": False}      # nothing of her own: deleted for good
     assert con_redes.execute("SELECT count(*) AS n FROM redes.usuarios WHERE id = %s", (ana["id"],)).fetchone()["n"] == 0
     evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "usuario_eliminado"][0]
     assert evento["usuario"] == "root" and evento["detalle"]["usuario"] == "ana"
@@ -280,14 +280,28 @@ def test_a_person_who_was_only_seen_by_the_viewer_keys_is_deleted_with_their_ide
     assert _eliminar(root, visto["id"])["ok"] is True
 
 
-def test_a_user_with_records_of_their_own_is_not_deleted_and_the_answer_says_why(web, con_redes, monkeypatch):
+def test_a_user_with_records_of_their_own_leaves_the_list_and_cannot_sign_in_but_the_records_keep_the_name(web, con_redes, monkeypatch):
     root = _admin_dentro(web, con_redes, monkeypatch)
-    eli = auth.crear_o_actualizar(con_redes, usuario="eli", password=CLAVE, nombre="Eli", rol="editor")
+    eli = auth.crear_o_actualizar(con_redes, usuario="eli", password=CLAVE, nombre="Eli Rivas", rol="editor", correo="eli@empresa.com")
     con_redes.execute("INSERT INTO redes.historial (usuario_id, entidad, entidad_id, accion) VALUES (%s, 'proyecto', 1, 'crear')", (eli["id"],))      # something she did
+    secreto = mfa.iniciar_enrolamiento(con_redes, eli)["secreto"].replace(" ", "")
+    mfa.confirmar_enrolamiento(con_redes, eli, pyotp.TOTP(secreto).now())
+    auth.entrar(con_redes, "eli", CLAVE)
     _desactivar(con_redes, eli["id"])
     r = _eliminar(root, eli["id"])
-    assert r["ok"] is False and "registros propios" in r["error"] and "desactivado" in r["error"]
-    assert con_redes.execute("SELECT count(*) AS n FROM redes.usuarios WHERE id = %s", (eli["id"],)).fetchone()["n"] == 1      # nothing was lost
+    assert r == {"ok": True, "eliminado": eli["id"], "conserva_registros": True}
+    assert "eli" not in {u["usuario"] for u in _redes(root, "usuarios").json()["usuarios"]}                  # it is not in the list any more
+    fila = con_redes.execute("SELECT * FROM redes.usuarios WHERE id = %s", (eli["id"],)).fetchone()
+    assert fila["nombre"] == "Eli Rivas" and fila["eliminado_en"] is not None                                # the history still says who she was
+    assert fila["usuario"] is None and fila["password_hash"] is None and fila["correo"] is None            # but nothing to sign in or to identify her
+    assert not mfa.esta_activo(con_redes, eli["id"]) and con_redes.execute("SELECT count(*) AS n FROM redes.sesiones WHERE usuario_id = %s", (eli["id"],)).fetchone()["n"] == 0
+    with pytest.raises(auth.EntradaRechazada):
+        auth.entrar(con_redes, "eli", CLAVE)
+    nuevo = auth.crear_o_actualizar(con_redes, usuario="eli", password=CLAVE, nombre="Elisa Otra", rol="lector")      # the user name is free again, for another person
+    assert nuevo["id"] != eli["id"]
+    evento = [f for f in auth.auditoria_reciente(con_redes) if f["accion"] == "usuario_eliminado"][0]
+    assert evento["detalle"]["conserva_registros"] is True
+    assert _eliminar(root, eli["id"])["ok"] is True                                                           # doing it twice is harmless
 
 
 def test_nobody_deletes_themselves_and_only_the_super_administrator_deletes_administrators(web, con_redes, monkeypatch):

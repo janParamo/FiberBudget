@@ -124,12 +124,12 @@
   }
 
   async function eliminar(usuario) {
-    const ok = await Redes.confirmar(`¿ELIMINAR a ${usuario.nombre} para siempre? No se puede deshacer. Si esa persona tiene registros propios (proyectos, cambios, puntos de campo…) no se elimina y queda desactivada.`, "Eliminar");
+    const ok = await Redes.confirmar(`¿Eliminar a ${usuario.nombre}? Deja de aparecer en la lista y no podrá entrar. Lo que hizo (proyectos, cambios, puntos de campo…) se conserva con su nombre. No se puede deshacer.`, "Eliminar");
     if (!ok) return;
     const r = await Redes.llamar("eliminar_usuario", { id: usuario.id });
     if (!r.ok) { estado(r.error, "error"); return; }
     await cargar();
-    estado(`${usuario.nombre} eliminado`, "ok");
+    estado(r.conserva_registros ? `${usuario.nombre} eliminado: sus registros conservan su nombre` : `${usuario.nombre} eliminado`, "ok");
   }
 
   async function resetearMfa(usuario) {

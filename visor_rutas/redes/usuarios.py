@@ -114,7 +114,7 @@ def identificar(con: Any, *, persona_visor: str | None = None, usuario_windows: 
 # --------------------------------------------------------------------------- administración
 
 def listar(con: Any, actor: dict[str, Any], *, incluir_inactivos: bool = True) -> dict[str, Any]:
-    filas = con.execute("SELECT * FROM redes.usuarios" + ("" if incluir_inactivos else " WHERE borrado_en IS NULL")
+    filas = con.execute("SELECT * FROM redes.usuarios WHERE eliminado_en IS NULL" + ("" if incluir_inactivos else " AND borrado_en IS NULL")
                         + " ORDER BY borrado_en IS NOT NULL, lower(nombre)").fetchall()
     from visor_rutas import mfa
     estados = mfa.estados_de(con, filas)                                  # «activo», «pendiente», «no aplica», «requiere reenrolar» or «apagado»
@@ -306,10 +306,12 @@ def desbloquear(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
 
 
 def eliminar(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
-    """Deletes for good a user that is ALREADY deactivated (the screen's «Eliminar»). Administrators only; the super administrator for administrators; never yourself.
-    A person who made things (projects, edits, field points, planning...) is NOT deleted: those records point to them and would lose who made them; the answer says
-    where the records are and the person stays deactivated. A person who only appeared (a name of the viewer keys or of Windows, created the first time they were seen)
-    has nothing but their own «identificar» entries in the history, and those go with them. Audited."""
+    """Removes a user that is ALREADY deactivated (the screen's «Eliminar»). Administrators only; the super administrator for administrators; never yourself.
+    - Someone with nothing of their own (a name that was only seen, an account never used) is deleted for good.
+    - Someone who made things (projects, edits, field points, planning...) keeps those records WITH THEIR NAME: the account goes (user, password, e-mail, viewer / Windows
+      names, sessions, MFA, crew and project memberships) and the row stays, marked `eliminado_en`, only so the history can still say who did it. It leaves the list and
+      cannot sign in. The user name is free again.
+    Audited. Returns {eliminado, conserva_registros}."""
     import psycopg
     from visor_rutas import auth
     exigir_admin(actor)
@@ -320,15 +322,23 @@ def eliminar(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
             raise DatosInvalidos({"usuario": "No puede eliminarse a sí mismo"})
         if actual["borrado_en"] is None:
             raise DatosInvalidos({"usuario": "Primero desactívelo: solo se elimina a quien ya está desactivado"})
+        if actual.get("eliminado_en") is not None:
+            return {"eliminado": actual["id"], "conserva_registros": True}
+    with con.transaction():                                                                             # what ties the person to things that are still going on goes in both cases
+        for tabla in ("sesiones", "usuarios_mfa", "mfa_codigos_recuperacion", "preferencias_usuario", "plan_cuadrilla_miembros", "proyecto_usuarios", "lugares_compartidas", "campo_ubicaciones"):
+            con.execute(f"DELETE FROM redes.{tabla} WHERE usuario_id = %s", (actual["id"],))
+    conserva = False
     try:
         with con.transaction():
             con.execute("DELETE FROM redes.historial WHERE usuario_id = %s AND entidad = 'usuario' AND entidad_id = %s AND accion = 'identificar'", (actual["id"], actual["id"]))
             con.execute("DELETE FROM redes.usuarios WHERE id = %s", (actual["id"],))
-    except psycopg.errors.ForeignKeyViolation as exc:
-        tabla = (exc.diag.table_name or "otros registros").replace("_", " ")
-        raise DatosInvalidos({"usuario": f"No se puede eliminar: {actual['nombre']} tiene registros propios ({tabla}…). Déjelo desactivado: así conserva quién hizo cada cambio."}) from None
-    auth.registrar(con, "usuario_eliminado", actor, {"usuario_id": actual["id"], "usuario": actual.get("usuario") or actual["nombre"], "rol": actual["rol"]})
-    return {"eliminado": actual["id"]}
+    except psycopg.errors.ForeignKeyViolation:
+        conserva = True
+        with con.transaction():
+            con.execute("UPDATE redes.usuarios SET usuario = NULL, password_hash = NULL, correo = NULL, persona_visor = NULL, usuario_windows = NULL, intentos_fallidos = 0, "
+                        "bloqueado_hasta = NULL, cambiar_password = false, eliminado_en = now(), actualizado_en = now(), version = version + 1 WHERE id = %s", (actual["id"],))
+    auth.registrar(con, "usuario_eliminado", actor, {"usuario_id": actual["id"], "usuario": actual.get("usuario") or actual["nombre"], "rol": actual["rol"], "conserva_registros": conserva})
+    return {"eliminado": actual["id"], "conserva_registros": conserva}
 
 
 def resetear_mfa(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
