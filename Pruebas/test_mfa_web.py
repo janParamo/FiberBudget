@@ -1,0 +1,205 @@
+"""MFA (fase 4b), parte 3: el login en dos pasos por HTTP (cookies, rutas /auth/mfa/*, páginas y lo que una sesión pendiente NO puede abrir).
+Base desechable (redes_base)."""
+import re
+import time
+
+import pyotp
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+
+import main  # noqa: F401  (first: it loads the application in the order it needs)
+from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
+from test_api_web import web  # noqa: F401  (fixture)
+from test_visor_api import entorno  # noqa: F401  (fixture)
+from visor_rutas import auth, mfa
+
+CLAVE = "Clave-segura-1"
+HTML = {"Accept": "text/html"}
+
+
+@pytest.fixture(autouse=True)
+def _entorno_mfa(monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "1")
+    monkeypatch.setenv("MFA_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("MFA_OBLIGATORIO_ROLES", raising=False)
+    mfa.limite.reiniciar()
+
+
+def _cliente(web, con_redes, usuario, rol):
+    cliente, _, _ = web
+    auth.crear_o_actualizar(con_redes, usuario=usuario, password=CLAVE, nombre=usuario.capitalize(), rol=rol)
+    c = TestClient(main.app, follow_redirects=False)
+    r = c.post("/auth/login", json={"usuario": usuario, "password": CLAVE})
+    return c, r
+
+
+def _activar(c):
+    """Enrols the person of the client (pending or full session); returns (TOTP, codes)."""
+    secreto = c.post("/auth/mfa/enrolar", json={}).json()["secreto"].replace(" ", "")
+    totp = pyotp.TOTP(secreto)
+    r = c.post("/auth/mfa/confirmar", json={"codigo": totp.now()})
+    assert r.status_code == 200, r.text
+    return totp, r.json()["codigos"]
+
+
+def _codigo_nuevo(totp, paso=1):
+    return totp.at(time.time() + 30 * paso)
+
+
+# --------------------------------------------------------------------------- paso 1
+def test_an_optional_role_without_mfa_gets_a_full_session(web, con_redes):
+    c, r = _cliente(web, con_redes, "ana", "lector")
+    assert r.json()["estado"] == "completa" and c.post("/api/estado", json={"args": []}).status_code == 200
+
+
+def test_a_pending_session_opens_nothing_but_the_mfa_screens(web, con_redes, entorno):
+    c, r = _cliente(web, con_redes, "root", "administrador")
+    assert r.status_code == 200 and r.json()["estado"] == "pendiente_enrolamiento" and "rol" not in r.json()["usuario"]
+    assert "Max-Age=300" in r.headers["set-cookie"] and "httponly" in r.headers["set-cookie"].lower()
+    assert c.post("/api/estado", json={"args": []}).status_code == 401
+    assert c.post("/api/estado", json={"args": []}).json()["error"] == "mfa_pendiente"
+    assert c.get("/auth/yo").status_code == 401 and c.get("/descargas/lo-que-sea").status_code == 401
+    assert c.get("/docs").status_code in (401, 303)
+    pagina = c.get("/", headers=HTML)
+    assert pagina.status_code == 303 and pagina.headers["location"] == "/mfa"                 # the page of the viewer goes to the activation
+    assert c.get("/mfa").status_code == 200 and c.get("/auth/mfa/estado").json()["estado"] == "pendiente_enrolamiento"
+    with c.stream("GET", "/visor/campo/eventos") as sse:                                      # the live events (SSE) accept the cookie: not this one
+        assert sse.status_code in (401, 403, 404)
+
+
+def test_a_pending_code_session_is_also_closed_to_the_api_and_the_enrolment_routes(web, con_redes):
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    _activar(c)
+    c.post("/auth/logout", json={})
+    c, r = _cliente(web, con_redes, "root", "administrador")
+    assert r.json()["estado"] == "pendiente_mfa"
+    assert c.post("/api/estado", json={"args": []}).status_code == 401
+    assert c.post("/auth/mfa/enrolar", json={}).status_code == 401                            # nothing to enrol: only the code
+    assert c.post("/auth/mfa/regenerar", json={"codigo": "123456"}).status_code == 401
+    assert c.get("/", headers=HTML).headers["location"] == "/mfa"
+
+
+# --------------------------------------------------------------------------- activar y entrar
+def test_the_whole_flow_enrol_save_codes_logout_and_login_with_the_code(web, con_redes):
+    c, _ = _cliente(web, con_redes, "root", "super_administrador")
+    datos = c.post("/auth/mfa/enrolar", json={}).json()
+    assert datos["qr"].startswith("data:image/svg+xml") and re.fullmatch(r"([A-Z2-7]{4} ){7}[A-Z2-7]{4}", datos["secreto"])
+    assert c.post("/auth/mfa/confirmar", json={"codigo": "000000"}).status_code == 401        # a wrong code does not activate
+    totp = pyotp.TOTP(datos["secreto"].replace(" ", ""))
+    r = c.post("/auth/mfa/confirmar", json={"codigo": totp.now()})
+    codigos = r.json()["codigos"]
+    assert len(codigos) == 10 and r.headers["cache-control"] == "no-store"
+    assert c.post("/api/estado", json={"args": []}).status_code == 401                        # saving the codes is still pending
+    d = c.post("/auth/mfa/descargar", content="codigos=" + "%0A".join(codigos), headers={"Content-Type": "application/x-www-form-urlencoded"})
+    assert d.status_code == 200 and "attachment" in d.headers["content-disposition"] and all(x in d.text for x in codigos)
+    viejo = c.cookies.get(auth.COOKIE)
+    r = c.post("/auth/mfa/continuar", json={})
+    assert r.status_code == 200 and c.cookies.get(auth.COOKIE) != viejo                       # a new token
+    assert c.post("/api/estado", json={"args": []}).status_code == 200
+    c.post("/auth/logout", json={})
+    c2, r = _cliente(web, con_redes, "root", "super_administrador")
+    assert r.json()["estado"] == "pendiente_mfa"
+    codigo = _codigo_nuevo(totp)
+    assert c2.post("/auth/mfa/verificar", json={"codigo": "000000"}).status_code == 401
+    pendiente = c2.cookies.get(auth.COOKIE)
+    r = c2.post("/auth/mfa/verificar", json={"codigo": codigo})
+    assert r.status_code == 200 and r.json()["usuario"]["usuario"] == "root" and r.json()["aviso"] is None
+    assert c2.cookies.get(auth.COOKIE) != pendiente and c2.post("/api/estado", json={"args": []}).status_code == 200
+    c3, _ = _cliente(web, con_redes, "root", "super_administrador")                           # the same code again, in another login
+    assert c3.post("/auth/mfa/verificar", json={"codigo": codigo}).status_code == 401
+
+
+def test_a_recovery_code_logs_in_once_with_the_warning(web, con_redes):
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    _, codigos = _activar(c)
+    c.post("/auth/mfa/continuar", json={})
+    c.post("/auth/logout", json={})
+    c2, _ = _cliente(web, con_redes, "root", "administrador")
+    r = c2.post("/auth/mfa/verificar", json={"codigo": codigos[0]})
+    assert r.status_code == 200 and r.json()["aviso"] == "Te quedan 9 códigos de recuperación"
+    c3, _ = _cliente(web, con_redes, "root", "administrador")
+    assert c3.post("/auth/mfa/verificar", json={"codigo": codigos[0]}).status_code == 401
+
+
+def test_five_wrong_codes_close_the_session_and_the_cookie_is_gone(web, con_redes):
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    _activar(c)
+    c.post("/auth/mfa/continuar", json={})
+    c.post("/auth/logout", json={})
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    for restan in (4, 3, 2, 1):
+        r = c.post("/auth/mfa/verificar", json={"codigo": "000000"})
+        assert r.status_code == 401 and f"Le quedan {restan}" in r.json()["error"] and not r.json().get("reiniciar")
+    r = c.post("/auth/mfa/verificar", json={"codigo": "000000"})
+    assert r.status_code == 401 and r.json()["reiniciar"] is True
+    assert c.post("/auth/mfa/verificar", json={"codigo": "000000"}).json()["reiniciar"] is True       # the session does not exist any more
+
+
+def test_wrong_codes_while_enrolling_also_end_the_pending_session(web, con_redes):
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    c.post("/auth/mfa/enrolar", json={})
+    for _ in range(4):
+        assert c.post("/auth/mfa/confirmar", json={"codigo": "000000"}).status_code == 401
+    assert c.post("/auth/mfa/confirmar", json={"codigo": "000000"}).json()["reiniciar"] is True
+
+
+def test_the_mfa_routes_have_a_rate_limit(web, con_redes):
+    c, _ = _cliente(web, con_redes, "ana", "lector")
+    estados = [c.post("/auth/mfa/enrolar", json={}).status_code for _ in range(mfa.MAX_POR_USUARIO + 3)]
+    assert estados[:mfa.MAX_POR_USUARIO] == [200] * mfa.MAX_POR_USUARIO and estados[-1] == 429
+
+
+def test_a_lost_key_says_to_set_up_again_and_the_administrator_reset_solves_it(web, con_redes, monkeypatch):
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    totp, _ = _activar(c)
+    c.post("/auth/mfa/continuar", json={})
+    c.post("/auth/logout", json={})
+    monkeypatch.setenv("MFA_ENCRYPTION_KEY", Fernet.generate_key().decode())                  # the key changed
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    r = c.post("/auth/mfa/verificar", json={"codigo": _codigo_nuevo(totp)})
+    assert r.status_code == 409 and r.json()["reenrolar"] is True and r.json()["error"] == "Tu MFA debe configurarse de nuevo. Contacta al administrador."
+    root = con_redes.execute("SELECT id FROM redes.usuarios WHERE usuario = 'root'").fetchone()
+    mfa.resetear(con_redes, root["id"], origen="web")
+    c, r = _cliente(web, con_redes, "root", "administrador")
+    assert r.json()["estado"] == "pendiente_enrolamiento"                                    # it enrols again with the new key
+
+
+# --------------------------------------------------------------------------- perfil: regenerar y desactivar
+def test_the_profile_regenerates_codes_and_turns_mfa_off_for_an_optional_role(web, con_redes, monkeypatch):
+    c, _ = _cliente(web, con_redes, "ana", "lector")
+    totp, viejos = _activar(c)
+    st = c.get("/auth/mfa/estado").json()
+    assert st["estado"] == "completa" and st["activo"] and not st["obligatorio"] and st["restantes"] == 10
+    assert c.post("/auth/mfa/regenerar", json={"codigo": "000000"}).status_code == 401
+    nuevos = c.post("/auth/mfa/regenerar", json={"codigo": _codigo_nuevo(totp)}).json()["codigos"]
+    assert len(nuevos) == 10 and not set(nuevos) & set(viejos)
+    assert c.post("/auth/mfa/desactivar", json={"password": "mala-Clave-9", "codigo": _codigo_nuevo(totp, 1)}).status_code == 422
+    monkeypatch.setattr(mfa, "_paso_actual", lambda ahora=None: int(time.time() // mfa.INTERVALO_S) + 2)       # a minute later: each code works once
+    assert c.post("/auth/mfa/desactivar", json={"password": CLAVE, "codigo": _codigo_nuevo(totp, 2)}).status_code == 200
+    assert c.get("/auth/mfa/estado").json()["activo"] is False
+
+
+def test_a_mandatory_role_cannot_turn_mfa_off_from_the_profile(web, con_redes):
+    c, _ = _cliente(web, con_redes, "root", "administrador")
+    totp, _ = _activar(c)
+    c.post("/auth/mfa/continuar", json={})
+    r = c.post("/auth/mfa/desactivar", json={"password": CLAVE, "codigo": _codigo_nuevo(totp)})
+    assert r.status_code == 403 and c.get("/auth/mfa/estado").json()["activo"] is True
+
+
+# --------------------------------------------------------------------------- apagado y exclusiones
+def test_with_mfa_switched_off_the_password_is_enough_even_for_an_administrator(web, con_redes, monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+    c, r = _cliente(web, con_redes, "root", "administrador")
+    assert r.json()["estado"] == "completa" and c.post("/api/estado", json={"args": []}).status_code == 200
+    assert c.post("/auth/mfa/enrolar", json={}).status_code == 403
+
+
+def test_n8n_and_the_viewer_keys_do_not_use_mfa(web, con_redes, entorno):
+    c, _ = _cliente(web, con_redes, "root", "administrador")                                   # even with a pending session in the cookie jar
+    assert c.get("/health").status_code == 200
+    r = c.get("/origen", headers={"X-API-Key": "secret"})
+    assert r.json().get("error") not in ("unauthorized", "mfa_pendiente") and "Inicie sesión" not in r.text
+    r = TestClient(main.app).get("/visor/campo/jornadas", headers={"X-Visor-Key": "clave-jan"})
+    assert r.json().get("error") not in ("unauthorized", "mfa_pendiente") and "Inicie sesión" not in r.text

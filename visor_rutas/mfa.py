@@ -228,6 +228,11 @@ def _normalizar_recuperacion(codigo: Any) -> str | None:
     return f"{texto[:4]}-{texto[4:]}" if len(texto) == _CODIGO_RECUPERACION and all(c in _ALFABETO for c in texto) else None
 
 
+def es_formato_recuperacion(texto: str) -> bool:
+    """True if `texto` looks like a recovery code (XXXX-XXXX, the alphabet of the codes): the download of the codes only accepts those lines."""
+    return _normalizar_recuperacion(texto) == texto
+
+
 def _generar_codigos(con: Any, usuario_id: int) -> list[str]:
     """Replaces the person's recovery codes by 10 new ones; returns them in clear (the only time they exist as text)."""
     codigos = [_nuevo_codigo() for _ in range(CODIGOS_RECUPERACION)]

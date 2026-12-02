@@ -42,6 +42,7 @@
       const r = await fetch("/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ usuario: form.usuario.value, password: form.password.value }) });
       const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok && d.estado && d.estado !== "completa") { location.href = "/mfa?next=" + encodeURIComponent(siguiente); return; }      // second step: the code, or the activation
       if (r.ok && d.ok) { location.href = d.usuario.cambiar_password ? "/cuenta" : (siguiente.startsWith("/") && !siguiente.startsWith("//") ? siguiente : "/"); return; }
       error.textContent = d.error || "No se pudo iniciar sesión";
       form.password.value = ""; form.password.focus();
