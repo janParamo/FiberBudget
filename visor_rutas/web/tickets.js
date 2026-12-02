@@ -22,17 +22,18 @@
                pestanas: [], pestana: "lista", historiales: {}, firma: "" };  // pestanas: the tickets opened in their own tab {clave, carpeta, ticket, copia}; historiales: {kayakoId: {datos, error, cargado, cargando}}
   const PESTANAS_MAX = 12, HISTORIAL_FRESCO_MS = 60000;
   const CARPETAS = {
-    presupuesto: { titulo: "Tickets pendientes de presupuesto", corto: "Presup.", nota: "Tickets abiertos o en progreso de Kayako que piden un presupuesto de FO.", vacio: "No hay tickets pendientes de presupuesto" },
-    incidencias_masivas: { titulo: "Incidencias masivas", corto: "Incid.", nota: "Todos los tickets de Incidencias Masivas, menos los cerrados (incluye los en progreso). Con sus comentarios y notas.", vacio: "No hay incidencias masivas sin cerrar" },
-    instalaciones: { titulo: "Instalaciones", corto: "Instal.", nota: "Tickets de Instalaciones abiertos, agendados, en planificación, en progreso o en espera del cliente. Con sus comentarios y notas.", vacio: "No hay instalaciones en esos estados" },
+    presupuesto: { titulo: "Tickets pendientes de presupuesto", corto: "Presup.", nota: "Tickets de Kayako que piden un presupuesto de FO.", vacio: "No hay tickets pendientes de presupuesto" },
+    incidencias_masivas: { titulo: "Incidencias masivas", corto: "Incid.", nota: "Tickets de Incidencias Masivas, con sus comentarios y notas.", vacio: "No hay incidencias masivas en ese estado" },
+    instalaciones: { titulo: "Instalaciones", corto: "Instal.", nota: "Tickets de Instalaciones, con sus comentarios y notas.", vacio: "No hay instalaciones en ese estado" },
     indicadores: { titulo: "Indicadores de presupuestos", corto: "Panel", nota: "Los números de presupuestos de Fibra Óptica (como el tablero de Grafana) y lo que se hace con este programa.", vacio: "" },
     busqueda: { titulo: "Resultado de la búsqueda", corto: "Busq.", nota: "Los tickets que coinciden con ese número, sea cual sea su estado (también los cerrados).", vacio: "Ningún ticket coincide con ese número" },
   };
-  const textoPlazo = () => (st.plazo ? ` No se muestran los de plazo mayor a ${st.plazo} días (búsquelos por su número).` : "");
+  const DEFECTO = "Abierto";                                                          // every folder opens on the open tickets; the person picks another status in the «Estado» column
+  const textoPlazo = () => (st.plazo ? ` Solo los que tuvieron actividad en los últimos ${st.plazo} días, sea cual sea su estado (los más viejos se buscan por su número).` : "");
   const esPresupuesto = () => st.carpeta === "presupuesto";
   const esBusqueda = () => st.carpeta === "busqueda";
   const esIndicadores = () => st.carpeta === "indicadores";
-  const estadoElegido = (carpeta) => st.filtro[carpeta || st.carpeta] || "";
+  const estadoElegido = (carpeta) => st.filtro[carpeta || st.carpeta] || DEFECTO;           // «*» = every status
   const actual = () => (esPresupuesto() ? st : st.listas[st.carpeta] || { tickets: [], error: "", cargado: 0, cargando: false });
   const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString("es-NI", { dateStyle: "short", timeStyle: "short" }) : "—");
 
@@ -42,7 +43,7 @@
     let r;
     try { r = await st.ctx.api().tickets_pendientes(estadoElegido("presupuesto")); } catch (e) { r = { ok: false, error: `Los tickets no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
     st.cargando = false;
-    if (r.ok) { st.tickets = r.tickets; st.error = ""; st.cargado = Date.now(); if (r.plazo_max_dias != null) st.plazo = r.plazo_max_dias; if (!r.estado) st.contador = r.tickets.filter((t) => t.pendiente).length; } else { st.error = r.error; st.tickets = []; }
+    if (r.ok) { st.tickets = r.tickets; st.error = ""; st.cargado = Date.now(); if (r.plazo_max_dias != null) st.plazo = r.plazo_max_dias; if (estadoElegido("presupuesto") === DEFECTO) st.contador = r.tickets.filter((t) => t.pendiente).length; } else { st.error = r.error; st.tickets = []; }
     pintar();
   }
 
@@ -93,16 +94,27 @@
     if (r && r.ok) { st.estados = r.estados; pintarFiltro(); } else { st.estadosPedidos = false; }
   }
 
+  /** The «Estado» column header is the filter: its button names the status chosen and opens the list of the statuses of Kayako (and «Todos los estados»). */
   function pintarFiltro() {
-    const sel = $("tk-filtro-estado"), actualE = estadoElegido();
-    sel.innerHTML = '<option value="">Los habituales</option>' + st.estados.map((e) => `<option value="${esc(e)}" ${e === actualE ? "selected" : ""}>${esc(e)}</option>`).join("");
-    sel.value = actualE;
-    $("tk-filtro-caja").hidden = esBusqueda() || esIndicadores();
+    const elegido = estadoElegido(), btn = $("tk-estado-btn");
+    $("tk-estado-actual").textContent = esBusqueda() || esIndicadores() ? "" : `· ${elegido === "*" ? "Todos" : elegido}`;
+    btn.disabled = esBusqueda() || esIndicadores();
+    const opciones = ["*", ...(st.estados.length ? st.estados : [DEFECTO])];
+    $("tk-estado-menu").innerHTML = opciones.map((e) => `<button type="button" role="option" class="${e === elegido ? "sel" : ""}" data-estado="${esc(e)}" aria-selected="${e === elegido}">${e === "*" ? "Todos los estados" : esc(e)}</button>`).join("");
   }
 
-  /** Filter the open folder by one status of Kayako (the closed ones too); «Los habituales» goes back to what the folder shows by default. */
+  function abrirMenuEstado() {
+    const btn = $("tk-estado-btn"), menu = $("tk-estado-menu");
+    if (btn.disabled) return;
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 4)}px`; menu.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 230)))}px`;
+    menu.hidden = false; btn.setAttribute("aria-expanded", "true");
+  }
+  function cerrarMenuEstado() { $("tk-estado-menu").hidden = true; $("tk-estado-btn").setAttribute("aria-expanded", "false"); }
+
+  /** Filter the open folder by one status of Kayako (the closed ones too) or by all of them. */
   function filtrarPorEstado(valor) {
-    st.filtro[st.carpeta] = valor || ""; st.elegido = null; st.coordenada = 0; st.firmaDetalle = "";
+    st.filtro[st.carpeta] = valor || DEFECTO; st.elegido = null; st.coordenada = 0; st.firmaDetalle = "";
     recargar();
   }
 
@@ -192,7 +204,7 @@
     const lista = $("tk-lista");
     if (!lista) return;
     const c = actual(), info = CARPETAS[st.carpeta];
-    $("tk-titulo").textContent = esBusqueda() ? `${info.titulo}: «${st.textoBusqueda}»` : info.titulo; $("tk-nota").textContent = esIndicadores() ? info.nota : estadoElegido() ? `Tickets en estado «${estadoElegido()}» (los ${300} con actividad más reciente; sin filtro de plazo).` : info.nota + (esBusqueda() ? "" : textoPlazo());
+    $("tk-titulo").textContent = esBusqueda() ? `${info.titulo}: «${st.textoBusqueda}»` : info.titulo; $("tk-nota").textContent = esIndicadores() || esBusqueda() ? info.nota : `${info.nota} Estado: ${estadoElegido() === "*" ? "todos" : `«${estadoElegido()}»`}.${textoPlazo()}`;
     $("tk-buscar-quitar").hidden = !esBusqueda();
     pintarFiltro();
     document.querySelectorAll(".tk-carpeta").forEach((b) => { const activa = b.dataset.carpeta === st.carpeta; b.classList.toggle("activa", activa); b.setAttribute("aria-selected", activa ? "true" : "false"); });
@@ -200,7 +212,7 @@
     Object.entries(st.listas).forEach(([clave, l]) => { const n = $(`tk-n-${clave}`); if (n && l.cargado) { n.hidden = false; n.textContent = l.tickets.length; } });
     const nP = $("tk-n-presupuesto"); if (nP && st.cargado) { nP.hidden = !pendientes; nP.textContent = pendientes; }
     $("tk-estado").textContent = c.cargando ? "Leyendo Kayako…" : c.cargado ? `Actualizado ${new Date(c.cargado).toLocaleTimeString("es-NI", { timeStyle: "short" })}` : "";
-    const vistos = esPresupuesto() && !estadoElegido() ? c.tickets.filter((t) => t.pendiente) : c.tickets;      // the ones that already have a budget are found by their number (the search) or by their status
+    const vistos = esPresupuesto() && estadoElegido() === DEFECTO ? c.tickets.filter((t) => t.pendiente) : c.tickets;      // the ones that already have a budget are found by their number (the search) or by their status
     const cuerpo = lista.querySelector("tbody");
     cuerpo.innerHTML = c.error ? `<tr><td colspan="9" class="error" style="padding:20px">${esc(c.error)}</td></tr>`
       : vistos.length ? vistos.map((t) => {
@@ -463,7 +475,10 @@
     $("tk-recargar").addEventListener("click", recargar);
     document.querySelector(".tk-carpetas").addEventListener("click", (e) => { const b = e.target.closest("[data-carpeta]"); if (b) elegirCarpeta(b.dataset.carpeta); });
     $("tk-buscar-form").addEventListener("submit", (e) => { e.preventDefault(); buscar($("tk-buscar").value); });
-    $("tk-filtro-estado").addEventListener("change", (e) => filtrarPorEstado(e.target.value));
+    $("tk-estado-btn").addEventListener("click", (e) => { e.stopPropagation(); if ($("tk-estado-menu").hidden) abrirMenuEstado(); else cerrarMenuEstado(); });
+    $("tk-estado-menu").addEventListener("click", (e) => { const o = e.target.closest("[data-estado]"); if (o) { cerrarMenuEstado(); filtrarPorEstado(o.dataset.estado); } });
+    document.addEventListener("click", (e) => { if (!$("tk-estado-menu").hidden && !e.target.closest("#tk-estado-menu, #tk-estado-btn")) cerrarMenuEstado(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("tk-estado-menu").hidden) { cerrarMenuEstado(); $("tk-estado-btn").focus(); } });
     $("tk-buscar-quitar").addEventListener("click", quitarBusqueda);
   }
 

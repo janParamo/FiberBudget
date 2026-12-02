@@ -515,3 +515,12 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
 .tk-lista-pres { list-style: none; margin: var(--e2) 0 0; padding: 0; } .tk-lista-pres li { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); padding: 4px 0; border-bottom: 1px solid var(--borde); }
 .tk-adjuntos h3 { margin: var(--e4) 0 var(--e2); font-size: 14px; }
 @media (max-width: 1100px) { .tk-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tk-panel .tk-ancho4 { grid-column: span 2; } }
+
+/* Tickets: the «Estado» column header is the status filter */
+.tk-th-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
+.tk-th-btn:hover:not(:disabled) { color: var(--acento, #3b82f6); } .tk-th-btn:disabled { cursor: default; opacity: .7; } .tk-th-btn:focus-visible { outline: 2px solid var(--acento, #3b82f6); outline-offset: 2px; }
+.tk-th-btn #tk-estado-actual { font-weight: 500; color: var(--acento, #3b82f6); text-transform: none; letter-spacing: 0; }
+.tk-menu-estado { position: fixed; z-index: 2000; min-width: 190px; max-height: 60vh; overflow: auto; padding: 4px; border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo-elevado, var(--fondo)); box-shadow: 0 12px 30px rgba(0,0,0,.4); }
+.tk-menu-estado[hidden] { display: none; }
+.tk-menu-estado button { display: block; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; font-size: 13px; cursor: pointer; }
+.tk-menu-estado button:hover { background: rgba(127,127,127,.18); } .tk-menu-estado button.sel { background: rgba(59,130,246,.22); font-weight: 600; }

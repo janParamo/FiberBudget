@@ -22,6 +22,14 @@ def _tickets():
     return [uno, otro]
 
 
+async def _elegir_estado(p, valor):
+    """Opens the list of the «Estado» column header and picks a status (the value is the name of the status, or «*» for all)."""
+    await p.evaluar("document.getElementById('tk-estado-btn').click(); true")
+    await p.esperar("!document.getElementById('tk-estado-menu').hidden", 5)
+    await p.evaluar("document.querySelector('#tk-estado-menu [data-estado=%s]').click(); true" % json.dumps(valor))
+    await p.esperar("document.getElementById('tk-estado-menu').hidden", 5)
+
+
 async def _buscar(p, texto, tickets):
     """Types a ticket number in the search box and sends it (the server is simulated: it answers with `tickets`, whatever their status)."""
     await p.evaluar("(() => { window.__busquedas = window.__busquedas || []; window.__stubs.ticket_buscar = (t) => { window.__busquedas.push(t); return {ok: true, texto: t, tickets: %s}; }; return true; })()" % json.dumps(tickets))
@@ -46,7 +54,7 @@ async def _recorrido():
         assert await p.evaluar("document.getElementById('tk-con-hechos')") is None
         # the list looks like Kayako's: its columns, the green «Nivel», the red high priority, the yellow status and the pink row of what is overdue
         cabecera = await p.evaluar("[...document.querySelectorAll('#tk-lista thead th')].map((e) => e.textContent.trim())")
-        assert cabecera == ["Ticket ID", "Prioridad", "Organización", "Estado", "Asunto", "Última actividad ▾", "Último en responder", "Respuestas", "Dueño"]
+        assert cabecera == ["Ticket ID", "Prioridad", "Organización", "Estado · Abierto ▾", "Asunto", "Última actividad ▾", "Último en responder", "Respuestas", "Dueño"]
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"]').classList.contains('vencido')") is False
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.prioridad').classList.contains('nivel')") is True
         assert await p.evaluar("getComputedStyle(document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.estado')).backgroundColor") == "rgba(250, 204, 21, 0.12)"      # the soft yellow of the dark theme, the default one (tema.css: --aviso-fondo)
@@ -269,7 +277,7 @@ async def _estado_y_panel():
         await p.evaluar("""(() => { const d = %s, c = %s; window.__pedidos = []; window.__descargas = [];
             window.__stubs.ticket_estados = () => ({ok: true, estados: ['Abierto', 'En Progreso', 'Cerrado']});
             window.__stubs.tickets_carpeta = (clave, estado) => { window.__pedidos.push([clave, estado || '']); return {ok: true, carpeta: clave, estado: estado || null, titulo: clave, tickets: estado === 'Cerrado' ? c : d}; };
-            window.__stubs.tickets_pendientes = (estado) => { window.__pedidos.push(['presupuesto', estado || '']); return estado ? {ok: true, estado, tickets: c} : {ok: true, estado: null, tickets: %s}; };
+            window.__stubs.tickets_pendientes = (estado) => { window.__pedidos.push(['presupuesto', estado || '']); return estado === 'Abierto' ? {ok: true, estado, tickets: %s} : {ok: true, estado, tickets: c}; };
             window.__stubs.ticket_adjuntos = (id) => ({ok: true, adjuntos: [{id: 8, nombre: 'foto.jpg', tipo: 'image/jpeg', tamano: 3000, fecha: null, en_base: false}, {id: 7, nombre: 'Presupuesto FO.pdf', tipo: 'application/pdf', tamano: 120000, fecha: '2026-11-10T08:00:00', en_base: true}]});
             window.__stubs.ticket_adjunto = (t, a) => { window.__descargas.push(['adjunto', t, a]); return {ok: true}; };
             window.__stubs.guardar_como = (clave, tipo) => { window.__descargas.push(['app', clave, tipo]); return {ok: true}; };
@@ -278,11 +286,18 @@ async def _estado_y_panel():
             return true; })()""" % (json.dumps(incidencias), json.dumps(cerrados), json.dumps(_tickets()), json.dumps(INDICADORES)))
         await p.evaluar("window.Tickets._st.cargando = false; true")
         await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
-        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1 && document.querySelectorAll('#tk-filtro-estado option').length === 4", 10)
-        assert await p.evaluar("[...document.querySelectorAll('#tk-filtro-estado option')].map((o) => o.textContent)") == ["Los habituales", "Abierto", "En Progreso", "Cerrado"]      # the statuses Kayako has
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1 && document.querySelectorAll('#tk-estado-menu [data-estado]').length === 4", 10)
+        assert await p.evaluar("[...document.querySelectorAll('#tk-estado-menu [data-estado]')].map((o) => o.textContent)") == ["Todos los estados", "Abierto", "En Progreso", "Cerrado"]      # the statuses Kayako has
+        assert await p.evaluar("document.getElementById('tk-filtro-estado')") is None and await p.evaluar("document.getElementById('tk-estado-btn').closest('th').textContent.includes('Estado')")    # the filter is the column header
+        assert "Abierto" in await p.evaluar("document.getElementById('tk-estado-btn').textContent") and await p.evaluar("window.__pedidos[0]") == ["presupuesto", "Abierto"]                  # it opens on «Abierto»
+        await p.evaluar("document.getElementById('tk-estado-btn').click(); true")                                   # the menu opens under the header, marks the current one and closes with Escape
+        await p.esperar("!document.getElementById('tk-estado-menu').hidden", 5)
+        assert await p.evaluar("document.querySelector('#tk-estado-menu .sel').dataset.estado") == "Abierto"
+        await p.evaluar("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); true")
+        await p.esperar("document.getElementById('tk-estado-menu').hidden", 5)
         assert await p.evaluar("document.getElementById('tickets-contador').textContent") == "1"
         # budget folder, status «Cerrado»: those tickets (the ones that already have a budget too), and the menu badge does not change
-        await p.evaluar("(() => { const s = document.getElementById('tk-filtro-estado'); s.value = 'Cerrado'; s.dispatchEvent(new Event('change')); return true; })()")
+        await _elegir_estado(p, "Cerrado")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 3", 10)
         assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["presupuesto", "Cerrado"] and "Con presupuesto" in await p.evaluar("document.getElementById('tk-lista').innerText")
         assert "Cerrado" in await p.evaluar("document.getElementById('tk-nota').textContent") and await p.evaluar("document.getElementById('tickets-contador').textContent") == "1"
@@ -299,17 +314,20 @@ async def _estado_y_panel():
         # the other folders filter by status too, and «Los habituales» goes back
         await p.evaluar("document.querySelector('[data-carpeta=incidencias_masivas]').click(); true")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 2", 10)
-        assert await p.evaluar("document.getElementById('tk-filtro-estado').value") == ""                    # each folder keeps its own filter
-        await p.evaluar("(() => { const s = document.getElementById('tk-filtro-estado'); s.value = 'Cerrado'; s.dispatchEvent(new Event('change')); return true; })()")
+        assert "Abierto" in await p.evaluar("document.getElementById('tk-estado-btn').textContent")           # each folder opens on «Abierto» and keeps its own filter
+        await _elegir_estado(p, "Cerrado")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 3", 10)
         assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["incidencias_masivas", "Cerrado"]
-        await p.evaluar("(() => { const s = document.getElementById('tk-filtro-estado'); s.value = ''; s.dispatchEvent(new Event('change')); return true; })()")
+        await _elegir_estado(p, "*")
+        await p.esperar("document.getElementById('tk-estado-btn').textContent.includes('Todos')", 10)
+        assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["incidencias_masivas", "*"]
+        await _elegir_estado(p, "Abierto")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 2", 10)
-        assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["incidencias_masivas", ""]
+        assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["incidencias_masivas", "Abierto"]
         # the indicators panel: the tiles of the Grafana dashboard and what the web did
         await p.evaluar("document.querySelector('[data-carpeta=indicadores]').click(); true")
         await p.esperar("!document.getElementById('tk-panel').hidden && document.querySelectorAll('#tk-panel .tk-ficha').length >= 12", 10)
-        assert await p.evaluar("document.querySelector('.tk-cuerpo').hidden") is True and await p.evaluar("document.getElementById('tk-filtro-caja').hidden") is True
+        assert await p.evaluar("document.querySelector('.tk-cuerpo').hidden") is True and await p.evaluar("document.getElementById('tk-estado-btn').disabled") is True
         fichas = await p.evaluar("Object.fromEntries([...document.querySelectorAll('#tk-panel .tk-ficha')].filter((f) => f.querySelector('.num')).map((f) => [f.querySelector('h4').textContent, f.querySelector('.num').textContent]))")
         for titulo, valor in {"Presupuestos pendientes": "0", "Presupuestos abiertos hoy": "3", "Presupuestos atendidos hoy": "8", "SLA aprobado": "18", "SLA reprobado": "2", "Presupuestos abiertos ayer": "15",
                               "Presupuestos atendidos ayer": "12", "MTTR": "12:16:50"}.items():

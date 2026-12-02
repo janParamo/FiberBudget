@@ -993,8 +993,6 @@
         <button type="submit" class="btn btn-chico" id="tk-buscar-ir">Buscar</button>
         <button type="button" class="btn btn-chico" id="tk-buscar-quitar" hidden>✕ Quitar búsqueda</button>
       </form>
-      <label class="tk-filtro" id="tk-filtro-caja" title="Muestra los tickets de la carpeta que están en ese estado, también los cerrados">Estado
-        <select id="tk-filtro-estado" aria-label="Filtrar por estado"><option value="">Los habituales</option></select></label>
       <button id="tk-recargar" type="button" class="btn btn-chico">Actualizar</button>
     </header>
     <nav id="tk-pestanas" class="tk-pestanas" role="tablist" aria-label="Pestañas de tickets"><button type="button" role="tab" class="tk-pest activa" data-pestana="lista" aria-selected="true">Tickets</button></nav>
@@ -1004,9 +1002,10 @@
       <button type="button" role="tab" class="tk-carpeta" data-carpeta="instalaciones" aria-selected="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor"/></svg><span>Instalaciones</span><b class="tk-carpeta-n" id="tk-n-instalaciones" hidden></b></button>
       <button type="button" role="tab" class="tk-carpeta" data-carpeta="indicadores" aria-selected="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20V10h3.5v10zm6.2 0V4h3.6v16zM16.5 20v-7H20v7z" fill="currentColor"/></svg><span>Indicadores</span></button>
     </nav>
+    <div id="tk-estado-menu" class="tk-menu-estado" role="listbox" aria-label="Estado de los tickets" hidden></div>
     <div id="tk-panel" class="tk-panel" hidden></div>
     <div class="tk-cuerpo">
-      <div class="tk-tabla-caja"><table id="tk-lista" class="tk-tabla"><thead><tr><th>Ticket ID</th><th>Prioridad</th><th>Organización</th><th>Estado</th><th>Asunto</th>
+      <div class="tk-tabla-caja"><table id="tk-lista" class="tk-tabla"><thead><tr><th>Ticket ID</th><th>Prioridad</th><th>Organización</th><th class="tk-th-estado"><button type="button" id="tk-estado-btn" class="tk-th-btn" aria-haspopup="listbox" aria-expanded="false" title="Elegir el estado de los tickets">Estado <span id="tk-estado-actual"></span> ▾</button></th><th>Asunto</th>
         <th class="orden">Última actividad ▾</th><th>Último en responder</th><th>Respuestas</th><th>Dueño</th></tr></thead><tbody></tbody></table></div>
       <div id="tk-divisor" class="tk-divisor" role="separator" aria-orientation="horizontal" tabindex="0" title="Arrastre para cambiar el alto de la lista (doble clic: restablecer)"></div>
       <div id="tk-detalle" class="tk-detalle"></div>

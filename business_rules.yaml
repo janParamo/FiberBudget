@@ -330,9 +330,9 @@ kayako:
   estados: ["Abierto"]          # solo los abiertos, como la vista de Kayako (los «En Espera» no llegan)
   campo_ejecutivo_id: 64        # campo personalizado «Ejecutivo de cuenta»
   dias_atras: 30                # la vista previa mira la actividad de los ultimos dias
-  # La vista «Tickets» del visor: la carpeta de presupuesto muestra tambien los «En Progreso» (arriba, `estados` sigue siendo el de planificacion) y ninguna carpeta
-  # muestra un ticket cuyo plazo (vencimiento) esta a mas de `plazo_max_dias` dias (0 = sin limite). Buscar un ticket por su numero ignora ambas cosas.
-  estados_vista: ["Abierto", "En Progreso"]
+  # La vista «Tickets» del visor (arriba, `estados` sigue siendo el de planificacion): cada carpeta abre en el estado `estado_por_defecto` (la persona elige otro, o todos, en la columna
+  # «Estado») y ninguna muestra un ticket cuya ultima actividad tiene mas de `plazo_max_dias` dias, sea cual sea su estado (0 = sin limite). Buscar un ticket por su numero lo ignora.
+  estado_por_defecto: "Abierto"
   plazo_max_dias: 20
   # Las otras carpetas de la vista «Tickets» (la de presupuesto es la de arriba): los tickets del departamento, de cualquier fecha y tipo.
   # Con `estados` salen solo los de esos estados; sin esa lista salen todos menos los de `excluir_estados`. El nombre del departamento y los estados son los de Kayako, tal cual.

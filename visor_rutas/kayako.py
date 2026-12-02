@@ -19,9 +19,9 @@ from typing import Any, Callable
 log = logging.getLogger(__name__)
 
 POR_DEFECTO = {"departamento_like": "%Fibra%Optica%", "tipo_like": "%", "estados": ["Abierto"], "campo_ejecutivo_id": 64, "dias_atras": 30,
-               # the «Tickets» view of the viewer: the budget folder also shows the tickets «En Progreso» (`estados` stays the one of planning), and no folder shows a ticket whose
-               # due time is more than `plazo_max_dias` days away (0 = no limit); searching by ticket number ignores both
-               "estados_vista": ["Abierto", "En Progreso"], "plazo_max_dias": 20,
+               # the «Tickets» view of the viewer (`estados` stays the one of planning): every folder opens on the status `estado_por_defecto` (the person picks another one, or all, in the
+               # «Estado» column), and none shows a ticket whose last activity is more than `plazo_max_dias` days old, whatever its status (0 = no limit); searching by number ignores it
+               "estado_por_defecto": "Abierto", "plazo_max_dias": 20,
                # the panel of indicators (the numbers of the Grafana dashboard «Fibra Óptica - Presupuestos»), over the budget department: which statuses count as «atendido» (closed) and as
                # «pendiente», the status of planning, and how many days back the SLA, the MTTR and the statuses chart look
                "indicadores": {"atendidos_estados": ["Cerrado"], "pendientes_estados": ["Abierto"], "planificacion_estado": "Planificación", "ventana_dias": 30},
@@ -204,16 +204,13 @@ def buscar_por_numero(texto: Any, limite: int = 20, abrir: Callable[[], Any] = c
 
 
 def dentro_del_plazo(ticket: dict[str, Any], ahora: float | None = None) -> bool:
-    """False for a ticket whose due time is more than `plazo_max_dias` days away (business_rules.yaml, `kayako`; 0 = no limit). A ticket with no due time, or an overdue one, stays."""
-    try:
-        maximo = float(configuracion().get("plazo_max_dias") or 0)
-    except (TypeError, ValueError):
-        maximo = 0
-    vence = ticket.get("vence")
-    if maximo <= 0 or not vence:
+    """False for a ticket whose last activity is more than `plazo_max_dias` days old (business_rules.yaml, `kayako`; 0 = no limit), whatever its status. A ticket with no date stays."""
+    desde = desde_plazo(ahora)
+    actividad = ticket.get("ultima_actividad")
+    if not desde or not actividad:
         return True
     try:
-        return datetime.fromisoformat(str(vence)).timestamp() <= (time.time() if ahora is None else ahora) + maximo * 86400
+        return datetime.fromisoformat(str(actividad)).timestamp() >= desde
     except ValueError:
         return True
 
@@ -308,11 +305,27 @@ def carpetas_de_tickets() -> dict[str, dict[str, Any]]:
 
 
 MAX_POR_ESTADO = 300                                                  # tickets of one chosen status (a closed one can have thousands): the newest activity first
+TODOS = "*"                                                           # «every status» in the status filter
+
+
+def _estados_de(estado: str) -> dict[str, Any]:
+    """The `estados` / `excluir` arguments of `tickets` for a status the person chose: that one alone, or (TODOS) every status (NOT IN a name no status has)."""
+    return {"estados": ["__ningun_estado__"], "excluir": True} if estado == TODOS else {"estados": [str(estado)]}
+
+
+def desde_plazo(ahora: float | None = None) -> int:
+    """The Unix time before which a ticket's last activity is too old for the viewer (`plazo_max_dias` days back); 0 when there is no limit."""
+    try:
+        dias = float(configuracion().get("plazo_max_dias") or 0)
+    except (TypeError, ValueError):
+        dias = 0
+    return max(0, int((time.time() if ahora is None else ahora) - dias * 86400)) if dias > 0 else 0
 
 
 def tickets_del_presupuesto(estado: str, limite: int = MAX_POR_ESTADO, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
-    """The tickets of the budget folder (its department and type) in ONE status the person chose (any date, newest activity first), parsed. Reads only."""
-    return [datos_del_ticket(f) for f in tickets(0, min(limite, MAX_POR_ESTADO), abrir, estados=[str(estado)])]
+    """The tickets of the budget folder (its department and type) in ONE status the person chose (or all of them), with activity in the last `plazo_max_dias` days, newest activity first,
+    parsed. Reads only."""
+    return [datos_del_ticket(f) for f in tickets(desde_plazo(), min(limite, MAX_POR_ESTADO), abrir, **_estados_de(estado))]
 
 
 _estados_cache: dict[str, Any] = {"hora": 0.0, "lista": []}
@@ -344,8 +357,8 @@ def tickets_de_carpeta(clave: str, limite: int = 1000, abrir: Callable[[], Any] 
     """The tickets of the department of a folder (any date, any type) in its wanted statuses (`estados`) or, without that list, in every status but its excluded ones
     (the closed), parsed like the budget ones. KeyError when the folder does not exist. Reads only."""
     carpeta = carpetas_de_tickets()[clave]
-    if estado:                                                          # one status chosen by the person: only that one, closed ones included
-        return [datos_del_ticket(f) for f in tickets(0, min(limite, MAX_POR_ESTADO), abrir, departamento_like=str(carpeta["departamento"]), estados=[str(estado)])]
+    if estado:                                                          # one status chosen by the person (or all): closed ones included, but only the recent ones (`plazo_max_dias`)
+        return [datos_del_ticket(f) for f in tickets(desde_plazo(), min(limite, MAX_POR_ESTADO), abrir, departamento_like=str(carpeta["departamento"]), **_estados_de(estado))]
     quiere = [str(e) for e in carpeta.get("estados") or []]
     return [datos_del_ticket(f) for f in tickets(0, limite, abrir, departamento_like=str(carpeta["departamento"]),
                                                   estados=quiere or [str(e) for e in carpeta.get("excluir_estados") or ["Cerrado"]], excluir=not quiere)]

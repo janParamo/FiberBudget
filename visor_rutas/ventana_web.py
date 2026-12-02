@@ -175,9 +175,9 @@ class Api:
     @staticmethod
     def _estado_valido(kayako: Any, estado: Any) -> str | None:
         """The status the person chose, as Kayako writes it (None = the usual ones); ValueError when it does not exist (the list of statuses is read from Kayako)."""
-        texto = str(estado or "").strip()
-        if not texto:
-            return None
+        texto = str(estado or "").strip() or str(kayako.configuracion().get("estado_por_defecto") or kayako.TODOS)           # none chosen: the default one («Abierto»)
+        if texto == kayako.TODOS or texto.casefold() == "todos":
+            return kayako.TODOS
         if len(texto) > 60:
             raise ValueError("Ese estado no existe")
         try:
@@ -191,17 +191,14 @@ class Api:
 
     def tickets_pendientes(self, estado: Any = None) -> dict[str, Any]:
         """The open Kayako tickets that ask for a budget (Kayako is only read), each one with what the budget form needs and the budgets already made for it
-        (the Excel files named after the ticket). With `estado` (one status of Kayako, the closed ones too) the tickets of that status instead, with no due-time filter.
-        Remote mode: the server's Kayako connection."""
+        (the Excel files named after the ticket). `estado`: one status of Kayako, or «*» for all (the default one, «Abierto», when none is given); never a ticket whose last activity is
+        older than `plazo_max_dias`. Remote mode: the server's Kayako connection."""
         from visor_rutas import kayako
         if not kayako.configurada():
             return {"ok": False, "error": "Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD)"}
         try:
             elegido = self._estado_valido(kayako, estado)
-            if elegido:
-                lista = kayako.tickets_del_presupuesto(elegido)
-            else:
-                lista = [x for x in kayako.vista_previa(None, 300, estados=[str(e) for e in kayako.configuracion()["estados_vista"]]) if kayako.dentro_del_plazo(x)]
+            lista = [x for x in kayako.tickets_del_presupuesto(elegido) if kayako.dentro_del_plazo(x)]
             hechos = presupuesto_visor.presupuestos_por_ticket()
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
@@ -225,8 +222,8 @@ class Api:
             return {"ok": False, "error": f"No se pudo leer Kayako ({_motivo_kayako(exc)})"}
 
     def tickets_carpeta(self, carpeta: str, estado: Any = None) -> dict[str, Any]:
-        """The tickets of another folder of «Tickets» («incidencias_masivas», «instalaciones»): every ticket of that Kayako department except the closed ones; with `estado` (one status
-        of Kayako, the closed ones too) only that status, with no due-time filter. Read only. Remote mode: the server's Kayako connection."""
+        """The tickets of another folder of «Tickets» («incidencias_masivas», «instalaciones»): those of that Kayako department in one status (or all: «*»; the default one, «Abierto»,
+        when none is given), never one whose last activity is older than `plazo_max_dias`. Read only. Remote mode: the server's Kayako connection."""
         from visor_rutas import kayako
         if carpeta not in kayako.carpetas_de_tickets():
             return {"ok": False, "error": "Esa carpeta de tickets no existe"}
@@ -234,7 +231,7 @@ class Api:
             return {"ok": False, "error": "Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD)"}
         try:
             elegido = self._estado_valido(kayako, estado)
-            lista = kayako.tickets_de_carpeta(carpeta, estado=elegido) if elegido else [x for x in kayako.tickets_de_carpeta(carpeta) if kayako.dentro_del_plazo(x)]
+            lista = [x for x in kayako.tickets_de_carpeta(carpeta, estado=elegido) if kayako.dentro_del_plazo(x)]
             hechos = presupuesto_visor.presupuestos_por_ticket()
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}

@@ -250,24 +250,26 @@ def test_the_message_says_why_kayako_failed_without_quoting_anything_else(monkey
 
 # --------------------------------------------------------------------------- the «Tickets» view: in progress, due time, search by number
 
-def test_the_budget_folder_also_asks_for_the_tickets_in_progress_and_planning_keeps_its_own_statuses(monkeypatch):
-    con = Conexion()
-    kayako.vista_previa(30, 50, abrir=lambda: con, estados=["Abierto", "En Progreso"])
-    assert con.ejecutados[0][1][2:4] == ("Abierto", "En Progreso")                                          # the viewer asks for both
-    assert kayako.configuracion()["estados_vista"] == ["Abierto", "En Progreso"] and kayako.configuracion()["estados"] == ["Abierto"]      # planning stays as it was
+def test_the_viewer_opens_on_the_open_tickets_and_planning_keeps_its_own_statuses():
+    cfg = kayako.configuracion()
+    assert cfg["estado_por_defecto"] == "Abierto" and cfg["plazo_max_dias"] == 20 and cfg["estados"] == ["Abierto"]      # the viewer: «Abierto»; planning: as it was
     con = Conexion()
     kayako.vista_previa(30, 50, abrir=lambda: con)
-    assert con.ejecutados[0][1][2] == "Abierto" and "En Progreso" not in con.ejecutados[0][1]
+    assert con.ejecutados[0][1][2] == "Abierto" and "En Progreso" not in con.ejecutados[0][1]                              # planning still asks as always
 
 
-def test_a_ticket_due_in_more_than_twenty_days_is_left_out_and_the_rest_stay():
+def test_a_ticket_with_no_activity_for_more_than_twenty_days_is_left_out_whatever_its_status():
     ahora = 1_800_000_000
-    en = lambda dias: __import__("datetime").datetime.fromtimestamp(ahora + dias * 86400).isoformat(timespec="seconds")
-    assert kayako.configuracion()["plazo_max_dias"] == 20
-    assert kayako.dentro_del_plazo({"vence": en(19.9)}, ahora) is True and kayako.dentro_del_plazo({"vence": en(20)}, ahora) is True
-    assert kayako.dentro_del_plazo({"vence": en(20.5)}, ahora) is False and kayako.dentro_del_plazo({"vence": en(90)}, ahora) is False
-    assert kayako.dentro_del_plazo({"vence": en(-5)}, ahora) is True                                          # overdue: it must be seen
-    assert kayako.dentro_del_plazo({"vence": None}, ahora) is True and kayako.dentro_del_plazo({}, ahora) is True      # no due time: it stays
+    en = lambda dias: __import__("datetime").datetime.fromtimestamp(ahora - dias * 86400).isoformat(timespec="seconds")
+    assert kayako.desde_plazo(ahora) == ahora - 20 * 86400
+    assert kayako.dentro_del_plazo({"ultima_actividad": en(0)}, ahora) is True and kayako.dentro_del_plazo({"ultima_actividad": en(19.9)}, ahora) is True
+    assert kayako.dentro_del_plazo({"ultima_actividad": en(20.5)}, ahora) is False and kayako.dentro_del_plazo({"ultima_actividad": en(961)}, ahora) is False      # the 961 d of the screen
+    assert kayako.dentro_del_plazo({"ultima_actividad": None}, ahora) is True and kayako.dentro_del_plazo({}, ahora) is True                                      # no date: it stays
+    # and it is asked in the SQL too: the last activity is never older than that, in every folder and for any status chosen
+    con = ConexionGeneral()
+    kayako.tickets_de_carpeta("instalaciones", abrir=lambda: con, estado="Cerrado")
+    desde = con.ejecutados[0][1][3]
+    assert abs(desde - (__import__("time").time() - 20 * 86400)) < 120 and "GREATEST(" in con.ejecutados[0][0] and ">= %s" in con.ejecutados[0][0]
 
 
 def test_the_search_finds_a_ticket_by_its_number_in_any_status_and_department():
@@ -310,7 +312,7 @@ def test_the_search_of_the_viewer_api_adds_the_budgets_made_and_hides_the_connec
     assert "KAYAKO_DB_HOST" in api.ticket_buscar("1")["error"]
 
 
-def test_the_viewer_lists_leave_out_the_far_deadlines_and_search_does_not(monkeypatch):
+def test_searching_by_number_ignores_the_age_of_the_ticket(monkeypatch):
     from visor_rutas import presupuesto_visor
     from visor_rutas.ventana_web import Api
     api = Api()
@@ -319,17 +321,10 @@ def test_the_viewer_lists_leave_out_the_far_deadlines_and_search_does_not(monkey
     monkeypatch.setenv("KAYAKO_DB_USER", "lector")
     monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
     monkeypatch.setattr(presupuesto_visor, "presupuestos_por_ticket", lambda: {})
-    ahora = __import__("time").time()
-    cerca = kayako.datos_del_ticket({**FILA, "id": 1, "ticket": "CER-1", "vence": int(ahora + 5 * 86400)})
-    lejos = kayako.datos_del_ticket({**FILA, "id": 2, "ticket": "LEJ-2", "vence": int(ahora + 40 * 86400)})
-    sin = kayako.datos_del_ticket({**FILA, "id": 3, "ticket": "SIN-3", "vence": 0})
-    monkeypatch.setattr(kayako, "vista_previa", lambda *a, **k: [dict(cerca), dict(lejos), dict(sin)])
-    r = api.tickets_pendientes()
-    assert [t["ticket"] for t in r["tickets"]] == ["CER-1", "SIN-3"] and r["plazo_max_dias"] == 20
-    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda *a, **k: [dict(cerca), dict(lejos)])
-    assert [t["ticket"] for t in api.tickets_carpeta("instalaciones")["tickets"]] == ["CER-1"]
-    monkeypatch.setattr(kayako, "buscar_por_numero", lambda *a, **k: [dict(lejos)])
-    assert [t["ticket"] for t in api.ticket_buscar("LEJ-2")["tickets"]] == ["LEJ-2"]                       # searching by number ignores the deadline
+    viejo = {**kayako.datos_del_ticket({**FILA, "id": 3, "ticket": "VIE-3"}), "ultima_actividad": "2024-01-01T00:00:00"}
+    monkeypatch.setattr(kayako, "buscar_por_numero", lambda *a, **k: [dict(viejo)])
+    assert [t["ticket"] for t in api.ticket_buscar("VIE-3")["tickets"]] == ["VIE-3"]            # the one who looks for a ticket by its number gets it, however old
+
 
 
 # --------------------------------------------------------------------------- filter by status, attachments, indicators panel
@@ -408,20 +403,25 @@ def test_the_statuses_of_kayako_come_in_its_order_and_are_kept_for_half_an_hour(
     kayako._estados_cache.update(hora=0.0, lista=[])
 
 
-def test_a_chosen_status_is_asked_alone_from_any_date_in_the_folder_department_and_in_the_budget_one():
+def test_a_chosen_status_is_asked_alone_for_the_last_twenty_days_in_the_folder_department_and_in_the_budget_one():
+    tiempo = __import__("time").time()
     con = ConexionGeneral()
     kayako.tickets_de_carpeta("instalaciones", abrir=lambda: con, estado="Cerrado")
     sql, params = con.ejecutados[0]
-    assert "ticketstatustitle IN" in sql and "NOT IN" not in sql and params == (64, "Instalaciones", "Cerrado", 0, 300)      # only that status, no date, the newest 300
+    assert "ticketstatustitle IN" in sql and "NOT IN" not in sql and params[:3] == (64, "Instalaciones", "Cerrado") and params[4] == 300      # only that status, the newest 300
+    assert abs(params[3] - (tiempo - 20 * 86400)) < 120
     con = ConexionGeneral()
     kayako.tickets_de_carpeta("incidencias_masivas", abrir=lambda: con, estado="Cerrado")
-    assert "NOT IN" not in con.ejecutados[0][0] and con.ejecutados[0][1][1:3] == ("Incidencias Masivas", "Cerrado")           # «Cerrado» is wanted here, although the usual list leaves it out
+    assert "NOT IN" not in con.ejecutados[0][0] and con.ejecutados[0][1][1:3] == ("Incidencias Masivas", "Cerrado")           # «Cerrado» is wanted here, although the old usual list left it out
     con = ConexionGeneral()
-    kayako.tickets_del_presupuesto("Cerrado", abrir=lambda: con)
-    assert con.ejecutados[0][1] == (64, "%Fibra%Optica%", "Cerrado", 0, 300)
+    kayako.tickets_del_presupuesto("Abierto", abrir=lambda: con)
+    assert con.ejecutados[0][1][:3] == (64, "%Fibra%Optica%", "Abierto") and abs(con.ejecutados[0][1][3] - (tiempo - 20 * 86400)) < 120
+    con = ConexionGeneral()
+    kayako.tickets_del_presupuesto(kayako.TODOS, abrir=lambda: con)                                                             # every status: NOT IN a name no status has
+    assert "ticketstatustitle NOT IN" in con.ejecutados[0][0] and con.ejecutados[0][1][2] == "__ningun_estado__"
 
 
-def test_the_viewer_checks_the_status_with_the_ones_of_kayako_and_a_chosen_status_has_no_deadline_filter(monkeypatch):
+def test_the_viewer_opens_on_abierto_checks_the_status_and_leaves_out_the_old_tickets(monkeypatch):
     from visor_rutas import presupuesto_visor
     from visor_rutas.ventana_web import Api
     api = Api()
@@ -429,17 +429,23 @@ def test_the_viewer_checks_the_status_with_the_ones_of_kayako_and_a_chosen_statu
     monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
     monkeypatch.setenv("KAYAKO_DB_USER", "lector")
     monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
-    monkeypatch.setattr(presupuesto_visor, "presupuestos_por_ticket", lambda: {"lej-2": ["LEJ-2_Cliente.xlsx"]})
+    monkeypatch.setattr(presupuesto_visor, "presupuestos_por_ticket", lambda: {"nue-2": ["NUE-2_Cliente.xlsx"]})
     monkeypatch.setattr(kayako, "estados_de_kayako", lambda *a, **k: ["Abierto", "En Progreso", "Cerrado"])
-    lejos = kayako.datos_del_ticket({**FILA, "id": 2, "ticket": "LEJ-2", "estado": "Cerrado", "vence": int(__import__("time").time() + 90 * 86400)})
+    ahora = __import__("time").time()
+    iso = lambda dias: __import__("datetime").datetime.fromtimestamp(ahora - dias * 86400).isoformat(timespec="seconds")
+    nuevo = {**kayako.datos_del_ticket({**FILA, "id": 2, "ticket": "NUE-2", "estado": "Cerrado"}), "ultima_actividad": iso(3)}
+    viejo = {**kayako.datos_del_ticket({**FILA, "id": 3, "ticket": "VIE-3", "estado": "Abierto"}), "ultima_actividad": iso(961)}
     pedido = {}
-    monkeypatch.setattr(kayako, "tickets_del_presupuesto", lambda estado, *a, **k: pedido.update(presupuesto=estado) or [dict(lejos)])
-    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda clave, *a, estado=None, **k: pedido.update(carpeta=(clave, estado)) or [dict(lejos)])
+    monkeypatch.setattr(kayako, "tickets_del_presupuesto", lambda estado, *a, **k: pedido.update(presupuesto=estado) or [dict(nuevo), dict(viejo)])
+    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda clave, *a, estado=None, **k: pedido.update(carpeta=(clave, estado)) or [dict(nuevo), dict(viejo)])
+    r = api.tickets_pendientes()                                                                # no status chosen: «Abierto»
+    assert r["ok"] and r["estado"] == "Abierto" and pedido["presupuesto"] == "Abierto"
+    assert [t["ticket"] for t in r["tickets"]] == ["NUE-2"] and r["tickets"][0]["presupuestos"] == ["NUE-2_Cliente.xlsx"]      # the 961-day-old one is not shown, whatever its status
     r = api.tickets_pendientes("cerrado")                                                       # the case does not matter; it goes as Kayako writes it
-    assert r["ok"] and r["estado"] == "Cerrado" and pedido["presupuesto"] == "Cerrado"
-    assert [t["ticket"] for t in r["tickets"]] == ["LEJ-2"] and r["tickets"][0]["presupuestos"] == ["LEJ-2_Cliente.xlsx"]      # a far deadline does not hide it: the person asked for the status
-    r = api.tickets_carpeta("instalaciones", "Cerrado")
-    assert r["ok"] and r["estado"] == "Cerrado" and pedido["carpeta"] == ("instalaciones", "Cerrado") and r["tickets"][0]["pendiente"] is False
+    assert r["estado"] == "Cerrado" and pedido["presupuesto"] == "Cerrado" and [t["ticket"] for t in r["tickets"]] == ["NUE-2"]
+    assert api.tickets_pendientes("*")["estado"] == "*" and pedido["presupuesto"] == "*" and api.tickets_pendientes("Todos")["estado"] == "*"
+    r = api.tickets_carpeta("instalaciones")
+    assert r["ok"] and r["estado"] == "Abierto" and pedido["carpeta"] == ("instalaciones", "Abierto") and [t["ticket"] for t in r["tickets"]] == ["NUE-2"] and r["tickets"][0]["pendiente"] is False
     assert api.tickets_carpeta("instalaciones", "Inventado")["ok"] is False and "no existe" in api.tickets_carpeta("instalaciones", "Inventado")["error"]
     assert api.tickets_pendientes("x" * 80)["ok"] is False
     assert api.ticket_estados() == {"ok": True, "estados": ["Abierto", "En Progreso", "Cerrado"]}
