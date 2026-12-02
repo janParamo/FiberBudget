@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from test_visor_api import JAN, _api_remota, entorno  # noqa: F401  (fixture of the /visor/* API)
+from test_visor_api import JAN, entorno  # noqa: F401  (fixture of the /visor/* API)
 from visor_rutas import kmz_capas
 
 ROJO_KML = "ff0000ff"          # aabbggrr -> #ff0000
@@ -207,12 +207,11 @@ def test_the_kmz_is_only_for_viewing():
 
 # --------------------------------------------------------------------------- Api local, API remota y cliente remoto
 
-def test_local_api_and_saved_panel_state(importado, monkeypatch, tmp_path):
+def test_local_api_reads_the_network_layers(importado, monkeypatch, tmp_path):
     arbol, destino, kmz = importado
     from visor_rutas import ventana_web
     monkeypatch.setattr(kmz_capas, "CARPETA_DATOS", destino)
     monkeypatch.setenv("KMZ_PATH", str(kmz))
-    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     api = ventana_web.Api()
     r = api.kmz_arbol()
     assert r["ok"] and r["arbol"]["md5"] == arbol["md5"]
@@ -222,41 +221,3 @@ def test_local_api_and_saved_panel_state(importado, monkeypatch, tmp_path):
     assert api.kmz_capa("../x")["ok"] is False
     assert api.kmz_foto("foto.jpg")["data_url"].startswith("data:image/jpeg;base64,")
     assert api.kmz_indice()["ok"]
-    assert api.capas_estado() == {"ok": True, "estado": None}
-    assert api.guardar_capas_estado({"version": 1, "marcadas": [troncal["id"]]}) == {"ok": True}
-    assert api.capas_estado()["estado"]["marcadas"] == [troncal["id"]]
-    assert (tmp_path / "appdata" / "VisorRutas" / "capas.json").is_file()
-
-
-def test_remote_endpoints_need_the_key_skip_the_limit_and_feed_the_client_cache(importado, entorno, monkeypatch, tmp_path):
-    arbol, destino, kmz = importado
-    main, _, cliente, _, _ = entorno
-    monkeypatch.setattr(kmz_capas, "CARPETA_DATOS", destino)
-    monkeypatch.setenv("KMZ_PATH", str(kmz))
-    monkeypatch.setenv("VISOR_RATE_LIMIT_PER_HOUR", "1")
-    assert cliente.get("/visor/kmz/arbol").status_code == 401
-    for _ in range(3):                                  # read-only files: no hourly limit
-        r = cliente.get("/visor/kmz/arbol", headers={**JAN, "Accept-Encoding": "gzip"})
-        assert r.status_code == 200
-    assert r.headers.get("content-encoding") == "gzip" and r.json()["md5"] == arbol["md5"]
-    crudo = cliente.get("/visor/kmz/arbol", headers={**JAN, "Accept-Encoding": "identity"})
-    assert "content-encoding" not in crudo.headers and crudo.json()["md5"] == arbol["md5"]
-    troncal = _por_nombre(arbol, "TRONCAL")
-    assert len(cliente.get(f"/visor/kmz/capa/{troncal['id']}", headers=JAN).json()["features"]) == 3
-    assert cliente.get("/visor/kmz/capa/zzz", headers=JAN).status_code == 422
-    assert cliente.get("/visor/kmz/archivo/fotos/foto.jpg", headers=JAN).content.startswith(b"\xff\xd8")
-    assert cliente.get("/visor/kmz/archivo/fotos/..%2F..%2Fred.kmz", headers=JAN).status_code == 404
-    assert cliente.get("/visor/kmz/indice", headers=JAN).status_code == 200
-
-    remota = _api_remota(main, tmp_path)
-    r = remota.kmz_arbol()
-    assert r["ok"] and set(r["iconos"]) == set(arbol["iconos"])
-    cache = tmp_path / "descargas_remotas" / "kmz_cache" / arbol["md5"]
-    assert (cache / "arbol.json").is_file() and (cache / "iconos" / "icon-corte.png").is_file()
-    assert len(remota.kmz_capa(troncal["id"])["capa"]["features"]) == 3
-    assert (cache / "capas" / f"{troncal['id']}.geojson").is_file()             # cached: no second request
-    assert remota.kmz_foto("foto.jpg")["data_url"].startswith("data:image/jpeg;base64,")
-    assert remota.kmz_indice()["ok"] and remota.kmz_capa("../x")["ok"] is False
-    # The limited endpoints still count: the 2nd route of the hour is refused.
-    cliente.post("/visor/ruta", json={"texto": "12.1364, -86.2514"}, headers=JAN)
-    assert cliente.post("/visor/ruta", json={"texto": "12.1364, -86.2514"}, headers=JAN).status_code == 429

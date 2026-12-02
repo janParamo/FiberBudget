@@ -127,23 +127,3 @@ def test_the_budget_database_query_filters_by_type_prefix():
 
 
 # ------------------------------------------------------------------ the crews cannot edit
-
-def test_a_crew_cannot_use_the_network_module_only_the_field_app(api):
-    c, con = api                                                                     # jan and maria are «tecnico» here
-    base = crear_proyecto(con, "RB", base=True)
-    pid = poste_en(con, base, "PT-1", LAT, LON)
-    for metodo, args in (("proyectos", {}), ("red_proyecto", {"proyecto_id": base}), ("usuarios", {}),
-                         ("guardar_red", {"proyecto_id": base, "cambios": {"elementos": [{"id": pid, "version": 1, "tipo": "poste", "subtipo": "madera", "nombre": "CAMBIADO",
-                                                                                           "lat": LAT, "lon": LON}]}}),
-                         ("campo_aprobar", {"ids": [1], "destino": "red"}), ("campo_ubicaciones", {})):
-        r = c.post(f"/visor/redes/{metodo}", json={"args": args}, headers=JAN).json()
-        assert r["ok"] is False and "técnico de campo" in r["error"], metodo
-    fila = con.execute("SELECT nombre, subtipo FROM redes.elementos WHERE id = %s", (pid,)).fetchone()
-    assert fila["nombre"] == "PT-1" and fila["subtipo"] is None                      # nothing was changed
-    assert c.post("/visor/redes/estado", json={"args": {}}, headers=JAN).json()["ok"] is True      # who it is: allowed
-    # the field app keeps working for them
-    assert c.get("/visor/campo/config", headers=JAN).json()["ok"] is True
-    assert c.post("/visor/campo/puntos", json={"puntos": [punto()]}, headers=JAN).json()["resultados"][0]["ok"] is True
-    # and the reviewers (editors) are not affected
-    con.execute("UPDATE redes.usuarios SET rol = 'editor' WHERE persona_visor = 'jan'")
-    assert c.post("/visor/redes/proyectos", json={"args": {}}, headers=JAN).json()["ok"] is True

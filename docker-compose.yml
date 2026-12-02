@@ -29,9 +29,10 @@ services:
       - ${DIR_OUTPUT:-./volumenes/output}:/app/output
       - ${DIR_LOGS:-./volumenes/logs}:/app/logs
       - ${DIR_RESPALDOS:-./volumenes/respaldos}:/respaldos
-    # El unico puerto que se publica: 5730 (ESCUCHAR_EN=0.0.0.0 en el .env lo abre a la red interna; 127.0.0.1 lo deja solo en la VM, detras del proxy HTTPS de abajo).
+    # El unico puerto que se publica es el de la aplicacion: PUERTO (80 por omision: la web queda en http://<IP>/ sin puerto) en ESCUCHAR_EN. El 5730 NO sirve: es el SSH de la VM.
+    # Dentro del contenedor escucha en el 5730. (127.0.0.1 en ESCUCHAR_EN la deja solo para el proxy HTTPS de abajo.)
     ports:
-      - "${ESCUCHAR_EN:-0.0.0.0}:${PUERTO:-5730}:5730"
+      - "${ESCUCHAR_EN:-0.0.0.0}:${PUERTO:-80}:5730"
     stop_grace_period: 20s
     # La VM tiene 8 GB: la aplicacion (con LibreOffice convirtiendo un Excel) no pasa de 3 GB; el resto es para PostgreSQL y el sistema.
     mem_limit: ${APP_MEM_LIMIT:-3g}
@@ -83,7 +84,7 @@ services:
     restart: unless-stopped
     environment:
       DOMINIO: ${DOMINIO:-}      # solo se usa con --profile https; sin DOMINIO ese perfil no arranca (Caddy lo avisa)
-    ports:                         # solo con --profile https (fase 8). Con HTTPS, ESCUCHAR_EN=127.0.0.1 deja el 5730 solo para Caddy.
+    ports:                         # solo con --profile https (fase 8). Con HTTPS, ESCUCHAR_EN=127.0.0.1 y PUERTO=8080 dejan la app solo para Caddy.
       - "${HTTPS_ESCUCHAR_EN:-0.0.0.0}:80:80"
       - "${HTTPS_ESCUCHAR_EN:-0.0.0.0}:443:443"
     volumes:

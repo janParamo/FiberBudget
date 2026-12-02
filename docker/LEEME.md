@@ -1,6 +1,6 @@
 # Despliegue con Docker
 
-> **El procedimiento paso a paso (puerto 5730, login, respaldo diario, `actualizar.sh`) está en [`DESPLIEGUE.md`](../DESPLIEGUE.md).** Este archivo guarda el detalle de la imagen, la carga de datos y HTTPS opcional.
+> **El procedimiento paso a paso (puerto 80, login, respaldo diario, `actualizar.sh`) está en [`DESPLIEGUE.md`](../DESPLIEGUE.md).** Este archivo guarda el detalle de la imagen, la carga de datos y HTTPS opcional.
 
 El servicio de presupuestos (API de n8n, visor remoto y app de campo) en un contenedor, en una VM Linux, **sin túneles**: las personas entran por la red interna (VPN) a `http://<IP de la VM>:5730`. Todo se maneja por consola (SSH).
 
@@ -40,7 +40,7 @@ docker compose --profile db up -d --build
 
 # 5. comprobar
 docker compose ps                         # app debe decir "healthy" (tarda ~1 minuto)
-curl -s http://<IP de la VM>:5730/health      # {"status":"ok"}
+curl -s http://<IP de la VM>/health      # {"status":"ok"}
 docker compose logs -f app                # Ctrl+C para salir
 ```
 
@@ -78,7 +78,7 @@ docker compose exec app python -m visor_rutas.redes.migrar_visio
 ```
 
 ## HTTPS (fase 8, opcional)
-Por ahora se entra por `http://<IP de la VM>:5730` dentro de la VPN. La app del teléfono (campo) exige HTTPS para el GPS y para instalarse; cuando haga falta: un subdominio de la empresa con
+Por ahora se entra por `http://<IP de la VM>` dentro de la VPN. La app del teléfono (campo) exige HTTPS para el GPS y para instalarse; cuando haga falta: un subdominio de la empresa con
 el perfil `https` (Caddy consigue y renueva el certificado solo: registro DNS → IP de la VM, puertos 80 y 443 abiertos, `DOMINIO=presupuestos.<dominio>` y `COOKIE_SEGURA=1` en el `.env`,
 `docker compose --profile https up -d`), o un certificado interno / autofirmado.
 
@@ -109,7 +109,7 @@ Los datos viven fuera del contenedor: `volumenes/` (presupuestos, fotos de campo
 ## Reglas que no se deben romper
 - **Una sola instancia.** El servicio corre con un proceso (`--workers 1`) porque el índice de tickets (`output/budget_index.json`) y los avisos en tiempo real no admiten varias. No escalar a más réplicas.
 - **Nada de datos en la imagen.** El `.env`, las bases, `datos/` y `output/` no se copian a la imagen (ver `.dockerignore`) ni se suben a Git.
-- **Publicar solo el 5730, y PostgreSQL nunca.** `docker-compose.yml` publica únicamente la aplicación (en `ESCUCHAR_EN`:`PUERTO`); el servicio `db` no lleva `ports:`. Docker se salta `ufw`: ver `DESPLIEGUE.md` §8.
+- **Publicar solo el puerto de la aplicación (80), y PostgreSQL nunca.** `docker-compose.yml` publica únicamente la aplicación (en `ESCUCHAR_EN`:`PUERTO`); el servicio `db` no lleva `ports:`. Docker se salta `ufw`: ver `DESPLIEGUE.md` §8.
 
 ## Si algo falla
 | Síntoma | Qué mirar |
@@ -124,32 +124,6 @@ Los datos viven fuera del contenedor: `volumenes/` (presupuestos, fotos de campo
 | `pg_dump: error: aborting because of server version mismatch` (respaldo del módulo) | El servidor de la base es más nuevo que el cliente de la imagen: reconstruir con `--build-arg PG_CLIENT_VERSION=<versión del servidor>`. |
 | Con `--profile https` Caddy no consigue el certificado | El DNS del subdominio debe apuntar a la VM y los puertos 80 y 443 deben estar abiertos desde internet. |
 | El mapa de la app de campo se ve gris | La VM no tiene salida a `server.arcgisonline.com` (la descarga la hace el teléfono, no la VM, pero el mapa de la ruta del Excel sí la usa). |
-
-## Actualización automática del visor
-El visor `.exe` se actualiza solo: al abrirse pregunta al servidor qué versión hay; si es más nueva, avisa, la descarga, la verifica y se reemplaza y vuelve a abrir. La URL y la clave de cada persona (`%APPDATA%\VisorRutas`) no se tocan.
-
-**Preparar la VM (una sola vez, antes de `docker compose up`, con el usuario de la VM y sin `sudo`):**
-```bash
-mkdir -p ~/fiber_budget/actualizaciones
-docker compose --profile db up -d        # ahora monta esa carpeta (docker-compose.yml)
-```
-Si Docker ya había creado la carpeta con `root`, se arregla con `sudo chown $USER ~/fiber_budget/actualizaciones`.
-
-**Publicar una versión nueva (en la PC de desarrollo, cada vez que cambie el visor):**
-```powershell
-herramientas\publicar_visor.bat          # arma el paquete (como build_visor.bat) y lo sube a la VM; pide la contraseña de la VM una vez
-```
-Con `--sin-empaquetar` sube el `VisorRutas.zip` que ya existe. El destino (`jparamo@10.0.40.154`, puerto `5730`, carpeta `~/fiber_budget/actualizaciones`) se cambia con `--destino`, `--puerto` y `--carpeta`.
-Lo que sube: `VisorRutas.zip` y `version.json` (versión, tamaño y SHA-256). El servicio solo ofrece la versión cuando el paquete llegó completo; no hace falta reiniciar nada en la VM.
-
-**Qué ve cada persona:** al abrir el visor sale «Hay una versión nueva del visor… Se va a actualizar ahora», pulsa Aceptar, espera unos segundos y el visor se abre solo con la versión nueva.
-
-**Límites:**
-- Cada persona necesita recibir **una vez** el `VisorRutas.zip` o el instalador de la primera versión que trae esta función (las anteriores no saben actualizarse). Desde esa en adelante, solas.
-- Se actualiza si la carpeta del programa se puede escribir (la del instalador o la del `.zip` en la carpeta del usuario). Si no, el visor avisa que pida el instalador.
-- Si una actualización falla en una PC, ese visor se abre como estaba y no la reintenta en un día.
-- Registro: `%LOCALAPPDATA%\VisorRutas\visor.log`. Aviso de fallo: `%LOCALAPPDATA%\VisorRutas\actualizacion_fallida.json`.
-- Con el servidor apagado o sin conexión el visor abre normal; no se actualiza hasta la próxima vez.
 
 ## Roles y claves de los usuarios
 Dos cosas distintas: la **clave** (quién puede entrar) y el **rol** (qué puede hacer). Las dos viven en la VM: las claves en su `.env` (`VISOR_API_KEYS=nombre:clave,…`, se lee en cada petición) y los roles en la base (vista **Usuarios**). El nombre de la clave es la persona del visor y debe coincidir con la persona del usuario.

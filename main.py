@@ -125,7 +125,6 @@ app.add_middleware(GzipJson)                                       # the big JSO
 # empty). It does not touch the endpoints below.
 import visor_api  # noqa: E402
 
-app.include_router(visor_api.router)
 
 # Field app (technicians register poles / mufas from the phone): /visor/campo/*, same X-Visor-Key. Independent of /presupuesto.
 import visor_rutas.campo_api as campo_api  # noqa: E402

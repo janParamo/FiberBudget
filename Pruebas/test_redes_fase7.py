@@ -194,28 +194,6 @@ def test_export_kmz_and_geojson(red_diagrama):
         respaldo.exportar(con, admin, proyecto_id=p["id"], formato="shp")
 
 
-def test_save_file_dialog(tmp_path, monkeypatch):
-    """Api.guardar_archivo: KMZ / GeoJSON / backup files saved with the Windows dialog (also in the .exe)."""
-    import sys
-    import types
-    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(FileDialog=types.SimpleNamespace(SAVE=1)))
-    from visor_rutas.ventana_web import Api
-    pedidos = []
-
-    class Ventana:
-        def create_file_dialog(self, *args, **kwargs):
-            pedidos.append(kwargs)
-            return str(tmp_path / "salida")
-
-    api = Api.__new__(Api)
-    api._ventana = Ventana()
-    datos = base64.b64encode(b"PK\x03\x04 kmz").decode()
-    r = api.guardar_archivo("RLR Los Robles", datos, "kmz")
-    assert r["ok"] and (tmp_path / "salida.kmz").read_bytes() == b"PK\x03\x04 kmz"
-    assert pedidos[0]["save_filename"] == "RLR Los Robles.kmz" and pedidos[0]["file_types"] == ("Google Earth (*.kmz)",)
-    api.guardar_archivo("respaldo_redes_2026-10-12_090000.json", base64.b64encode(b"{}").decode(), "json")
-    assert pedidos[1]["save_filename"] == "respaldo_redes_2026-10-12_090000.json"              # no double suffix
-    assert api.guardar_archivo("x", datos, "exe")["ok"] is False                                  # only the module's file types
 
 
 def test_service_methods(base_redes, con_redes):

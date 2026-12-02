@@ -38,10 +38,9 @@ def test_a_technician_key_works_in_the_field_app_and_is_created_as_technician(co
 
 def test_a_technician_key_opens_nothing_else_of_the_viewer(con_claves_de_campo):
     c, _ = con_claves_de_campo
-    for ruta in ("/visor/ruta?lat=12.13&lon=-86.25", "/visor/presupuestos", "/visor/kmz/arbol", "/visor/redes/estado"):
+    for ruta in ("/visor/ruta?lat=12.13&lon=-86.25", "/visor/presupuestos", "/visor/kmz/arbol", "/visor/redes/estado"):          # the viewer endpoints are gone
         assert c.get(ruta, headers=JUAN).status_code in (401, 404, 405, 422), ruta
-    assert c.get("/visor/presupuestos", headers=JUAN).status_code == 401
-    assert c.get("/visor/presupuestos", headers=JAN).status_code == 200            # the viewer key still does
+    assert c.post("/api/estado", json={"args": []}, headers=JUAN).status_code == 401           # a key is not a web session: nothing of the viewer opens with it
     assert c.get("/visor/campo/config", headers={"X-Visor-Key": "otra"}).status_code == 401
     assert c.get("/visor/campo/config").status_code == 401
 

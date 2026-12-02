@@ -32,23 +32,6 @@ class VentanaFalsa:
         self.title, self.url = titulo, url
 
 
-def test_windows_of_same_name_mufas_are_not_the_same_window(monkeypatch):
-    modulo = types.ModuleType("webview")
-    modulo.windows = []
-    modulo.create_window = lambda titulo, url=None, **kw: modulo.windows.append(VentanaFalsa(titulo, url)) or modulo.windows[-1]
-    monkeypatch.setitem(sys.modules, "webview", modulo)
-    api = crear_api_prueba()
-    assert api.abrir_ventana("mufa", {"nombre": "MF CENTRO", "id": 7}) == {"ok": True, "ya_abierta": False}
-    assert api.abrir_ventana("mufa", {"nombre": "MF CENTRO", "id": 8}) == {"ok": True, "ya_abierta": False}        # another mufa with the same name
-    assert api.abrir_ventana("mufa", {"nombre": "MF CENTRO", "id": 7}) == {"ok": True, "ya_abierta": True}
-    assert api.abrir_ventana("diagrama", {"nombre": "MF CENTRO", "nodo_id": 21})["ya_abierta"] is False
-    assert api.abrir_ventana("diagrama", {"nombre": "MF CENTRO", "nodo_id": 22})["ya_abierta"] is False
-    q = {k: x[0] for k, x in parse_qs(urlparse(modulo.windows[-1].url).fragment).items()}
-    assert q["nodo"] == "22" and q["ventana"] == "diagrama"
-    # the zone schema in its own window: by project
-    assert api.abrir_ventana("esquema", {"nombre": "Jalapa", "id": 3})["ok"] is True
-    assert modulo.windows[-1].title == "Esquema de zona · Jalapa – Fiber Budget" and parse_qs(urlparse(modulo.windows[-1].url).fragment)["id"] == ["3"]
-    assert api.abrir_ventana("esquema", {"nombre": "Jalapa"})["ok"] is False
 
 
 pytestmark_pagina = pytest.mark.skipif(not hay_edge(), reason="necesita Edge y la librería websockets")

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
-from test_visor_api import JAN, _api_remota, entorno  # noqa: F401  (fixture of the /visor/* API)
+from test_visor_api import JAN, entorno  # noqa: F401  (fixture of the /visor/* API)
 from visor_rutas.redes import db, migrar, usuarios
 from visor_rutas.redes.api import METODOS, ServicioRedes
 
@@ -128,45 +128,13 @@ def test_unreachable_database_is_a_clear_message():
     assert r["ok"] is False and "No se pudo conectar con la base de redes" in r["error"]
 
 
-def test_local_api_and_remote_endpoint_identify_the_right_person(base_redes, con_redes, entorno, monkeypatch, tmp_path):
-    main, visor_api, cliente, _, _ = entorno
-    servicio = _servicio(base_redes)
-    try:
-        monkeypatch.setattr(visor_api, "_servicio_redes", servicio)
-        assert cliente.post("/visor/redes/estado", json={"args": {}}).status_code == 401
-        r = cliente.post("/visor/redes/estado", json={"args": {}}, headers=JAN).json()
-        assert r["ok"] and r["usuario"]["persona_visor"] == "jan" and r["usuario"]["rol"] == "lector"
-        assert cliente.post("/visor/redes/Borrar", json={}, headers=JAN).status_code == 422
-        # the client cannot pretend to be someone else: identity only from the key
-        r = cliente.post("/visor/redes/estado", json={"args": {"usuario_windows": "jgutierrez"}}, headers=JAN).json()
-        assert r["ok"] is False
-        remota = _api_remota(main, tmp_path)
-        assert remota.redes("estado", {})["usuario"]["persona_visor"] == "jan"
-        assert remota.redes("x-y", {})["ok"] is False
-
-        from visor_rutas import ventana_web
-        local = ventana_web.Api()
-        monkeypatch.setattr(local, "_redes", servicio)
-        monkeypatch.setattr("getpass.getuser", lambda: "jgutierrez")
-        assert local.redes("estado")["usuario"]["usuario_windows"] == "jgutierrez"
-    finally:
-        servicio.cerrar()
 
 
-def test_preferences_are_saved_per_pc(monkeypatch, tmp_path):
-    from visor_rutas import ventana_web
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    api = ventana_web.Api()
-    assert api.preferencias() == {"ok": True, "preferencias": {}}
-    assert api.guardar_preferencias({"menu_contraido": True})["ok"]
-    assert api.guardar_preferencias({"otra": 1})["ok"]
-    assert api.preferencias()["preferencias"] == {"menu_contraido": True, "otra": 1}
-    assert api.guardar_preferencias("no")["ok"] is False
 
 
 def test_budget_api_is_unchanged_by_the_module(entorno):
     main = entorno[0]
     rutas = {(r.path, tuple(sorted(r.methods or []))) for r in main.app.routes if hasattr(r, "methods")}
-    assert ("/presupuesto", ("POST",)) in rutas and ("/visor/redes/{metodo}", ("POST",)) in rutas
+    assert ("/presupuesto", ("POST",)) in rutas and ("/api/{metodo}", ("POST",)) in rutas
     assert not any(p.startswith("/redes") for p, _ in rutas)               # only under /visor/redes
     assert "visor_rutas.redes" not in open(main.__file__, encoding="utf-8").read()

@@ -146,26 +146,6 @@ def test_the_budgets_already_made_for_a_ticket_are_found_by_the_name_of_their_ex
     assert "fmo-311-48543" not in hechos and "resumen.xlsx" not in hechos
 
 
-def test_the_pending_tickets_of_the_viewer_api(tmp_path, monkeypatch):
-    from visor_rutas import presupuesto_visor as pv
-    from visor_rutas.ventana_web import Api
-    (tmp_path / "DTF-377-48662_Compania_Licorera.xlsx").write_bytes(b"x")
-    monkeypatch.setattr(pv, "carpeta_visor", lambda: tmp_path)
-    api = Api()
-    api._modo = "local"
-    for k in ("KAYAKO_DB_HOST", "KAYAKO_DB_USER", "KAYAKO_DB_PASSWORD"):
-        monkeypatch.setenv(k, "")
-    assert api.tickets_pendientes()["ok"] is False and "KAYAKO_DB_HOST" in api.tickets_pendientes()["error"]
-    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
-    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
-    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
-    monkeypatch.setattr(kayako, "tickets", lambda desde, limite, abrir=None: [dict(LICORERA), {**LICORERA, "id": 901, "ticket": "FMO-311-48543", "asunto": "Presupuesto FO/Redundancia"}])
-    r = api.tickets_pendientes()
-    assert r["ok"] and [(t["ticket"], t["pendiente"], t["presupuestos"]) for t in r["tickets"]] == [("DTF-377-48662", False, ["DTF-377-48662_Compania_Licorera.xlsx"]), ("FMO-311-48543", True, [])]
-    assert r["tickets"][0]["sugerencia"]["client_code"] == "C22344"
-    monkeypatch.setattr(kayako, "tickets", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("password is secret123")))
-    caido = api.tickets_pendientes()
-    assert caido["ok"] is False and "VPN" in caido["error"] and "secret123" not in caido["error"]
 
 
 # --------------------------------------------------------------------------- the other folders of «Tickets»: incidencias masivas, instalaciones
@@ -188,24 +168,6 @@ def test_the_folders_read_their_department_incidencias_all_but_the_closed_and_in
     assert "ticketstatustitle IN" in kayako.consulta("kayako_fusion", 1) and "NOT IN" not in kayako.consulta("kayako_fusion", 1)
 
 
-def test_the_folder_tickets_of_the_viewer_api(monkeypatch):
-    from visor_rutas.ventana_web import Api
-    api = Api()
-    api._modo = "local"
-    for k in ("KAYAKO_DB_HOST", "KAYAKO_DB_USER", "KAYAKO_DB_PASSWORD"):
-        monkeypatch.setenv(k, "")
-    assert api.tickets_carpeta("nada")["ok"] is False and "no existe" in api.tickets_carpeta("nada")["error"]
-    assert api.tickets_carpeta("instalaciones")["ok"] is False and "KAYAKO_DB_HOST" in api.tickets_carpeta("instalaciones")["error"]
-    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
-    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
-    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
-    pedidas = []
-    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda clave, *a, **k: pedidas.append(clave) or [kayako.datos_del_ticket(dict(LICORERA))])
-    r = api.tickets_carpeta("incidencias_masivas")
-    assert r["ok"] and r["carpeta"] == "incidencias_masivas" and r["titulo"] == "Incidencias masivas" and [t["ticket"] for t in r["tickets"]] == ["DTF-377-48662"] and pedidas == ["incidencias_masivas"]
-    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("password is secret123")))
-    caido = api.tickets_carpeta("instalaciones")
-    assert caido["ok"] is False and "VPN" in caido["error"] and "secret123" not in caido["error"]
 
 
 # --------------------------------------------------------------------------- the history of a ticket: its comments and its notes
@@ -274,3 +236,13 @@ def test_the_history_of_the_viewer_api(monkeypatch):
     monkeypatch.setattr(kayako, "historial", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("password is secret123")))
     caido = api.ticket_historial(2)
     assert caido["ok"] is False and "VPN" in caido["error"] and "secret123" not in caido["error"]
+
+
+def test_the_message_says_why_kayako_failed_without_quoting_anything_else(monkeypatch):
+    """The first time on the VM the screen only said «OperationalError»: the database's own code and message (timeout, access denied...) tell what to fix."""
+    import pymysql
+    from visor_rutas import ventana_web
+    assert ventana_web._motivo_kayako(pymysql.err.OperationalError(2003, "Can't connect to MySQL server on 'kayako' (timed out)")) == \
+        "OperationalError 2003: Can't connect to MySQL server on 'kayako' (timed out)"
+    assert ventana_web._motivo_kayako(pymysql.err.OperationalError(1045, "Access denied for user 'ro'@'10.0.40.154'")).startswith("OperationalError 1045: Access denied")
+    assert ventana_web._motivo_kayako(RuntimeError("password is secret123")) == "RuntimeError"              # any other exception: only its name

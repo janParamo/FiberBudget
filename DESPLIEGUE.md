@@ -1,13 +1,13 @@
 # Despliegue en la VM — Fiber Budget (versión web)
 
 La aplicación (visor de red + generador de presupuestos) corre como **una aplicación web en un servidor interno**. Las personas entran desde el navegador, conectadas por
-la VPN de IDEAY, a **http://10.0.40.154:5730**. No hay túneles ni instalación en cada PC.
+la VPN de IDEAY, a **http://10.0.40.154** (puerto 80: la dirección va sin puerto). No hay túneles ni instalación en cada PC.
 
 ## 1. Cómo está armado
 
 | Pieza | Qué es |
 |---|---|
-| `app` | La aplicación (FastAPI + Uvicorn, Python 3.13, LibreOffice para recalcular el Excel y hacer el PDF). Escucha en el **5730**. |
+| `app` | La aplicación (FastAPI + Uvicorn, Python 3.13, LibreOffice para recalcular el Excel y hacer el PDF). Escucha en el 5730 *dentro del contenedor*; hacia afuera se publica en el **puerto 80** de la IP interna (el 5730 del servidor es el SSH de la VM: no se usa para la web). |
 | `db` | PostgreSQL 18 + PostGIS, en la misma VM. Dos bases: `Presupuesto_fibra` (el KMZ) y `Presupuesto_visio` (Visio, módulo de redes, usuarios, sesiones). **No publica ningún puerto.** |
 | `volumenes/` | Lo que no se puede perder, fuera de los contenedores: `datos/` (KMZ, fotos de campo), `output/` (presupuestos), `logs/`, `respaldos/` (respaldos del módulo de redes y los `.dump` diarios). |
 | `.env` | Toda la configuración: host, puerto, bases, claves. Nunca se sube a Git. |
@@ -58,13 +58,13 @@ nano .env
 | `GOOGLE_API_KEY` | La llave de Google Directions. |
 | `N8N_API_ACTIVA` / `SERVICE_API_KEY` | Vacíos: la API de n8n está **apagada** (`/presupuesto*` y `/origen` responden 404). Para reactivarla: `N8N_API_ACTIVA=1`, una `SERVICE_API_KEY` larga (`python3 -c "import secrets; print(secrets.token_urlsafe(32))"`), `docker compose up -d`, y n8n apunta a `http://10.0.40.154:5730` mandando la clave en el header `X-API-Key`. |
 | `ESCUCHAR_EN` | **`10.0.40.154`**: la aplicación escucha solo en la IP interna. (`0.0.0.0` = todas las interfaces.) |
-| `PUERTO` | `5730`. |
+| `PUERTO` | `80` (la web queda en `http://10.0.40.154`, sin puerto). **No use el 5730**: es el SSH de la VM. |
 | `COMPOSE_PROFILES` | `db` (PostgreSQL en esta VM; así no hace falta escribir `--profile db`). |
 | `COOKIE_SEGURA` | Vacío mientras sea `http://`. `1` cuando haya HTTPS. |
 | `REDES_POOL_MIN` / `REDES_POOL_MAX` | `2` y `10`. |
 | `MASIVAS_MAX_SIMULTANEOS` / `MASIVAS_GOOGLE_POR_SEGUNDO` | `2` y `1`. |
 | `KAYAKO_DB_*` | Los datos de la base de tickets (MySQL, solo lectura). Vacío = el panel Tickets apagado. |
-| `VISOR_API_KEYS`, `CAMPO_API_KEYS` | Solo si siguen usando `VisorRutas.exe` o la app de campo con clave (mientras dure la transición). |
+| `VISOR_API_KEYS`, `CAMPO_API_KEYS` | Solo para la app de campo y la planificación con clave. La web entra con usuario y contraseña y no las usa. Vacías = apagadas. |
 
 Las carpetas que no se pierden:
 
@@ -81,7 +81,7 @@ El KMZ de la red va en `volumenes/datos/kmz/` (`scp red.kmz jparamo@10.0.40.154:
 docker compose up -d --build               # la primera vez, ~10 minutos (LibreOffice)
 docker compose ps                          # app y db en «running / healthy»
 docker compose logs --tail=50 app
-curl -s http://10.0.40.154:5730/health     # {"status":"ok"}
+curl -s http://10.0.40.154/health          # {"status":"ok"}
 ```
 
 ## 6. Pasar las bases de su PC a la VM
@@ -137,7 +137,7 @@ Sesión: cookie `httpOnly`, 8 horas; 5 contraseñas malas bloquean al usuario 15
 
 ```bash
 sudo ufw allow OpenSSH
-sudo ufw allow 5730/tcp comment 'Fiber Budget'
+sudo ufw allow 80/tcp comment 'Fiber Budget'
 sudo ufw enable
 sudo ufw status verbose
 ```
@@ -146,8 +146,8 @@ sudo ufw status verbose
 (2) **PostgreSQL no publica ningún puerto** (el servicio `db` no tiene `ports:`). Compruébelo después de cada cambio del compose:
 
 ```bash
-sudo ss -ltnp | grep -E ':5730|:5432'
-# debe verse SOLO 10.0.40.154:5730. Si aparece 5432, algo publica PostgreSQL: el «ports» de db debe seguir comentado.
+sudo ss -ltnp | grep -E ':80|:5432'
+# debe verse SOLO 10.0.40.154:80. Si aparece 5432, algo publica PostgreSQL: el «ports» de db debe seguir comentado.
 ```
 
 Para entrar a PostgreSQL desde la VM no se abre nada: `docker compose exec db psql -U postgres -d Presupuesto_visio`.
@@ -225,7 +225,7 @@ Los logs de Docker rotan solos (5 archivos de 10 MB por servicio). `volumenes/ou
 
 | Síntoma | Qué mirar |
 |---|---|
-| No abre `http://10.0.40.154:5730` | `docker compose ps`; `curl http://10.0.40.154:5730/health` desde la VM; `sudo ss -ltnp \| grep 5730`; que la VPN esté conectada. |
+| No abre `http://10.0.40.154` | `docker compose ps`; `curl http://10.0.40.154/health` desde la VM; `sudo ss -ltnp \| grep ':80'`; desde su PC `Test-NetConnection 10.0.40.154 -Port 80`; que la VPN esté conectada. |
 | `app` reinicia | `docker compose logs --tail=100 app`. Lo común: contraseña o `DB_HOST` mal puestos, o `db` todavía arrancando. |
 | «Inicie sesión» en cada llamada | La cookie no se guarda: con `COOKIE_SEGURA=1` y `http://` el navegador la rechaza. Dejarlo vacío mientras no haya HTTPS. |
 | Un usuario bloqueado | Espera 15 minutos; o `crear_admin --usuario <él> --rol <su rol>` le pone una contraseña nueva y lo desbloquea. |
@@ -236,30 +236,31 @@ Los logs de Docker rotan solos (5 archivos de 10 MB por servicio). `volumenes/ou
 
 ## 15. HTTPS interno (fase 8, opcional)
 
-Sin HTTPS todo funciona (`http://10.0.40.154:5730`), salvo la app del teléfono (GPS e instalación) y el portapapeles «moderno» (la página ya trae un plan B). Si se quiere HTTPS
+Sin HTTPS todo funciona (`http://10.0.40.154`), salvo la app del teléfono (GPS e instalación) y el portapapeles «moderno» (la página ya trae un plan B). Si se quiere HTTPS
 con un certificado interno (sin comprar dominio), Caddy hace de puerta con su propia autoridad certificadora:
 
 ```bash
 # 1. en el .env
 DOMINIO=10.0.40.154                 # la IP de la VM (o un nombre interno: presupuestos.ideay.local, si el DNS interno lo resuelve)
-ESCUCHAR_EN=127.0.0.1               # el 5730 queda solo para Caddy
+ESCUCHAR_EN=127.0.0.1               # la app queda solo para Caddy (que toma los puertos 80 y 443)
+PUERTO=8080                         # el 80 es de Caddy; no use el 5730 (SSH)
 COOKIE_SEGURA=1                     # la cookie de sesión solo viaja cifrada
 CAMPO_URL_PUBLICA=https://10.0.40.154
 COMPOSE_PROFILES=db,https           # (o --profile https en cada comando)
 # 2. encender y abrir los puertos
 docker compose up -d
-sudo ufw allow 443/tcp && sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
 # 3. sacar el certificado raíz para las PCs
 herramientas/https_confianza.sh      # deja volumenes/https/ideay-root.crt
 ```
 
 En cada PC se instala **una vez** ese certificado raíz. En Windows sin permisos de administrador sirve «solo para mi usuario», en PowerShell:
 `certutil -user -addstore Root ideay-root.crt` (confirma una ventana) y se reinicia el navegador. Después se entra por **https://10.0.40.154**.
-Para volver a HTTP: `ESCUCHAR_EN=10.0.40.154`, `COOKIE_SEGURA=` vacío, quitar `https` de `COMPOSE_PROFILES` y `docker compose up -d`.
+Para volver a HTTP: `ESCUCHAR_EN=10.0.40.154`, `PUERTO=80`, `COOKIE_SEGURA=` vacío, quitar `https` de `COMPOSE_PROFILES` y `docker compose up -d`.
 Con un dominio público real, borrar la línea `tls internal` de `docker/Caddyfile` y Caddy pide el certificado a Let's Encrypt (puertos 80 y 443 abiertos desde Internet).
 
 ## 14. Fases del proyecto
 
-Hecho: 1 (sin ngrok, 0.0.0.0:5730 por `.env`), 2 (login, sesiones, auditoría), 3 (interfaz web, estado por usuario), 4 (pantalla de usuarios: alta con contraseña, resetear, desbloquear, auditoría; avisos
+Hecho: 1 (sin ngrok, host y puerto por `.env`), 2 (login, sesiones, auditoría), 3 (interfaz web, estado por usuario), 4 (pantalla de usuarios: alta con contraseña, resetear, desbloquear, auditoría; avisos
 de conflicto cuando dos personas editan lo mismo), 5 (administradores y verificadores suben los archivos de actualización: Visio, Excel de anillos, KMZ), 6 (API de n8n apagada con bandera), 7 (este despliegue).
-8 (HTTPS interno opcional, §15: preparado, sin probar en la VM). Más adelante se quitan `VisorRutas.exe` y `/visor/*` con `X-Visor-Key`, cuando confirme que la versión web quedó validada. Detalles de la imagen: `docker/LEEME.md`.
+8 (HTTPS interno opcional, §15: preparado, sin probar en la VM). `VisorRutas.exe`, el modo remoto y los endpoints del visor con `X-Visor-Key` ya se quitaron (solo quedan `/visor/campo/*` y `/visor/planificacion/*`, con sus claves o con la sesión). Detalles de la imagen: `docker/LEEME.md`.

@@ -153,36 +153,6 @@ def test_capacity_colours():
     assert diagrama.color_de(36, colores) == colores[48] and diagrama.color_de(288, colores) == colores[144]
 
 
-def test_export_png_and_pdf(tmp_path, monkeypatch):
-    """Api.guardar_imagen: the page's PNG saved as PNG or as a one-page PDF (Pillow), via the save dialog."""
-    import base64
-    import io
-    import sys
-    import types
-
-    from PIL import Image
-
-    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(FileDialog=types.SimpleNamespace(SAVE=1)))
-    from visor_rutas.ventana_web import Api
-    imagen = Image.new("RGBA", (600, 300), (255, 255, 255, 0))
-    imagen.putpixel((10, 10), (142, 36, 170, 255))
-    buf = io.BytesIO()
-    imagen.save(buf, "PNG")
-    url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-    pedidos = []
-
-    class Ventana:
-        def create_file_dialog(self, *args, **kwargs):
-            pedidos.append(kwargs)
-            return (str(tmp_path / "diagrama"),)
-
-    api = Api.__new__(Api)
-    api._ventana = Ventana()
-    r = api.guardar_imagen("Los Robles | MF Norte", url, "pdf")
-    assert r["ok"] and (tmp_path / "diagrama.pdf").read_bytes().startswith(b"%PDF")
-    assert pedidos[0]["save_filename"] == "Los Robles _ MF Norte.pdf"                  # no characters Windows rejects
-    assert api.guardar_imagen("x", url, "png")["ok"] and (tmp_path / "diagrama.png").read_bytes().startswith(b"\x89PNG")
-    assert api.guardar_imagen("x", "data:image/png;base64,AAAA", "png")["ok"] is False
 
 
 def test_service_methods(base_redes, con_redes):

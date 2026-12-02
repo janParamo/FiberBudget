@@ -289,8 +289,6 @@ def test_the_server_sends_the_changes_by_sse_only_to_reviewers(servicio_real):
         assert r.status_code == 200
         hilo.join(15)
         assert [a["tabla"] for a in recibidos] == ["campo_puntos", "campo_ubicaciones"] and recibidos[0]["cambio"] == "insert"
-        # and the reviewer asks for what changed, with the same key, through the remote methods
-        r = httpx.post(f"http://127.0.0.1:{puerto}/visor/redes/campo_puntos", json={"args": {}}, headers=JAN).json()
-        assert r["ok"] and [p["usuario"] for p in r["puntos"]] == ["maria"]
-        r = httpx.post(f"http://127.0.0.1:{puerto}/visor/redes/campo_ubicaciones", json={"args": {}}, headers=JAN).json()
-        assert r["ok"] and [u["nombre"] for u in r["ubicaciones"]] == ["maria"]
+        # and what was sent is in the database
+        assert con.execute("SELECT count(*) AS n FROM redes.campo_puntos").fetchone()["n"] == 1
+        assert con.execute("SELECT count(*) AS n FROM redes.campo_ubicaciones").fetchone()["n"] == 1

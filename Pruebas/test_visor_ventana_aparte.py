@@ -46,45 +46,10 @@ def webview_falso(monkeypatch):
     return modulo
 
 
-def test_open_window_builds_the_url_and_does_not_duplicate(webview_falso):
-    api = crear_api_prueba()
-    r = api.abrir_ventana("diagrama", {"nombre": "MF ARMANDO VAZQUES", "indice": 1})
-    assert r == {"ok": True, "ya_abierta": False}
-    v = webview_falso.windows[0]
-    q = {k: x[0] for k, x in parse_qs(urlparse(v.url).fragment).items()}
-    assert q["ventana"] == "diagrama" and q["nombre"] == "MF ARMANDO VAZQUES" and q["indice"] == "1" and q["t"] == v.title
-    assert v.title == "Diagrama Visio · MF ARMANDO VAZQUES – Fiber Budget" and v.kw["js_api"] is api            # the same Api: same session and mode
-    again = api.abrir_ventana("diagrama", {"nombre": "MF ARMANDO VAZQUES"})
-    assert again == {"ok": True, "ya_abierta": True} and len(webview_falso.windows) == 1 and v.restaurada == 1
-    # the same mufa in its editor is another window; a different mufa too
-    assert api.abrir_ventana("mufa", {"nombre": "MF ARMANDO VAZQUES", "id": 7})["ok"] is True
-    assert api.abrir_ventana("diagrama", {"nombre": "MF OTRA"})["ok"] is True
-    assert len(webview_falso.windows) == 3
-    assert parse_qs(urlparse(webview_falso.windows[1].url).fragment)["id"] == ["7"]
 
 
-def test_open_window_rejects_bad_requests(webview_falso):
-    api = crear_api_prueba()
-    assert api.abrir_ventana("mapa", {"nombre": "x"})["ok"] is False
-    assert api.abrir_ventana("diagrama", {})["ok"] is False
-    assert api.abrir_ventana("mufa", {"nombre": "MF", "id": "no"})["ok"] is False
-    assert api.abrir_ventana("diagrama", {"nombre": "MF", "indice": "../x"})["ok"] is True                 # a wrong index becomes 0
-    assert parse_qs(urlparse(webview_falso.windows[0].url).fragment)["indice"] == ["0"]
-    assert "?" not in webview_falso.windows[0].url and webview_falso.windows[0].url.count("#") == 1      # a «?» breaks file:// URLs in WebView2
 
 
-def test_close_window_only_closes_the_one_asked_and_never_the_main(webview_falso):
-    api = crear_api_prueba()
-    principal = VentanaFalsa("Visor de rutas – Fiber Budget", "x")
-    webview_falso.windows.append(principal)
-    api._ventana = principal
-    api.abrir_ventana("diagrama", {"nombre": "MF A"})
-    api.abrir_ventana("diagrama", {"nombre": "MF B"})
-    a, b = webview_falso.windows[1:]
-    assert api.cerrar_ventana(a.title) == {"ok": True}
-    assert a.destruida and not b.destruida and not principal.destruida
-    api.cerrar_ventana(principal.title)
-    assert not principal.destruida                                                                          # the main window is never closed from a page
 
 
 # ---------------------------------------------------------------------------- página

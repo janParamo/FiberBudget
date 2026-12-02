@@ -245,43 +245,9 @@ def test_budget_history_lists_and_opens_the_viewer_files(tmp_path, monkeypatch):
 
 # --------------------------------------------------------------------------- modo remoto
 
-from test_visor_api import JAN, _api_remota, entorno  # noqa: E402,F401  (fixture of the /visor/* API)
+from test_visor_api import JAN, entorno  # noqa: E402,F401  (fixture of the /visor/* API)
 
 
-def test_remote_history_uses_ids_and_address_search_counts_for_the_limit(base_redes, con_redes, entorno, monkeypatch, tmp_path):
-    from openpyxl import Workbook
-
-    from visor_rutas.redes.api import ServicioRedes
-    main, visor_api, cliente, salida, _ = entorno
-    carpeta = salida / "visor"
-    carpeta.mkdir(parents=True, exist_ok=True)
-    libro = Workbook()
-    libro.active.title = "Presupuesto"
-    libro.active["H20"], libro.active["I20"] = "TOTAL", 99.5
-    libro.save(carpeta / "Cliente_Remoto_12.136400_-86.251400_20261009-080000.xlsx")
-
-    lista = cliente.get("/visor/presupuestos", headers=JAN).json()["presupuestos"]
-    assert lista[0]["archivo"] == "remoto:Cliente_Remoto_12.136400_-86.251400_20261009-080000"
-    assert str(salida) not in str(lista)                                  # no server paths
-    remota = _api_remota(main, tmp_path)
-    abierto = remota.abrir_presupuesto_guardado(lista[0]["archivo"])
-    assert abierto["ok"] and abierto["resultado"]["archivo"].startswith("remoto:")
-    assert abierto["resultado"]["resumen"]["totales"][0]["valor"] == 99.5
-    assert remota.abrir_presupuesto_guardado("remoto:../x")["ok"] is False
-    assert cliente.get("/visor/presupuestos/no_existe", headers=JAN).json()["ok"] is False
-
-    servicio = ServicioRedes(conectar=lambda: db.conectar(params=base_redes[1]))
-    monkeypatch.setattr(visor_api, "_servicio_redes", servicio)
-    monkeypatch.setattr(proyectos, "geocodificar", lambda con, actor, texto: {"resultados": []})
-    from visor_rutas.redes import api as api_redes
-    monkeypatch.setitem(api_redes.METODOS, "geocodificar", proyectos.geocodificar)
-    monkeypatch.setenv("VISOR_RATE_LIMIT_PER_HOUR", "1")
-    try:
-        assert cliente.post("/visor/redes/geocodificar", json={"args": {"texto": "Metrocentro"}}, headers=JAN).status_code == 200
-        assert cliente.post("/visor/redes/geocodificar", json={"args": {"texto": "otra"}}, headers=JAN).status_code == 429
-        assert cliente.post("/visor/redes/proyectos", json={"args": {}}, headers=JAN).status_code == 200   # no limit
-    finally:
-        servicio.cerrar()
 
 
 # --------------------------------------------------------------------------- clientes del proyecto

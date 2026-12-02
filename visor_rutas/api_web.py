@@ -21,9 +21,13 @@ import io
 import json
 import logging
 import re
+import threading
+import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 import anyio
 from fastapi import APIRouter, Request
@@ -68,8 +72,9 @@ METODOS_WEB: dict[str, Metodo] = {
     # --- routes and budgets
     "calcular": Metodo(TODOS, google=True), "calcular_con_ruta": Metodo(TODOS, google=True), "estimar_presupuesto": Metodo(TODOS, google=True),
     "medir_ruta": Metodo(TODOS), "generar_presupuesto": Metodo(TODOS, google=True, propio=True, auditar="presupuesto_generado"),
+    "subir_excel_editado": Metodo(TODOS - {"prueba"}, auditar="excel_editado_subido"),            # the role «prueba» only reads
     "historial_presupuestos": Metodo(TODOS), "abrir_presupuesto_guardado": Metodo(TODOS), "hoja_excel": Metodo(TODOS), "pdf_presupuesto": Metodo(TODOS),
-    "guardar_como": Metodo(TODOS, propio=True),
+    "guardar_como": Metodo(TODOS, propio=True), "preparar_descarga": Metodo(TODOS, propio=True),
     "redactar_fusion": Metodo(CON_PRUEBA), "exportar_fusion": Metodo(PERSONAL),
     # --- uploads, bulk coordinates and PDFs (each person's own)
     "subir_iniciar": Metodo(TODOS), "subir_parte": Metodo(TODOS), "subir_fin": Metodo(TODOS, auditar="archivo_subido"),
@@ -168,9 +173,56 @@ def _generar_presupuesto(usuario: dict[str, Any], api: Any, campos: Any) -> dict
     return api.generar_presupuesto(campos, _dueno={"usuario_id": usuario["id"], "nombre": usuario.get("nombre") or ""})
 
 
-def _descarga(nombre: str, tipo: str, crudo: bytes) -> dict[str, Any]:
-    """What the browser downloads: the adapter saves it with this name."""
-    return {"ok": True, "descarga": {"nombre": nombre, "tipo": tipo, "base64": base64.b64encode(crudo).decode("ascii")}, "ruta": nombre}
+# --------------------------------------------------------------------------- descargas
+# What the page «saves» (Excel, PDF, images, backups) is kept here for a few minutes and downloaded from /descargas/<token> as a NORMAL file (Content-Disposition:
+# attachment): the browser lists it in its downloads. A file made in the page with a blob did not always reach the downloads of the browser on a plain-http address.
+TTL_DESCARGA_S = 600
+MAX_DESCARGAS_POR_PERSONA = 20
+MAX_BYTES_DESCARGAS = 300 * 1024 * 1024
+_descargas: dict[str, dict[str, Any]] = {}
+_candado_descargas = threading.Lock()
+
+
+def _limpiar_descargas(ahora: float) -> None:
+    for token in [t for t, d in _descargas.items() if ahora - d["creada"] > TTL_DESCARGA_S]:
+        del _descargas[token]
+
+
+def _descarga(usuario: dict[str, Any], nombre: str, tipo: str, crudo: bytes) -> dict[str, Any]:
+    """Keeps the file for this person and answers with its address; the adapter makes the browser go to it."""
+    if not crudo:
+        return {"ok": False, "error": "El archivo está vacío"}
+    ahora = time.time()
+    with _candado_descargas:
+        _limpiar_descargas(ahora)
+        propias = sorted((t for t, d in _descargas.items() if d["dueno"] == usuario["id"]), key=lambda t: _descargas[t]["creada"])
+        for viejo in propias[:max(0, len(propias) - MAX_DESCARGAS_POR_PERSONA + 1)]:
+            del _descargas[viejo]
+        while _descargas and sum(len(d["crudo"]) for d in _descargas.values()) + len(crudo) > MAX_BYTES_DESCARGAS:
+            del _descargas[min(_descargas, key=lambda t: _descargas[t]["creada"])]
+        token = uuid.uuid4().hex
+        _descargas[token] = {"dueno": usuario["id"], "nombre": nombre, "tipo": tipo, "crudo": crudo, "creada": ahora}
+    return {"ok": True, "descarga": {"nombre": nombre, "tipo": tipo, "url": f"/descargas/{token}"}, "ruta": nombre}
+
+
+TIPOS_ARCHIVO = {"kmz": "application/vnd.google-earth.kmz", "geojson": "application/geo+json", "json": "application/json", "sql": "application/sql",
+                 "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "zip": "application/zip"}
+MAX_ARCHIVO_PREPARADO = 60 * 1024 * 1024
+
+
+def _preparar_descarga(usuario: dict[str, Any], api: Any, nombre: Any, datos: Any, tipo: Any) -> dict[str, Any]:
+    """A file the page made (a KMZ / GeoJSON export, a backup, a zip): base64 in, a download address out. Only the types of the network module."""
+    if tipo not in TIPOS_ARCHIVO:
+        return {"ok": False, "error": "Tipo de archivo no permitido"}
+    try:
+        crudo = base64.b64decode(str(datos or ""), validate=False)
+    except ValueError:
+        return {"ok": False, "error": "El archivo no es válido"}
+    if len(crudo) > MAX_ARCHIVO_PREPARADO:
+        return {"ok": False, "error": "El archivo es demasiado grande"}
+    limpio = _nombre_seguro(nombre, "archivo")
+    sufijo = f".{tipo}"
+    return _descarga(usuario, limpio if limpio.lower().endswith(sufijo) else limpio + sufijo, TIPOS_ARCHIVO[tipo], crudo)
 
 
 def _nombre_seguro(nombre: Any, defecto: str) -> str:
@@ -185,9 +237,9 @@ def _guardar_como(usuario: dict[str, Any], api: Any, archivo: Any, tipo: Any = "
             r = api.pdf_presupuesto(str(archivo))
             if not r.get("ok"):
                 return r
-            return _descarga(r["nombre"], "application/pdf", base64.b64decode(r["base64"]))
+            return _descarga(usuario, r["nombre"], "application/pdf", base64.b64decode(r["base64"]))
         xlsx = presupuesto_visor.archivo_del_visor(str(archivo), (".xlsx",))
-        return _descarga(xlsx.name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx.read_bytes())
+        return _descarga(usuario, xlsx.name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx.read_bytes())
     except FileNotFoundError as exc:
         return {"ok": False, "error": str(exc)}
 
@@ -200,14 +252,14 @@ def _guardar_imagen(usuario: dict[str, Any], api: Any, nombre: Any, datos: Any, 
             return {"ok": False, "error": "La imagen del diagrama no es válida"}
         limpio = _nombre_seguro(nombre, "Diagrama logico")
         if tipo != "pdf":
-            return _descarga(limpio + ".png", "image/png", crudo)
+            return _descarga(usuario, limpio + ".png", "image/png", crudo)
         from PIL import Image
         salida = io.BytesIO()
         with Image.open(io.BytesIO(crudo)) as imagen:
             hoja = Image.new("RGB", imagen.size, "white")
             hoja.paste(imagen, mask=imagen.convert("RGBA").split()[-1])
             hoja.save(salida, "PDF", resolution=150, title=limpio)
-        return _descarga(limpio + ".pdf", "application/pdf", salida.getvalue())
+        return _descarga(usuario, limpio + ".pdf", "application/pdf", salida.getvalue())
     except Exception as exc:                                              # noqa: BLE001
         log.exception("Web: image export failed")
         return {"ok": False, "error": f"No se pudo exportar ({type(exc).__name__}: {exc})"}
@@ -228,7 +280,7 @@ def _planificacion_acceso(usuario: dict[str, Any], api: Any) -> dict[str, Any]:
 
 PROPIOS: dict[str, Callable[..., dict[str, Any]]] = {
     "preferencias": _preferencias, "guardar_preferencias": _guardar_preferencias, "capas_estado": _capas_estado, "guardar_capas_estado": _guardar_capas_estado,
-    "redes": _redes, "generar_presupuesto": _generar_presupuesto, "guardar_como": _guardar_como, "guardar_imagen": _guardar_imagen,
+    "redes": _redes, "generar_presupuesto": _generar_presupuesto, "guardar_como": _guardar_como, "guardar_imagen": _guardar_imagen, "preparar_descarga": _preparar_descarga,
     "planificacion_acceso": _planificacion_acceso, "estado": _estado,
 }
 assert {n for n, m in METODOS_WEB.items() if m.propio} == set(PROPIOS), "cada método «propio» de la lista debe tener su función"
@@ -301,6 +353,8 @@ def _detalle(nombre: str, args: list[Any]) -> dict[str, Any]:
         return {k: str(c.get(k))[:120] for k in ("ticket_id", "client_name", "client_code", "coordenada") if c.get(k)}
     if nombre == "masivas_iniciar":
         return {"nombre": str(args[0])[:120] if args else "", "puntos": len(args[1]) if len(args) > 1 and isinstance(args[1], list) else 0}
+    if nombre == "subir_excel_editado":
+        return {"archivo": Path(str(args[0])).name[:160] if args else ""}
     if nombre == "subir_fin":
         return {"subida": str(args[0])[:40] if args else ""}
     if nombre == "redes" and len(args) > 1 and isinstance(args[1], dict):
@@ -350,6 +404,23 @@ def pagina_visor() -> str:
 @router.get("/", include_in_schema=False)
 async def inicio() -> Response:
     return HTMLResponse(pagina_visor(), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/descargas/{token}", include_in_schema=False)
+async def descargar(token: str, request: Request) -> Response:
+    """A file prepared for this person (their session): a normal download, with its name. Someone else's token, or an old one, is a 404."""
+    usuario = getattr(request.state, "usuario", None)
+    if usuario is None:
+        return JSONResponse({"ok": False, "error": "unauthorized", "detail": "Inicie sesión"}, status_code=401)
+    with _candado_descargas:
+        _limpiar_descargas(time.time())
+        d = _descargas.get(token)
+    if d is None or d["dueno"] != usuario["id"]:
+        return JSONResponse({"ok": False, "error": "Not Found"}, status_code=404)
+    ascii_ = re.sub(r"[^A-Za-z0-9._ -]", "_", d["nombre"]) or "archivo"
+    return Response(d["crudo"], media_type=d["tipo"], headers={
+        "Content-Disposition": f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(d['nombre'])}",
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/estatico/{relativa:path}", include_in_schema=False)

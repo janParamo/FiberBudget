@@ -1,4 +1,4 @@
-"""Despliegue en la VM (fase 7): lo que se puede comprobar sin la VM. El compose publica solo el 5730 y nunca PostgreSQL, los logs rotan, hay límites de memoria, los scripts
+"""Despliegue en la VM (fase 7): lo que se puede comprobar sin la VM. El compose publica solo el puerto de la aplicación (80) y nunca PostgreSQL, los logs rotan, hay límites de memoria, los scripts
 (respaldo diario de 7 días y actualizar.sh) funcionan (con un `docker` de mentira), nada del código ni de la configuración trae IPs, contraseñas o rutas de Windows, y no
 queda nada de ngrok ni de Cloudflare."""
 import os
@@ -21,9 +21,10 @@ def _compose() -> dict:
 
 
 # --------------------------------------------------------------------------- compose y Dockerfile
-def test_only_the_port_5730_is_published_and_postgresql_never():
+def test_only_the_port_of_the_app_is_published_and_it_is_never_the_ssh_one_and_never_postgresql():
     servicios = _compose()["services"]
-    assert servicios["app"]["ports"] == ["${ESCUCHAR_EN:-0.0.0.0}:${PUERTO:-5730}:5730"]
+    assert servicios["app"]["ports"] == ["${ESCUCHAR_EN:-0.0.0.0}:${PUERTO:-80}:5730"]          # outside: 80 (the 5730 of the host is the SSH); inside the container: 5730
+    assert "PUERTO=80" in (RAIZ / "docker" / "env.ejemplo").read_text(encoding="utf-8")
     assert "ports" not in servicios["db"]                                    # Docker skips ufw: PostgreSQL publishes nothing (the line to open it stays commented)
     texto = (RAIZ / "docker-compose.yml").read_text(encoding="utf-8")
     assert not re.search(r"^\s*ports:.*5432", texto, re.M) and re.search(r"^\s*#\s*ports: \[\"127\.0\.0\.1:5432:5432\"\]", texto, re.M)
@@ -186,4 +187,4 @@ def test_the_update_script_asks_for_the_right_things_and_explains_the_way_back()
     for pieza in ("git pull --ff-only", "respaldo_diario.sh", "docker compose build", "docker compose up -d", "/health", "visor_rutas.redes.migrar", "git checkout", "--sin-pull", "--sin-respaldo"):
         assert pieza in texto, pieza
     assert texto.index("respaldo_diario.sh") < texto.index("docker compose build") < texto.index("docker compose up -d")      # backup first, then build, then restart
-    assert "5730" in texto and "ngrok" not in texto
+    assert "PUERTO" in texto and "ngrok" not in texto

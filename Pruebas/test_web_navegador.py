@@ -5,10 +5,12 @@ import asyncio
 import contextlib
 import json
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -99,6 +101,10 @@ def test_login_then_the_viewer_works_in_a_real_browser(mundo):
             # ---- what does not apply to the web is hidden; the session menu is there
             assert await p.evaluar("getComputedStyle(document.querySelector('[data-vista=configuracion].menu-item')).display") == "none"
             assert await p.evaluar("!!document.getElementById('menu-salir') && !!document.querySelector('.menu-sesion a[href=\"/cuenta\"]')")
+            # ---- the Excel is edited on the PC: «Subir Excel editado» is there (only in the web) and «Abrir en Excel» says it is a download
+            assert await p.evaluar("document.getElementById('vp-subir-excel').hidden") is False
+            assert await p.evaluar("document.getElementById('vp-abrir-excel').textContent") == "Descargar para editar"
+            assert await p.evaluar("document.getElementById('vp-excel-archivo').accept") == ".xlsx"
             # ---- clipboard: with navigator.clipboard (it only exists with https or localhost) and without it (http://10.0.40.154:5730)
             await p.evaluar("window.__orden = []; document.execCommand = (c) => { window.__orden.push([c, document.activeElement && document.activeElement.tagName]); return true; }")
             await p.evaluar("Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true})")
@@ -108,9 +114,10 @@ def test_login_then_the_viewer_works_in_a_real_browser(mundo):
             await p.evaluar("document.execCommand = () => false")
             assert (await p.evaluar("window.pywebview.api.copiar('x')"))["ok"] is False        # the browser refuses: the page is told
             # ---- downloads instead of the Windows save dialog
-            await p.evaluar("window.__bajadas = []; HTMLAnchorElement.prototype.click = function () { window.__bajadas.push([this.download, this.href.slice(0, 5)]); }")
+            carpeta = Path(tempfile.mkdtemp(prefix="bajadas_"))
+            await p.enviar("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(carpeta), eventsEnabled=True)
             assert await p.evaluar("window.pywebview.api.guardar_archivo('Respaldo mufa', btoa('hola'), 'json')") == {"ok": True, "ruta": "Respaldo mufa.json"}
-            assert await p.evaluar("window.__bajadas") == [["Respaldo mufa.json", "blob:"]]
+            assert _esperar_archivo(carpeta, "Respaldo mufa.json") == b"hola"                                    # it reached the downloads of the browser
             # ---- the preferences are of this person (the server keeps them)
             assert (await p.evaluar("window.pywebview.api.guardar_preferencias({menu_plegado: true})"))["ok"]
             assert (await p.evaluar("window.pywebview.api.preferencias()"))["preferencias"] == {"menu_plegado": True}
@@ -131,6 +138,16 @@ async def _con_gesto(p, js: str):
     """Runs `js` as if it came from a click (the browser only lets a page open a window when the person acted: it is what the real button gives)."""
     r = await p.enviar("Runtime.evaluate", expression=js, awaitPromise=True, returnByValue=True, userGesture=True)
     return r["result"].get("value")
+
+
+def _esperar_archivo(carpeta: Path, nombre: str, segundos: int = 15) -> bytes | None:
+    limite = time.time() + segundos
+    while time.time() < limite:
+        f = carpeta / nombre
+        if f.is_file() and not any(carpeta.glob("*.crdownload")):
+            return f.read_bytes()
+        time.sleep(0.3)
+    return None
 
 
 def _destino(cdp: int, contiene: str, segundos: int = 20) -> dict | None:
@@ -176,6 +193,10 @@ def test_the_windows_of_a_diagram_a_mufa_and_a_zone_open_in_their_own_browser_wi
             for tipo, params in (("mufa", "{nombre: 'MF Centro', id: 7}"), ("esquema", "{nombre: 'Zona Norte', id: 3}")):
                 assert (await _con_gesto(p, f"window.visor.abrirVentana('{tipo}', {params})"))["ok"] is True
                 assert _destino(CDP, f"ventana={tipo}") is not None, tipo
+            # two mufas with the same name are two windows (the id is in the name of the window)
+            assert (await _con_gesto(p, "window.visor.abrirVentana('mufa', {nombre: 'MF Centro', id: 8})"))["ok"] is True
+            assert _destino(CDP, "ventana=mufa&nombre=MF+Centro&id=8") is not None
+            await asyncio.sleep(1.0)                                                    # let the browser register the new window before counting
             # and the same window is not opened twice: the browser brings the first one forward (same window name)
             antes = len([o for o in json.load(urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json")) if o["type"] == "page"])
             await _con_gesto(p, "window.visor.abrirVentana('diagrama', {nombre: 'MF Centro', indice: 0})")
@@ -185,3 +206,57 @@ def test_the_windows_of_a_diagram_a_mufa_and_a_zone_open_in_their_own_browser_wi
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))
+
+
+def _ip_de_esta_pc() -> str | None:
+    """The address of this PC in its network (not 127.x): the page is then served from an origin that is NOT «secure», like http://10.0.40.154."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+        return None if ip.startswith("127.") else ip
+    except OSError:
+        return None
+
+
+@pytest.mark.skipif(_ip_de_esta_pc() is None, reason="necesita una IP de red")
+def test_the_downloads_of_the_budget_reach_the_browser_also_from_a_plain_http_address(mundo, tmp_path):
+    """The case that failed on the VM: the page is served from http://<IP> (not a secure origin) and «Guardar Excel / PDF como…» said it saved but nothing reached the
+    downloads. Here the same: the app listens on the IP of this PC and the browser enters through it."""
+    import threading
+    import uvicorn
+    ip = _ip_de_esta_pc()
+    from test_campo_pwa import _puerto_libre
+    puerto = _puerto_libre()
+    servidor = uvicorn.Server(uvicorn.Config(mundo.app, host=ip, port=puerto, log_level="warning", lifespan="off"))
+    hilo = threading.Thread(target=servidor.run, daemon=True)
+    hilo.start()
+    for _ in range(100):
+        if servidor.started:
+            break
+        time.sleep(0.1)
+
+    async def correr():
+        base = f"http://{ip}:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.getElementById('form')", 20)
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa", 40)
+            assert await p.evaluar("window.isSecureContext") is False                                               # as on the VM
+            carpeta = Path(tempfile.mkdtemp(prefix="bajadas_"))
+            await p.enviar("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(carpeta), eventsEnabled=True)
+            png = "data:image/png;base64,iVBORw0KGgo=" + "A" * 40
+            r = await _con_gesto(p, f"window.pywebview.api.guardar_imagen('Diagrama prueba', 'data:image/png;base64,' + btoa('\\x89PNG\\r\\n\\x1a\\n' + '0'.repeat(40)), 'png')")
+            assert r == {"ok": True, "ruta": "Diagrama prueba.png"}
+            contenido = _esperar_archivo(carpeta, "Diagrama prueba.png")
+            assert contenido is not None and contenido.startswith(b"\x89PNG")
+            # a file the page makes (an export or a backup) comes down the same way
+            assert await p.evaluar("window.pywebview.api.guardar_archivo('Respaldo', btoa('hola'), 'json')") == {"ok": True, "ruta": "Respaldo.json"}
+            assert _esperar_archivo(carpeta, "Respaldo.json") == b"hola"
+
+    try:
+        asyncio.run(correr())
+    finally:
+        servidor.should_exit = True
+        hilo.join(10)

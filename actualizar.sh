@@ -53,7 +53,7 @@ VERSION="${AHORA}" docker compose up -d --remove-orphans
 
 paso "Esperando a que conteste"
 HOST="$(valor_env ESCUCHAR_EN)"; [ -n "$HOST" ] && [ "$HOST" != "0.0.0.0" ] || HOST="127.0.0.1"
-PUERTO="$(valor_env PUERTO)"; PUERTO="${PUERTO:-5730}"
+PUERTO="$(valor_env PUERTO)"; PUERTO="${PUERTO:-80}"
 listo=0
 for i in $(seq 1 60); do
     if curl -fsS "http://$HOST:$PUERTO/health" > /dev/null 2>&1; then listo=1; break; fi

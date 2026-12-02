@@ -1,19 +1,13 @@
-"""Cargas grandes por el tunel: el servicio comprime sus respuestas JSON (compresion_json.py) y el visor reintenta lo que solo lee (visor_rutas/remoto.py).
-
-Una carga grande (Mis lugares ~1 MB) se cortaba a mitad de camino por ngrok y el visor decia «No se pudo conectar con el servidor».
-"""
+"""Cargas grandes: el servicio comprime sus respuestas JSON (compresion_json.py), para que no se corten a mitad de camino."""
 import asyncio
 import gzip
 import json
 
 import pytest
-import requests
 
 import main  # noqa: F401  (before the fixtures: visor_api reads the environment on import)
 from compresion_json import GzipJson
 from test_visor_api import JAN, entorno  # noqa: F401  (fixture)
-from visor_rutas import remoto
-from visor_rutas.remoto import ErrorRemoto, ProveedorRemoto
 
 
 # --------------------------------------------------------------------------- the compression
@@ -77,7 +71,7 @@ def test_the_service_answers_compressed_json_and_the_client_reads_it_without_not
     assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"                                   # TestClient (httpx) opens it as requests does
     sin = cliente.get("/openapi.json", headers={"Accept-Encoding": "identity"})
     assert sin.status_code == 200 and "content-encoding" not in sin.headers and sin.json() == r.json()
-    pequena = cliente.get("/visor/info", headers={**JAN, "Accept-Encoding": "gzip"})                              # under 1 KB it is not worth compressing
+    pequena = cliente.get("/health", headers={"Accept-Encoding": "gzip"})                                         # under 1 KB it is not worth compressing
     assert pequena.status_code == 200 and "content-encoding" not in pequena.headers and isinstance(pequena.json(), dict)
 
 
@@ -112,77 +106,10 @@ def _proveedor(sesion):
     return ProveedorRemoto("https://servidor.example", "clave", sesion=sesion)
 
 
-def test_a_get_is_tried_three_times_and_a_write_only_twice(sin_esperas):
-    s = Sesion(fallos=2)
-    assert _proveedor(s)._json("GET", "/visor/info")["ok"] and s.llamadas == 3                                  # the third one went through
-    s = Sesion(fallos=3)
-    with pytest.raises(ErrorRemoto, match="No se pudo conectar"):
-        _proveedor(s)._json("GET", "/visor/info")
-    assert s.llamadas == 3
-    s = Sesion(fallos=2)
-    assert _proveedor(s).redes("guardar_lugar", {"x": 1})["ok"] is False and s.llamadas == 2                    # a write: not repeated more than twice
 
 
-def test_the_network_calls_that_only_read_are_tried_three_times(sin_esperas):
-    for metodo in ("lugares", "estado", "cambios_kmz", "estilos_kmz"):
-        s = Sesion(fallos=2)
-        r = _proveedor(s).redes(metodo)
-        assert r["ok"] is True and s.llamadas == 3, metodo
-    assert "guardar_lugar" not in remoto.LECTURAS_REDES and "guardar_usuario" not in remoto.LECTURAS_REDES and "eliminar_lugar" not in remoto.LECTURAS_REDES
 
 
-def test_a_gateway_error_of_the_tunnel_is_also_retried(sin_esperas):
-    class Pasarela:
-        llamadas = 0
-
-        def request(self, metodo, url, **kw):
-            Pasarela.llamadas += 1
-
-            class R:
-                status_code = 502 if Pasarela.llamadas < 3 else 200
-                headers: dict = {}
-
-                def json(_):
-                    return {"ok": True}
-            return R()
-
-    assert _proveedor(Pasarela())._json("GET", "/visor/info")["ok"] and Pasarela.llamadas == 3
 
 
 # --------------------------------------------------------------------------- the connections: few at a time, kept and reused
-
-def test_the_viewer_keeps_its_connections_and_sends_only_a_few_calls_at_a_time(sin_esperas):
-    """When it opens it asks for dozens of things at once; every one used to open its own connection and the tunnel cut the bursts (SSLError in the log)."""
-    import threading
-    import time as tiempo
-
-    proveedor = ProveedorRemoto("https://servidor.example", "clave")
-    adaptador = proveedor._sesion.get_adapter("https://servidor.example/visor/info")
-    assert adaptador._pool_maxsize == remoto.CONEXIONES_GUARDADAS and adaptador._pool_connections == 2           # kept open and reused, not thrown away at 10
-
-    class Cuenta:
-        """A session that counts how many calls are inside at the same time."""
-        dentro = maximo = 0
-        lock = threading.Lock()
-
-        def request(self, metodo, url, **kw):
-            with Cuenta.lock:
-                Cuenta.dentro += 1
-                Cuenta.maximo = max(Cuenta.maximo, Cuenta.dentro)
-            tiempo.sleep(0.05)
-            with Cuenta.lock:
-                Cuenta.dentro -= 1
-
-            class R:
-                status_code = 200
-                headers: dict = {}
-
-                def json(_):
-                    return {"ok": True}
-            return R()
-
-    p = _proveedor(Cuenta())
-    hilos = [threading.Thread(target=lambda: p._json("GET", "/visor/info")) for _ in range(30)]
-    [h.start() for h in hilos]
-    [h.join() for h in hilos]
-    assert 1 <= Cuenta.maximo <= remoto.MAX_SIMULTANEAS, Cuenta.maximo                                              # 30 at once ask, never more than a few go

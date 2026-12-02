@@ -2428,6 +2428,29 @@
     renderEstimacion();
   }
 
+  // Web version: the Excel is edited on the person's PC, where the server cannot see it. «Subir Excel editado» sends it back and replaces the one of the budget, so the sheets
+  // shown and the PDF (made on the server) come out with the changes.
+  function conectarSubirExcel() {
+    if (!window.FiberWeb) return;
+    const boton = $("vp-subir-excel"), entrada = $("vp-excel-archivo");
+    boton.hidden = false;
+    boton.addEventListener("click", () => { if (pres.actual) entrada.click(); });
+    entrada.addEventListener("change", async () => {
+      const archivo = entrada.files[0];
+      entrada.value = "";
+      if (!archivo || !pres.actual) return;
+      const destino = pres.actual.archivo;
+      aviso(`Subiendo ${archivo.name}…`, "cargando");
+      const subida = await Redes.subirArchivo(archivo, (p) => aviso(`Subiendo ${archivo.name}… ${p} %`, "cargando"));
+      if (!subida.ok) { aviso(subida.error, "error"); return; }
+      let r;
+      try { r = await api.subir_excel_editado(destino, subida.id); } catch (e) { r = { ok: false, error: String(e) }; }
+      if (!r.ok) { aviso(r.error, "error"); return; }
+      await refrescarPresupuesto();                                  // the server has a new version: the sheets, the totals and the PDF are redrawn
+      aviso("Excel actualizado: las hojas y el PDF salen con sus cambios", "ok");
+    });
+  }
+
   // ------------------------------------------------------------------ eventos de la interfaz
   function conectarEventos() {
     $("generar").addEventListener("click", generar);
@@ -2507,7 +2530,7 @@
       const quitar = e.target.closest("[data-quitar-medida]");
       if (quitar) quitarMedida(Number(quitar.dataset.quitarMedida));
       if (e.target.closest("[data-desmarcar-postes]")) desmarcarPostes();
-      if (e.target.closest("a[href]")) e.preventDefault();     // never navigate away from the viewer
+      if (e.target.closest("a[href]:not([download])")) e.preventDefault();     // never navigate away from the viewer (a link with «download» only saves a file: the web version uses it)
     }, true);   // capture: Leaflet stops click propagation inside popups and controls
     // Our own right-click menu replaces the browser's (except in text fields, to paste).
     document.addEventListener("contextmenu", (e) => {
@@ -2561,6 +2584,7 @@
     if (iniciado || !window.pywebview || !window.pywebview.api) return;
     iniciado = true;
     api = window.pywebview.api;
+    conectarSubirExcel();
     if (window.Tema) window.Tema.iniciar(api);              // dark or light, as chosen in Configuración (tema.js)
     if (window.EditarRuta) {
       window.EditarRuta.iniciar({

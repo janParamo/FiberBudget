@@ -291,15 +291,48 @@ def test_the_status_bar_says_the_files_are_on_the_server(web):
     assert r["modo"] == "remoto" and r["ok"]
 
 
-def test_a_downloaded_file_comes_back_to_be_saved_by_the_browser_and_there_is_no_folder_to_open(web):
+def test_a_file_is_a_real_download_with_its_name_for_the_person_who_asked_and_nobody_else(web, entorno):
     import base64
     cliente, *_ = web
-    ana = cliente("ana", "editor")
+    ana, luis = cliente("ana", "editor"), cliente("luis", "editor")
     png = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 30).decode()
     r = _llamar(ana, "guardar_imagen", "Mufa: A/B", png, "png").json()
-    assert r["ok"] and r["descarga"]["nombre"] == "Mufa_ A_B.png" and base64.b64decode(r["descarga"]["base64"]).startswith(b"\x89PNG")
+    assert r["ok"] and r["descarga"]["nombre"] == "Mufa_ A_B.png" and r["descarga"]["url"].startswith("/descargas/") and "base64" not in r["descarga"]
+    bajada = ana.get(r["descarga"]["url"])
+    assert bajada.status_code == 200 and bajada.content.startswith(b"\x89PNG") and bajada.headers["content-type"] == "image/png"
+    assert bajada.headers["content-disposition"].startswith('attachment; filename="Mufa_ A_B.png"') and "filename*=UTF-8''Mufa_%20A_B.png" in bajada.headers["content-disposition"]
+    assert bajada.headers["cache-control"] == "no-store" and bajada.headers["x-content-type-options"] == "nosniff"
+    assert luis.get(r["descarga"]["url"]).status_code == 404                                       # someone else's file: it does not exist
+    main, *_ = entorno
+    anonimo = TestClient(main.app, follow_redirects=False)
+    assert anonimo.get(r["descarga"]["url"]).status_code in (401, 303)                              # not without a session
+    assert ana.get("/descargas/" + "0" * 32).status_code == 404 and ana.get("/descargas/../main.py").status_code == 404
+    import io
+
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new("RGBA", (40, 30), (200, 30, 30, 255)).save(buffer, "PNG")
+    real = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+    pdf = _llamar(ana, "guardar_imagen", "Diagrama lógico", real, "pdf").json()                                       # one page PDF made with Pillow
+    assert pdf["ok"] and pdf["descarga"]["nombre"] == "Diagrama lógico.pdf" and ana.get(pdf["descarga"]["url"]).content.startswith(b"%PDF")
     assert _llamar(ana, "guardar_imagen", "x", "data:image/png;base64,AAAA", "png").json()["ok"] is False        # not a real PNG
     assert _llamar(ana, "guardar_como", "../../etc/passwd", "xlsx").json()["ok"] is False                       # only files of the visor's folder
+
+
+def test_the_files_the_page_makes_go_through_the_server_and_old_ones_are_forgotten(web, monkeypatch):
+    import base64
+    cliente, *_ = web
+    ana = cliente("ana", "administrador")
+    datos = base64.b64encode(b'{"respaldo": true}').decode()
+    r = _llamar(ana, "preparar_descarga", "respaldo_redes_2026-12-01", datos, "json").json()
+    assert r["ok"] and r["descarga"]["nombre"] == "respaldo_redes_2026-12-01.json" and ana.get(r["descarga"]["url"]).content == b'{"respaldo": true}'
+    assert _llamar(ana, "preparar_descarga", "x", datos, "exe").json()["ok"] is False                             # only the types of the network module
+    assert _llamar(ana, "preparar_descarga", "x", "", "json").json()["ok"] is False                               # not empty
+    for _ in range(api_web.MAX_DESCARGAS_POR_PERSONA + 5):                                                          # a person keeps the last ones only
+        ultimo = _llamar(ana, "preparar_descarga", "otro", datos, "json").json()["descarga"]["url"]
+    assert ana.get(r["descarga"]["url"]).status_code == 404 and ana.get(ultimo).status_code == 200
+    monkeypatch.setattr(api_web, "TTL_DESCARGA_S", 0)
+    assert ana.get(ultimo).status_code == 404                                                                         # and after the time they are gone
 
 
 def test_the_planning_app_is_of_this_same_server_and_needs_no_key(web):
@@ -357,3 +390,73 @@ def test_the_desktop_viewer_still_finds_the_local_code_when_it_imports_ventana_w
     r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.'); from visor_rutas import ventana_web; print('LOCAL', ventana_web.LOCAL_DISPONIBLE)"],
                        cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True, timeout=120)
     assert "LOCAL True" in r.stdout, r.stdout + r.stderr[-500:]
+
+
+def test_the_hourly_limit_of_google_queries_applies_to_everybody_but_the_super_administrator(web, monkeypatch):
+    cliente, _, visor_api = web
+    monkeypatch.setenv("VISOR_RATE_LIMIT_PER_HOUR", "2")
+    visor_api.limitador.reiniciar()
+    ana, jan = cliente("ana", "editor"), cliente("jan", "super_administrador")
+    estados = [_llamar(ana, "calcular_con_ruta", 12.13, -86.25, [], 0).status_code for _ in range(4)]
+    assert estados[:2] != [429, 429] and 429 in estados[2:]                                  # the third consultation of the hour is refused
+    assert all(_llamar(jan, "calcular_con_ruta", 12.13, -86.25, [], 0).status_code != 429 for _ in range(6))     # the super administrator has no limit
+
+
+def test_a_person_cannot_make_the_server_convert_files_by_path(web):
+    cliente, *_ = web
+    ana = cliente("ana", "editor")
+    r = _llamar(ana, "pdf_convertir", [], [], {"archivos": ["C:/Windows/win.ini", "/etc/passwd"], "carpetas": ["/"]}).json()
+    assert r["ok"] is False and "rutas" in r["error"]                                      # paths written by the person are never read by the server
+    assert _llamar(ana, "pdf_convertir", ["../../etc/passwd.xlsx"], []).json()["ok"] is False
+    assert _llamar(ana, "pdf_convertir", ["C:/Windows/win.ini"], []).json()["ok"] is False
+
+
+def _subir(c, nombre, crudo):
+    import base64
+    id_ = _llamar(c, "subir_iniciar", nombre, len(crudo)).json()["id"]
+    assert _llamar(c, "subir_parte", id_, 0, base64.b64encode(crudo).decode()).json()["ok"]
+    assert _llamar(c, "subir_fin", id_).json()["ok"]
+    return id_
+
+
+def test_the_excel_edited_on_the_pc_goes_back_up_and_the_budget_changes(web, entorno):
+    """In the desktop viewer the program saw the edits in the Excel it had opened. In the browser the file is edited on the PC: «Subir Excel editado» sends it back, it
+    replaces the Excel of the budget (so the sheets and the PDF made on the server have the changes), and only a real budget Excel of an existing budget is accepted."""
+    import io
+
+    from openpyxl import Workbook, load_workbook
+    from test_visor_api import CAMPOS
+    cliente, servicio, _ = web
+    ana, luis, prueba = cliente("ana", "editor"), cliente("luis", "editor"), cliente("probadora", "prueba")
+    r = _llamar(ana, "generar_presupuesto", CAMPOS).json()
+    assert r["ok"], r
+    archivo = r["resultado"]["archivo"]
+    from pathlib import Path
+    servidor = Path(archivo)
+    antes = _llamar(ana, "abrir_presupuesto_guardado", archivo).json()["resultado"]["version"]
+    libro = load_workbook(servidor)
+    libro["Presupuesto"]["E1"] = "EDITADO POR LA PERSONA"
+    buffer = io.BytesIO()
+    libro.save(buffer)
+    editado = buffer.getvalue()
+    # a pdf made before the edit must not survive it
+    servidor.with_suffix(".pdf").write_bytes(b"%PDF viejo")
+    ok = _llamar(ana, "subir_excel_editado", archivo, _subir(ana, "editado.xlsx", editado)).json()
+    assert ok["ok"] and ok["version"] != antes
+    assert load_workbook(servidor)["Presupuesto"]["E1"].value == "EDITADO POR LA PERSONA" and not servidor.with_suffix(".pdf").exists()
+    abierto = _llamar(ana, "abrir_presupuesto_guardado", archivo).json()["resultado"]
+    assert abierto["version"] == ok["version"]                                                    # the page sees a new version and redraws
+    assert "EDITADO POR LA PERSONA" in _llamar(ana, "hoja_excel", archivo, "Presupuesto", True).json()["html"]
+    acciones = servicio.con_conexion(lambda con: [f["accion"] for f in con.execute("SELECT accion FROM redes.auditoria").fetchall()])
+    assert "excel_editado_subido" in acciones
+    # what is refused, with a sentence
+    otro = Workbook()
+    otro.active.title = "Hoja1"
+    b2 = io.BytesIO()
+    otro.save(b2)
+    assert "no es de un presupuesto" in _llamar(ana, "subir_excel_editado", archivo, _subir(ana, "otro.xlsx", b2.getvalue())).json()["error"].lower()
+    assert "no es un excel" in _llamar(ana, "subir_excel_editado", archivo, _subir(ana, "falso.xlsx", b"no soy un excel")).json()["error"].lower()
+    assert _llamar(ana, "subir_excel_editado", "../../etc/passwd.xlsx", _subir(ana, "x.xlsx", editado)).json()["ok"] is False        # only budgets of the visor's folder
+    assert _llamar(ana, "subir_excel_editado", "no_existe.xlsx", _subir(ana, "y.xlsx", editado)).json()["ok"] is False
+    assert _llamar(luis, "subir_excel_editado", archivo, _subir(ana, "z.xlsx", editado)).json()["ok"] is False                           # nor with someone else's upload
+    assert _llamar(prueba, "subir_excel_editado", archivo, "x").status_code == 403                                                        # the read-only role does not write

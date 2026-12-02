@@ -25,21 +25,18 @@
   }
 
   // ---------------------------------------------------------------- descargas (en lugar de «Guardar como…»)
-  function descargar(nombre, tipo, base64) {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: tipo || "application/octet-stream" }));
+  // El servidor guarda el archivo unos minutos y lo sirve en /descargas/<clave> como una descarga normal (Content-Disposition: attachment): el navegador la
+  // pone en su lista de descargas. (Un archivo armado en la página con un blob no siempre llegaba a las descargas con una dirección http sin cifrar.)
+  function irADescarga(url, nombre) {
     const a = document.createElement("a");
     a.href = url; a.download = nombre; a.style.display = "none";
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   /** The answer of a server call that carries a file: the browser downloads it and the page gets {ok, ruta: name}. */
   function conDescarga(r) {
-    if (r && r.ok && r.descarga) { descargar(r.descarga.nombre, r.descarga.tipo, r.descarga.base64); return { ok: true, ruta: r.descarga.nombre }; }
+    if (r && r.ok && r.descarga) { irADescarga(r.descarga.url, r.descarga.nombre); return { ok: true, ruta: r.descarga.nombre }; }
     return r;
   }
-  const TIPOS = { kmz: "application/vnd.google-earth.kmz", geojson: "application/geo+json", json: "application/json", sql: "application/sql",
-                  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", zip: "application/zip" };
 
   // ---------------------------------------------------------------- portapapeles: navigator.clipboard solo existe con HTTPS o localhost; si no, un textarea oculto y execCommand
   async function copiar(texto) {
@@ -113,15 +110,7 @@
     campo_detener: campoDetener,
     abrir_ventana: abrirVentana,
     cerrar_ventana: () => { window.close(); return Promise.resolve({ ok: true }); },
-    guardar_archivo: async (nombre, datos, tipo) => {
-      if (!TIPOS[tipo]) return { ok: false, error: "Tipo de archivo no permitido" };
-      if (!datos) return { ok: false, error: "El archivo está vacío" };
-      const limpio = String(nombre || "archivo").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 120) || "archivo";
-      const sufijo = "." + tipo;
-      const final = limpio.toLowerCase().endsWith(sufijo) ? limpio : limpio + sufijo;
-      descargar(final, TIPOS[tipo], datos);
-      return { ok: true, ruta: final };
-    },
+    guardar_archivo: async (nombre, datos, tipo) => conDescarga(await llamar("preparar_descarga", [nombre, datos, tipo])),
     guardar_como: async (archivo, tipo) => conDescarga(await llamar("guardar_como", [archivo, tipo || "xlsx"])),
     abrir_excel: async (archivo) => { const r = conDescarga(await llamar("guardar_como", [archivo, "xlsx"])); return r.ok ? { ok: true } : r; },
     guardar_imagen: async (nombre, datos, tipo) => conDescarga(await llamar("guardar_imagen", [nombre, datos, tipo || "png"])),
@@ -141,6 +130,8 @@
       + " .menu-sesion a, .menu-sesion button { all: unset; cursor:pointer; padding:5px 8px; border-radius:6px; color: inherit; opacity:.85; }"
       + " .menu-sesion a:hover, .menu-sesion button:hover { background: rgba(127,127,127,.2); opacity:1; }";
     document.head.appendChild(estilo);
+    const abrir = document.getElementById("vp-abrir-excel");                  // in the browser «open in Excel» is a download: edit it on the PC and upload it again
+    if (abrir) { abrir.textContent = "Descargar para editar"; abrir.title = "Descarga el Excel. Edítelo en su PC y súbalo con «Subir Excel editado» para que el PDF salga con sus cambios"; }
     const pie = document.querySelector(".menu-pie");
     if (pie && !document.querySelector(".menu-sesion")) {
       const caja = document.createElement("div");

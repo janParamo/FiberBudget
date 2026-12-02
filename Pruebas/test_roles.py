@@ -120,50 +120,7 @@ def test_the_lists_only_name_methods_that_exist_and_prueba_reads_what_it_names()
     assert not (escrituras & PERMITIDOS_GUEST), sorted(escrituras & PERMITIDOS_GUEST)
 
 
-# --------------------------------------------------------------------------- the endpoints of the service
-
-@pytest.mark.parametrize("metodo,ruta,guest,prueba", [
-    ("GET", "/visor/info", True, True), ("GET", "/visor/red/postes", True, True), ("GET", "/visor/kmz/arbol", True, True), ("GET", "/visor/mufa/12", True, True),
-    ("GET", "/visor/diagramas/buscar", True, True), ("GET", "/visor/presupuestos", True, True), ("GET", "/visor/archivo/x.xlsx", True, True), ("POST", "/visor/ruta", True, True), ("POST", "/visor/ruta_editada", True, True), ("POST", "/visor/estimacion", True, True), ("POST", "/visor/medicion", True, True),
-    ("POST", "/visor/presupuesto", True, True), ("POST", "/visor/masivas/leer", True, True), ("POST", "/visor/masivas/iniciar", True, True), ("POST", "/visor/redes/estado", True, True),
-    ("GET", "/visor/tickets", False, True), ("GET", "/visor/tickets/carpeta/instalaciones", False, True), ("GET", "/visor/tickets/55/historial", False, True),
-    ("POST", "/visor/fusion/exportar", False, False), ("POST", "/visor/fusion/redactar", False, True), ("POST", "/visor/otra_cosa", False, False), ("DELETE", "/visor/presupuestos/x", False, False),
-])
-def test_what_guest_and_prueba_may_call_in_the_service(metodo, ruta, guest, prueba):
-    assert visor_api.permitido("guest", metodo, ruta) is guest, ("guest", metodo, ruta)
-    assert visor_api.permitido("prueba", metodo, ruta) is prueba, ("prueba", metodo, ruta)
-    for rol in ("super_administrador", "administrador", "editor", "lector", None):
-        assert visor_api.permitido(rol, metodo, ruta) is True                                              # the others are decided by the network module and each function
-
-
-def test_the_service_refuses_what_the_role_does_not_allow_and_a_deactivated_user(entorno, monkeypatch):
-    _, _, cliente, _, _ = entorno
-    roles = {"jan": "guest"}
-    monkeypatch.setattr(visor_api, "rol_de_persona", lambda persona: roles.get(persona))
-    assert cliente.get("/visor/info", headers=JAN).status_code == 200                                      # guest: the map
-    r = cliente.get("/visor/tickets", headers=JAN)
-    assert r.status_code == 403 and "guest" in r.json()["detail"]                                          # guest: no tickets
-    assert cliente.post("/visor/fusion/exportar", json={}, headers=JAN).status_code == 403
-    roles["jan"] = "prueba"
-    assert cliente.get("/visor/info", headers=JAN).status_code == 200
-    assert cliente.post("/visor/fusion/exportar", json={}, headers=JAN).status_code == 403 and "prueba" in cliente.post("/visor/fusion/exportar", json={}, headers=JAN).json()["detail"]
-    roles["jan"] = "administrador"
-    assert cliente.get("/visor/info", headers=JAN).status_code == 200
-
-
-def test_the_super_administrator_has_no_hourly_limit_and_the_others_keep_it(entorno, monkeypatch):
-    _, _, cliente, _, _ = entorno
-    monkeypatch.setenv("VISOR_RATE_LIMIT_PER_HOUR", "2")
-    roles = {"jan": "super_administrador"}
-    monkeypatch.setattr(visor_api, "rol_de_persona", lambda persona: roles.get(persona))
-    visor_api.limitador.reiniciar()
-    cuerpo = {"texto": "12.1364, -86.2514"}
-    assert [cliente.post("/visor/ruta", json=cuerpo, headers=JAN).status_code for _ in range(6)] == [200] * 6      # far past the limit of 2
-    assert visor_api.limitador._consultas.get("jan") is None                                                   # not even counted
-    roles["jan"] = "administrador"
-    codigos = [cliente.post("/visor/ruta", json=cuerpo, headers=JAN).status_code for _ in range(3)]
-    assert codigos == [200, 200, 429]                                                                          # any other role is limited as before
-    visor_api.limitador.reiniciar()
+# --------------------------------------------------------------------------- the role of a person
 
 
 def test_the_role_is_asked_to_the_database_cached_and_forgotten_when_a_role_changes(monkeypatch):

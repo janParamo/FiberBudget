@@ -123,14 +123,6 @@ def test_configuracion_usa_las_mismas_capas_que_el_resto(web):
     json.dumps(cfg)
 
 
-def test_copiar_reporta_el_error_sin_romper(web, monkeypatch):
-    def ocupado(texto):
-        raise OSError("El portapapeles está ocupado por otro programa")
-
-    monkeypatch.setattr(web, "copiar_al_portapapeles", ocupado)
-    assert web.Api().copiar("x") == {"ok": False, "error": "No se pudo copiar: El portapapeles está ocupado por otro programa"}
-    monkeypatch.setattr(web, "copiar_al_portapapeles", lambda texto: None)
-    assert web.Api().copiar("x") == {"ok": True}
 
 
 def test_html_carga_solo_librerias_locales(web):

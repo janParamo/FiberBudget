@@ -114,39 +114,6 @@ def planificar(base: Path, archivos: list[str], carpetas_pedidas: list[str]) -> 
     return list(trabajos.values())
 
 
-def planificar_externo(archivos: list[str], carpetas_elegidas: list[str]) -> list[tuple[str | None, Path, Path]]:
-    """The same plan for files and folders chosen in the file explorer (anywhere in this computer; the key is None).
-    A file: its PDF next to it. A folder: its Excel files go to `pdf/` inside it, those of its `aprobados` / `desaprobados` subfolders to
-    `aprobados_pdf` / `desaprobados_pdf` next to them, and those of any other subfolder to a `pdf/` inside that subfolder."""
-    trabajos: dict[Path, tuple[str | None, Path, Path]] = {}
-
-    def libros(directorio: Path) -> list[Path]:
-        return sorted(p for p in directorio.glob("*.xlsx") if p.is_file() and not p.name.startswith("~$") and p.name != "Resumen.xlsx")
-    for pedido in archivos:
-        ruta = Path(str(pedido))
-        if ruta.suffix.lower() != ".xlsx" or ruta.name.startswith("~$") or not ruta.is_file():
-            raise ValueError(f"No es un presupuesto de Excel que exista: {ruta.name or pedido}")
-        trabajos.setdefault(ruta.resolve(), (None, ruta.resolve(), ruta.resolve().parent))
-    for pedido in carpetas_elegidas:
-        carpeta = Path(str(pedido))
-        if not carpeta.is_dir():
-            raise ValueError(f"No es una carpeta que exista: {pedido}")
-        carpeta = carpeta.resolve()
-        subcarpetas = [d for d in sorted(carpeta.iterdir()) if d.is_dir() and not d.name.lower().endswith("pdf")]
-        for directorio in [carpeta] + subcarpetas:
-            if directorio == carpeta:
-                destino = carpeta / CARPETA_PLANA
-            elif directorio.name in GRUPOS:
-                destino = carpeta / f"{directorio.name}_pdf"
-            else:
-                destino = directorio / CARPETA_PLANA
-            for libro in libros(directorio):
-                trabajos.setdefault(libro.resolve(), (None, libro.resolve(), destino))
-    if not trabajos:
-        raise ValueError("No hay presupuestos de Excel en lo que eligió")
-    if len(trabajos) > MAX_ARCHIVOS:
-        raise ValueError(f"Hasta {MAX_ARCHIVOS} presupuestos por vez (eligió {len(trabajos)})")
-    return list(trabajos.values())
 
 
 class Trabajo:

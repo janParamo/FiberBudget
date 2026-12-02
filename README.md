@@ -1,6 +1,6 @@
 # Fiber Budget Service
 
-> **Despliegue en la VM (versión web, `http://10.0.40.154:5730`, login, respaldos, `actualizar.sh`): [`DESPLIEGUE.md`](DESPLIEGUE.md).**
+> **Despliegue en la VM (versión web, `http://10.0.40.154`, login, respaldos, `actualizar.sh`): [`DESPLIEGUE.md`](DESPLIEGUE.md).**
 
 FastAPI service that receives a ticket from n8n, finds the connection point (nearest
 mufa or reserva in the KMZ data, backed by the Visio network), gets the street route
@@ -33,8 +33,8 @@ fiber_budget/
 ├── red_fibra/            # Visio importer, SQLite copy, PostgreSQL publisher,
 │                         # reporte_emparejamiento.py (KMZ mufas vs Visio, Excel for Planta Externa)
 ├── Dockerfile, docker-compose.yml, docker/, actualizar.sh   # Run the service in a container on a Linux VM (DESPLIEGUE.md, docker/LEEME.md)
-├── herramientas/         # Support scripts, not part of the service: build_visor.bat + empaquetar_visor.py + instalador_visor.iss
-│                         # (VisorRutas.exe / .zip), respaldo_diario.sh (daily pg_dump, 7 days), verificar_campo.py,
+├── herramientas/         # Support scripts, not part of the service:
+│                         # respaldo_diario.sh (daily pg_dump, 7 days), verificar_campo.py,
 │                         # cargar_kmz.py (KMZ -> red_puntos / red_lineas), almacen_sincronizar.py (files <-> database)
 ├── datos/                # Everything that is not code and is not published (see datos/LEEME.md): kmz/, visio/ (the original diagrams),
 │                         # rutas_de_fusion/, campo/ (photos) and cache/ (odg, diagramas, kmz, iconos_google; refilled from the database)
@@ -82,8 +82,8 @@ python -m uvicorn main:app --host 127.0.0.1 --port 5730 --workers 1 --proxy-head
 
 On Windows (a development PC), use `start_service.bat`; it activates `.venv`, reads `API_HOST` and
 `API_PORT` of the `.env` and starts one Uvicorn worker. On the server (the VM) the service runs in Docker
-and listens on `0.0.0.0:5730` (`ESCUCHAR_EN` / `PUERTO` of the `.env`): the people enter from the browser, through the VPN, at
-`http://<IP of the VM>:5730` and sign in with their user and password. See [`DESPLIEGUE.md`](DESPLIEGUE.md). There is no tunnel of any kind.
+and publishes port 80 of its IP (`ESCUCHAR_EN` / `PUERTO` of the `.env`; 5730 is the SSH of the VM): the people enter from the browser, through the VPN, at
+`http://<IP of the VM>` and sign in with their user and password. See [`DESPLIEGUE.md`](DESPLIEGUE.md). There is no tunnel of any kind.
 The service validates credentials at startup and removes expired Excel files and maps without deleting the ticket idempotency index.
 Application logs rotate at 5 MB with three backups in `LOG_FILE`. Restart the service after changing code or `.env`;
 `business_rules.yaml` is read on every request.
@@ -442,68 +442,17 @@ Response (illustrative structure; prices and totals are calculated by Excel):
 Errors use `{"error": "...", "detail": "..."}`. For example, a 401 response is
 `{"error": "unauthorized", "detail": "Invalid or missing X-API-Key"}`.
 
-## Visor de rutas (escritorio)
+## Visor de rutas (web)
 
-Programa local de Windows para ver en un mapa la ruta que usaría el presupuesto y, desde el
-menú ☰, generar presupuestos para revisarlos. La interfaz es HTML + Leaflet dentro de una
-ventana **pywebview** (motor WebView2 de Windows); la ventana Tkinter anterior queda como
-respaldo. No usa el servidor FastAPI, puertos ni navegador externo: funciona con la API
-encendida o apagada. Los presupuestos del visor se guardan solo en `output/visor/`, **nunca**
-en `budget_index.json` ni en el resto de `output/`, y no se envían a nadie. Consulta las bases
-(KMZ/PostGIS y Visio) y Google Directions con las credenciales del mismo `.env`.
+Se usa desde el navegador, con usuario y contraseña (`http://<IP de la VM>`; despliegue en [`DESPLIEGUE.md`](DESPLIEGUE.md)). Muestra en un mapa la ruta que usaría el presupuesto
+y, desde el menú ☰, genera presupuestos, lotes de coordenadas, el módulo de redes, tickets y planificación. El programa de escritorio (`VisorRutas.exe`, pywebview, la ventana
+Tkinter) y su modo remoto **ya no existen**.
 
-Todo el código está en `visor_rutas/` y **no modifica** los archivos del servicio: llama a
-sus funciones (`main._resolver_conexion`, `main._traffic_origin`, `main._origen_block`,
-`db.*`, `routing.get_route`, `presupuesto.*`) con las mismas reglas de `business_rules.yaml`.
-El conteo de mufas intervenidas, que en `main.py` está dentro de la generación del
-presupuesto, está copiado en `visor_rutas/calculo.py`; la prueba
-`test_visor_da_las_mismas_cantidades_que_el_presupuesto` avisa si alguna vez difieren.
-
-```
-visor_rutas/
-├── __main__.py      # arranque: ventana web, o Tkinter si falla (o con --tk); log en logs/visor.log
-├── calculo.py       # calcular_ruta(lat, lon) -> dict, sin interfaz
-├── fusion.py        # ruta de fusión (OLT -> mufas -> conexión) y diagrama_svg()/diagrama_png() con LibreOffice
-├── presupuesto_visor.py  # presupuestos del visor con main._generar_presupuesto_con: formulario,
-│                         # estimación, output/visor, caché de rutas de Google, resumen del Excel
-├── excel_html.py    # hoja del Excel generado -> tabla HTML (valores, nunca fórmulas)
-├── ventana_web.py   # ventana pywebview + Api para JavaScript (modo local, o remoto con remoto.py)
-├── remoto.py        # ProveedorRemoto: los mismos métodos de Api, pedidos a /visor/* por la red interna
-├── config_visor.py  # %APPDATA%\VisorRutas\config.json: modo, URL y clave (cifrada con DPAPI)
-├── remoto_main.py   # arranque de VisorRutas.exe (siempre remoto; avisa si falta WebView2)
-├── kmz_capas.py     # KMZ de la red -> caché del panel Lugares (python -m visor_rutas.kmz_capas)
-├── (la caché del KMZ está en datos/cache/kmz/: se genera sola; datos de la empresa, no va en el .exe)
-├── redes/           # módulo de Proyectos y Diagramación de Redes (esquema `redes`; ver abajo)
-├── ventana.py       # ventana Tkinter + tkintermapview (respaldo)
-└── web/
-    ├── visor.html   # estructura: menú lateral, mapa, panel Lugares, panel de resumen, vistas, barra inferior
-    ├── visor.css
-    ├── visor.js     # mapa, capas, íconos, resumen, historial, medición
-    ├── menu.js      # menú lateral: vistas con íconos, contraer a solo íconos
-    ├── lugares.js   # panel Lugares: árbol del KMZ, capas, buscador, troncales, secciones propias
-    ├── mapa/        # módulos del mapa (visor v2): capas_visor.js = "Mapa base" y "Capas del visor"; coordenadas.js, buscador.js, pin.js = buscador de coordenadas con pincho
-    ├── lugares/     # Mis lugares (visor v2): iconos.js, dialogo.js, dibujar_red.js, mis_lugares.js (+ mis_lugares.css); barra_herramientas.js está en mapa/
-    ├── redes/       # vistas del módulo de redes (comun.js, usuarios.js, redes.css)
-    └── lib/         # copias LOCALES (sin CDN), con sus licencias MIT:
-        ├── leaflet/            # Leaflet 1.9.4 (js, css, imágenes)
-        ├── markercluster/      # leaflet.markercluster 1.5.3
-        └── polylinedecorator/  # leaflet-polylinedecorator 1.6.0
-Visor de rutas.bat   # lanzador sin consola (pythonw.exe -m visor_rutas)
-```
-
-`visor.html` se abre desde disco (`file://`, sin servidor ni puertos) y solo carga
-librerías de `web/lib/`, así funciona aunque la red corporativa bloquee los CDN. JavaScript
-llama a Python con `window.pywebview.api.calcular(texto)`; pywebview ejecuta cada llamada en
-su propio hilo, por eso la ventana no se congela mientras se calcula. La validación de la
-coordenada y todo el cálculo siguen en Python (`calculo.py`).
-
-**Menú lateral** (`web/menu.js`): siempre visible a la izquierda, con ícono y texto. «‹» lo
-contrae a solo íconos y «›» lo vuelve a expandir; el estado se recuerda en
-`%APPDATA%\VisorRutas\preferencias.json` (pywebview corre en modo privado y no guarda el
-`localStorage`). Opciones: **Mapa**, **Presupuestos** (la vista "Generar presupuesto"),
-**Proyectos**, **Problemas**, **Pendientes**, **Usuarios**, **Backup** y **Configuración**. La
-opción activa se resalta. Las de fases todavía no hechas salen en gris con "Pronto" ("Próximamente"
-al pasar el mouse). Abajo se ve el usuario identificado del módulo de redes.
+- `visor_rutas/ventana_web.py`: la clase `Api`, con la lógica de cada acción (se llama desde `api_web.py`, no desde una ventana).
+- `visor_rutas/api_web.py`: `POST /api/<método>` con lista blanca y rol mínimo por método, `GET /` (la página), `/estatico/*` y `/descargas/<clave>`.
+- `visor_rutas/web/adaptador_web.js`: ofrece a la página el mismo `window.pywebview.api` que usaba el escritorio y resuelve en el navegador lo que era de Windows:
+  las ventanas aparte del diagrama Visio, de la mufa y del esquema de zona son ventanas del navegador; «Guardar como» es una descarga; copiar usa el portapapeles con plan B para `http`.
+- `visor_rutas/auth.py`, `web_auth.py`: usuarios, contraseñas, sesiones, bloqueo y auditoría.
 
 ### Los archivos viven en la base (almacén)
 
@@ -826,92 +775,7 @@ Dentro de cada mufa (fase 3): splitters con OLT, puerto OLT y potencia; la salid
 
 **Pruebas** (`Pruebas/test_redes_base.py`, `test_redes_proyectos.py`, `test_redes_editor.py`, `test_redes_mufa.py`, `test_redes_trazado.py`, `test_redes_diagrama.py`, `test_redes_fase7.py`, `test_redes_seccion8.py`, `test_redes_visio_modelo.py`): usan una base temporal `redes_pruebas_<pid>_<azar>` en el PostgreSQL local, que se crea y se borra en cada corrida. Nunca tocan `Presupuesto_visio`: el código se niega a borrar cualquier base cuyo nombre no empiece por `redes_pruebas`. Sin PostgreSQL esas pruebas se saltan.
 
-**Instalar** (una vez, sin permisos de administrador):
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install pywebview tkintermapview
-```
-
-pywebview usa el motor **WebView2** (viene con Windows 10/11 actualizados y con Edge). Si
-pywebview no está instalado o WebView2 falla, el visor anota el motivo en `logs/visor.log` y
-abre la ventana Tkinter.
-
-**Abrir:** doble clic en `Visor de rutas.bat`, o desde la carpeta del proyecto
-`.\.venv\Scripts\pythonw.exe -m visor_rutas`. Para forzar la ventana Tkinter:
-`.\.venv\Scripts\pythonw.exe -m visor_rutas --tk`.
-
-**Acceso directo en el Escritorio:** clic derecho en `Visor de rutas.bat` → *Mostrar más
-opciones* → *Enviar a* → *Escritorio (crear acceso directo)*. Para cambiar el ícono: clic
-derecho en el acceso directo → *Propiedades* → *Cambiar icono…*.
-
-**Uso (ventana web):**
-- **Barra inferior:** pegue la coordenada del cliente (`12.153328, -86.263438`; también con
-  espacio o punto y coma) y presione Enter o *Generar ruta*. Python valida que esté dentro de
-  Nicaragua y avisa si latitud y longitud parecen invertidas; el mensaje sale en rojo. Mientras
-  calcula se muestra "Calculando…" y el botón queda desactivado. El botón ▾ (o la flecha ↓)
-  muestra las últimas 10 coordenadas (solo mientras el visor está abierto). *Limpiar* borra la
-  ruta y el resumen.
-- **Capas** (un solo panel: las secciones *Mapa base* y *Capas del visor* arriba del árbol de
-  **Lugares**; ya no hay un recuadro flotante aparte): *Satélite* = Esri World Imagery +
-  nombres de calles Esri World Transportation; *Calles* = Esri World Street Map. Casillas
-  (con la casilla de tres estados del encabezado) para mostrar u ocultar: postes existentes,
-  postes nuevos, mufas en ruta, mufas intervenidas, nodos Visio cercanos, camino de la fibra,
-  mufa buscada, mis medidas y la red Visio completa. Las que se llenan con un cálculo quedan
-  **deshabilitadas, con un tooltip** ("se llena al generar una ruta / al buscar una mufa / al
-  medir en el mapa") hasta que haya algo que mostrar; las dos de *Red Visio* indican su zoom
-  mínimo (12). Los botones **＋ / −** del zoom están abajo a la derecha y se corren a la
-  izquierda cuando el panel derecho está abierto; la pestaña *Lugares ›* (panel plegado) ya
-  no queda tapada. Los `z-index` de todo lo que flota sobre el mapa están en una sola tabla
-  (variables `--z-*` al inicio de `visor.css`).
-- **Mapa:** ruta amarilla con borde oscuro y flechas de la conexión hacia el cliente (naranja
-  punteada si es aproximada); acometida al cliente en verde punteado (desde 1 m, igual que
-  el mapa del Excel). Punto de conexión = pin verde y cliente = pin rojo, con el nombre
-  siempre visible; mufas en ruta = naranja; mufas intervenidas = naranja con borde grueso;
-  nodos Visio = rombo azul; postes existentes = blanco; postes nuevos = gris (agrupados al
-  alejar el zoom). Al pasar el mouse se ve el nombre; con clic, un popup con tipo, distancia,
-  notas, coordenada y *Copiar coordenada*. Al generar, el zoom abarca todos los elementos.
-  La leyenda (abajo a la izquierda) se pliega con un clic.
-- **Postes nuevos que ya existen:** clic en un poste nuevo (gris) lo marca como existente
-  (blanco con borde verde, pasa a la capa *Postes existentes*); otro clic lo vuelve a nuevo, y
-  *Desmarcar todos* en la tarjeta *Postes* los restablece. Cada marca baja en 1 la instalación
-  de poste nuevo (y el material POSTE 8 MTRS) y sube en 1 los postes existentes; el herraje no
-  cambia porque el total de postes es el mismo. El presupuesto aproximado se recalcula solo
-  y *Generar presupuesto* aplica las marcas si la coordenada del formulario es la de la ruta del
-  mapa. Las marcas viajan como metros de la ruta y el servicio solo acepta las que coinciden
-  con un poste nuevo de esa ruta (las demás se avisan y se cobran como nuevas). Los postes
-  extra por esquina no tienen posición y no se pueden marcar. `POST /presupuesto` (n8n) no
-  cambia.
-- **Panel de resumen** (derecha, **oculto hasta que haya un resultado**: se abre solo al generar
-  una ruta, al buscar una mufa o al terminar una medida; 300 px de ancho, se redimensiona
-  arrastrando su borde y se contrae con ❯ a una pestaña lateral; *Limpiar* lo cierra si no queda
-  nada que mostrar): avisos en amarillo, punto de conexión
-  (nombre, tipo, fuente, distancia lineal, "Validar en campo"), distancia por ruta, acometida,
-  reserva y metraje final, tipo de cable, postes existentes y nuevos, mufas intervenidas (lista
-  y fuente), origen de tráfico (nodo OLT, MF, confianza, camino), nodos Visio cercanos y mis
-  medidas. *Copiar resumen* copia todo en texto plano.
-- **Clic derecho en el mapa:** *Usar esta coordenada* (llena el campo), *Copiar coordenada*
-  y *Medir desde aquí*.
-- **Medir:** botón *📏 Medir* (o *Medir desde aquí*). Cada clic agrega un punto; mientras se
-  mueve el mouse se ve el tramo y el total en metros. Doble clic, Enter, clic derecho o
-  *✔ Terminar medida* terminan; Retroceso quita el último punto; Esc cancela. Los clics cerca
-  de un punto de la ruta, un poste, una mufa o un nodo se pegan a ese punto. La medida queda
-  con los metros de cada tramo y el total; con clic sobre ella se puede copiar o borrar.
-  **Varias medidas sin borrar la anterior:** mientras mide, *＋ Nueva medida* (o la tecla
-  **N**) guarda la medida en curso y empieza otra de inmediato **de otro color** (8 colores
-  que se distinguen sobre el satélite, en ciclo). Cada medida conserva su color en la línea,
-  los puntos, la etiqueta y la lista *Mis medidas* del panel (con una muestra del color y la
-  suma de todas). *Borrar medidas* las quita todas; *Limpiar* no las borra. La distancia es
-  la geodésica (haversine, la misma fórmula que usa el servicio).
-  **Metraje final y total:** al terminar una medida el visor calcula, con las reglas de negocio
-  (`business_rules.yaml`, las mismas del presupuesto), el **metraje final** (distancia + 20 % por
-  bloque de 300 m + reservas de conexión y de puntas), el cable (Flat o ADSS según el umbral), los
-  postes existentes y nuevos y, unos segundos después, el **total** (llena la misma plantilla de
-  Excel y la recalcula con LibreOffice, así que es el que daría un presupuesto con esas
-  cantidades). Se ve en la etiqueta de la línea, en el clic sobre ella y en *Mis medidas*, con
-  *Descargar Excel* y *Ver detalle*. No usa Google. Supone una conexión de cliente al final y
-  ninguna mufa intervenida (sección `visor_medicion` de `business_rules.yaml`), servicio y equipo
-  de `visor_estimacion`; es un cálculo aproximado, no enviado. Código: `visor_rutas/medicion.py`,
-  `web/mapa/medicion_total.js`; en modo remoto `POST /visor/medicion`.
+**Abrir:** desde el navegador, en `http://<IP de la VM>` (ver `DESPLIEGUE.md`). Ya no hay programa de escritorio ni ventana pywebview / Tkinter.
 
 **Menú ☰** (arriba a la izquierda; Esc o clic afuera lo cierra):
 - *Mapa y ruta*: la vista principal de siempre.
@@ -1175,89 +1039,8 @@ Pruebas:
 
 ## Visor para otros usuarios
 
-Otras personas usan el mismo visor como programa (`VisorRutas.exe`) **sin acceso a las bases
-de datos ni a Google**: su visor llama a la API del servidor por su dirección interna (`http://<IP>:5730`) y el servidor
-hace todos los cálculos con el código que ya existe. Es la forma de transición: la versión web (navegador + login) la reemplaza. **Si el servicio está
-apagado, el visor de los demás dice "No se pudo conectar con el servidor de presupuestos".**
-
-**Cómo funciona**
-- **API** (`visor_api.py`, router incluido en `main.py`; no cambia `/presupuesto`, `/origen`, la
-  respuesta de n8n ni `budget_index.json`):
-
-  | Endpoint | Qué hace | Cuenta para el límite |
-  |---|---|---|
-  | `GET /visor/info` | versión de la API, fecha de la red Visio, mapa base y opciones del formulario | no |
-  | `POST /visor/ruta` `{texto}` o `{lat, lon}` | lo mismo que *Generar ruta* (`calculo.calcular_ruta`) | sí |
-  | `POST /visor/estimacion` `{lat, lon, metraje_final_m?}` | presupuesto aproximado (`visor_estimacion`) | sí |
-  | `POST /visor/presupuesto` `{campos}` | presupuesto completo del formulario; devuelve `id` | sí |
-  | `GET /visor/archivo/{id}.xlsx` / `.pdf` | descarga, solo de `output/visor/` | no |
-  | `GET /visor/diagrama/{md5}/{pagina}` | imagen del diagrama Visio (SVG o PNG) | no |
-  | `GET /visor/red/{capa}`, `/visor/mufas?texto=`, `/visor/mufa/{id}` | capas de red, buscador y detalle de mufa | no |
-  | `GET /visor/kmz/arbol`, `/visor/kmz/capa/{id}`, `/visor/kmz/indice`, `/visor/kmz/archivo/{iconos\|fotos}/{nombre}` | panel *Lugares*: árbol, capas, índice de búsqueda, íconos y fotos de la caché del KMZ (JSON con gzip). El `.exe` los guarda en `%APPDATA%\VisorRutas\kmz_cache\<md5>` y los vuelve a pedir solo si cambia el KMZ del servidor | no |
-
-  Todos llaman a la misma clase `Api` del visor local (`ventana_web.py`, modo local), así el
-  resultado es idéntico y no hay lógica duplicada. Lo que generan va a `output/visor/` (nunca a
-  `budget_index.json`). La API guarda en memoria las rutas de Google ya pedidas (30 min): la
-  estimación después de una ruta de la misma coordenada no vuelve a llamar a Google.
-- **Seguridad:** header `X-Visor-Key`, una clave por persona, distinta de `SERVICE_API_KEY`
-  (que aquí no sirve, ni las claves del visor sirven para `/presupuesto`). Sin clave o con una
-  inválida → 401. Con `VISOR_API_KEYS` vacío, todo `/visor/*` responde 404 (desactivado).
-- **Límite:** `VISOR_RATE_LIMIT_PER_HOUR` (60) consultas por persona y hora en ruta, estimación y
-  presupuesto, para proteger la cuota de Google → 429 "Límite de 60 consultas por hora alcanzado
-  para maria; intente de nuevo en N minutos". El contador vive en memoria (se reinicia con el servicio).
-- **Log** (`logs/service.log`, logger `visor_api`): persona, endpoint, coordenada, resultado y
-  duración de cada consulta; nunca la clave.
-- **Visor:** `ventana_web.Api` funciona en modo local (como siempre) o remoto
-  (`remoto.ProveedorRemoto`, con `requests`, 1 reintento si falla la conexión, mensajes claros si
-  la API está apagada, la clave es mala o se pasó el límite). La página HTML/JS es la misma.
-  - Configuración en `%APPDATA%\VisorRutas\config.json`: modo, URL y clave, **cifrada con DPAPI**
-    (solo ese usuario de Windows en esa PC puede leerla). Menú ☰ → **Configuración**: URL, clave,
-    **Probar conexión** (`GET /visor/info`) y Guardar. En esta PC se puede elegir *Local* o
-    *Remoto*; el `.exe` siempre es remoto y la primera vez abre esta pantalla.
-  - Barra inferior (derecha): modo, servidor y fecha de la red Visio, p. ej. *Remoto ·
-    servidor · red Visio 05/10/2026*. Clic: configuración.
-  - En remoto los Excel/PDF se descargan a `%TEMP%\VisorRutas\descargas` al verlos; las hojas se
-    dibujan en la PC del usuario (`excel_html.py`), y *Abrir en Excel* abre esa copia. *Guardar
-    como…* la guarda donde el usuario quiera.
-  - Las capas de red también funcionan en remoto: cada movimiento del mapa con una capa
-    encendida es una consulta al servidor (no cuentan para el límite).
-
-**Agregar o quitar una persona** (en el `.env` de esta PC; no hace falta reiniciar el servicio):
-1. Genere una clave: `.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(24))"`
-2. Agréguela a `VISOR_API_KEYS`, con el nombre que saldrá en el log:
-   `VISOR_API_KEYS=jan:Xy3...,maria:Q9k...`
-3. Mándele a esa persona `VisorRutas.zip`, la URL (`http://<IP del servidor>:5730`) y **su** clave
-   (por un canal privado).
-4. Para quitarla, borre su `nombre:clave` de la línea; su visor empieza a recibir 401 de inmediato.
-   Para desactivar el visor remoto de todos, deje `VISOR_API_KEYS=` vacío.
-
-**Generar el .exe y el .zip** (en esta PC, sin permisos de administrador):
-1. Doble clic en `herramientas\build_visor.bat` (instala PyInstaller en el `.venv` si falta; unos 2 minutos).
-2. Resultado: `dist\VisorRutas\VisorRutas.exe` (modo `--onedir`, sin consola, con ícono) y
-   **`VisorRutas.zip`** (≈ 25 MB) en la carpeta del proyecto, con un `LEEME.txt` para la otra persona.
-3. Solo empaqueta pywebview, requests, openpyxl/Pillow y el código del visor remoto con
-   `visor_rutas\web\` (HTML, CSS, JS y Leaflet). `herramientas/empaquetar_visor.py` excluye el servicio
-   (main, db, config…), FastAPI, psycopg y lo que lee bases o `.env`, y **verifica** al final
-   que no haya ningún `.env`, base de datos, plantilla, regla de negocio ni código del servicio.
-   Si algo se coló, falla y no genera el `.zip`.
-4. Vuelva a generarlo cuando cambie el visor (HTML/JS o `remoto.py`); los cambios de la API o
-   de las reglas no lo requieren, porque se calculan en esta PC.
-
-**Instrucciones para la otra persona** (también en `LEEME.txt`):
-1. Descomprimir `VisorRutas.zip` en su carpeta de usuario (por ejemplo `C:\Users\<usuario>\VisorRutas`);
-   no hace falta ser administrador.
-2. Doble clic en `VisorRutas.exe` (opcional: *Enviar a → Escritorio (crear acceso directo)*).
-3. La primera vez: escribir la URL y su clave, **Probar conexión** y **Guardar**.
-4. Requiere Windows 10/11 con Microsoft Edge WebView2 (ya viene instalado). Si falta, el visor lo
-   avisa y ofrece abrir https://go.microsoft.com/fwlink/p/?LinkId=2124703 (se instala sin
-   administrador). Registro de errores: `%LOCALAPPDATA%\VisorRutas\visor.log`.
-
-**Probar el modo remoto en esta PC:** ☰ → Configuración → *Remoto*, URL `http://127.0.0.1:8000`
-(o la del servidor) y una clave de `VISOR_API_KEYS`; o `.venv\Scripts\python.exe -m visor_rutas.remoto_main`.
-
-Pruebas: `Pruebas/test_visor_api.py` (401/404, mismo resultado que `calcular_ruta`, 429, archivos
-solo de `output/visor`, `ProveedorRemoto` contra la API de prueba = proveedor local, log sin
-claves, clave cifrada, `/presupuesto` sin cambios).
+Todas las personas entran por el navegador con su usuario (ver «Visor de rutas (web)»). Altas, contraseñas, bloqueos y auditoría se manejan en el menú **Usuarios** (administradores).
+La app de campo y la planificación siguen usando sus claves (`CAMPO_API_KEYS`, `VISOR_API_KEYS`) o la sesión.
 
 ## Reporte de emparejamiento (Planta Externa)
 

@@ -1,9 +1,4 @@
-"""Visor de rutas de escritorio (HTML + Leaflet en pywebview; Tkinter de respaldo).
+"""Visor de rutas y módulo de redes: la lógica (Api), la interfaz web (api_web.py, web/), el login (auth.py, web_auth.py), la app de campo y la planificación.
 
-Modo local (esta PC): reutiliza las funciones del servicio de presupuestos (main.py, db.py,
-routing.py, presupuesto.py, red_fibra_pg.py, origen.py) sin modificarlas.
-Modo remoto (otras computadoras, VisorRutas.exe): pide todo a la API por la red interna (/visor/*).
-
-Arranque local: "Visor de rutas.bat", o  .venv\\Scripts\\pythonw.exe -m visor_rutas
-Arranque remoto: VisorRutas.exe (herramientas\\build_visor.bat), o  .venv\\Scripts\\python.exe -m visor_rutas.remoto_main
+La versión web se sirve desde main.py (uvicorn main:app): ver DESPLIEGUE.md. Ya no hay visor de escritorio ni modo remoto.
 """
