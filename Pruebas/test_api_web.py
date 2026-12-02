@@ -518,3 +518,55 @@ def test_the_bar_of_queries_says_what_was_used_and_what_is_left(web, con_redes, 
     assert jan.get("/auth/consultas").json() == {"ok": True, "sin_limite": True}                         # the super administrator has none
     from fastapi.testclient import TestClient
     assert TestClient(main.app).get("/auth/consultas").status_code == 401                                # and it needs a session
+
+
+# --------------------------------------------------------------------------- «Tickets»: indicators, statuses and the attachments of a ticket
+def test_the_indicators_panel_brings_what_the_web_did_even_when_kayako_cannot_be_read(web, con_redes, monkeypatch):
+    from visor_rutas import kayako
+    cliente, _, _ = web
+    ana, jan = cliente("ana", "editor"), cliente("jan", "administrador")
+    ana_id = con_redes.execute("SELECT id FROM redes.usuarios WHERE usuario = 'ana'").fetchone()["id"]
+    ahora = "(date_trunc('day', now() AT TIME ZONE 'America/Managua') AT TIME ZONE 'America/Managua')"
+    for quien, cuando in (("Ana", f"{ahora} + interval '2 hours'"), ("Ana", f"{ahora} + interval '3 hours'"), ("Jan", f"{ahora} + interval '1 hour'"),
+                          ("Ana", f"{ahora} - interval '5 hours'"), ("Jan", f"{ahora} - interval '40 days'")):                          # today x3, yesterday x1, out of the window x1
+        con_redes.execute(f"INSERT INTO redes.auditoria (usuario_id, usuario, accion, creado_en) VALUES (%s, %s, 'presupuesto_generado', {cuando})", (ana_id, quien))
+    con_redes.execute("INSERT INTO redes.auditoria (usuario_id, usuario, accion) VALUES (%s, 'Ana', 'entrada')", (ana_id,))                # other actions do not count
+    for monitor in ("KAYAKO_DB_HOST", "KAYAKO_DB_USER", "KAYAKO_DB_PASSWORD"):
+        monkeypatch.setenv(monitor, "")                                                           # Kayako is not even configured
+    r = _llamar(ana, "ticket_indicadores").json()
+    assert r["ok"] is True and r["kayako"] is None and "KAYAKO_DB_HOST" in r["kayako_error"]
+    web_ = r["web"]
+    assert web_["presupuestos"]["hoy"] == 3 and web_["presupuestos"]["ayer"] == 1 and web_["presupuestos"]["ventana"] == 4
+    assert web_["presupuestos"]["por_persona"][0] == {"nombre": "Ana", "hoy": 2, "ayer": 1, "ventana": 3} and web_["planificacion"] == {"hoy": 0, "ayer": 0}
+    # with Kayako answering, both parts come
+    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
+    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
+    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
+    monkeypatch.setattr(kayako, "indicadores", lambda *a, **k: {"ventana_dias": 30, "abiertos_hoy": {"valor": 3}, "mttr_s": {"valor": None, "error": "X"}})
+    r = _llamar(jan, "ticket_indicadores").json()
+    assert r["kayako"]["abiertos_hoy"] == {"valor": 3} and r["kayako_error"] is None and r["web"]["presupuestos"]["hoy"] == 3
+
+
+def test_the_statuses_and_the_attachments_are_for_the_staff_and_a_file_of_a_ticket_downloads(web, monkeypatch):
+    from visor_rutas import kayako
+    cliente, _, _ = web
+    ana, invitado = cliente("ana", "editor"), cliente("gus", "guest")
+    for k in ("KAYAKO_DB_HOST", "KAYAKO_DB_USER", "KAYAKO_DB_PASSWORD"):
+        monkeypatch.setenv(k, "x")
+    pdf = b"%PDF-1.4 presupuesto " * 20
+    monkeypatch.setattr(kayako, "adjunto_contenido", lambda t, a, *x, **k: ("Presupuesto FO.pdf", pdf) if (t, a) == (501, 7) else (_ for _ in ()).throw(KeyError(a)))
+    monkeypatch.setattr(kayako, "adjuntos", lambda t, *a, **k: [{"id": 7, "nombre": "Presupuesto FO.pdf", "tipo": "application/pdf", "tamano": len(pdf), "fecha": None, "en_base": True}])
+    monkeypatch.setattr(kayako, "estados_de_kayako", lambda *a, **k: ["Abierto", "Cerrado"])
+    assert _llamar(ana, "ticket_estados").json() == {"ok": True, "estados": ["Abierto", "Cerrado"]}
+    assert _llamar(ana, "ticket_adjuntos", 501).json()["adjuntos"][0]["nombre"] == "Presupuesto FO.pdf"
+    for metodo, args in (("ticket_estados", []), ("ticket_adjuntos", [501]), ("ticket_adjunto", [501, 7]), ("ticket_indicadores", [])):
+        assert _llamar(invitado, metodo, *args).status_code == 403, metodo                         # a guest does not read tickets
+    r = _llamar(ana, "ticket_adjunto", 501, 7).json()
+    assert r["ok"] and r["descarga"]["nombre"] == "Presupuesto_FO.pdf" or r["descarga"]["nombre"].endswith(".pdf")
+    bajada = ana.get(r["descarga"]["url"])
+    assert bajada.status_code == 200 and bajada.content == pdf and "attachment" in bajada.headers["content-disposition"] and bajada.headers["content-type"] == "application/pdf"
+    assert cliente("otra", "editor").get(r["descarga"]["url"]).status_code in (403, 404)         # the download is its owner's
+    assert _llamar(ana, "ticket_adjunto", 501, 99).json() == {"ok": False, "error": "Ese archivo no es de un ticket de las carpetas de Tickets"}
+    assert _llamar(ana, "ticket_adjunto", "x", 1).json()["ok"] is False
+    monkeypatch.setattr(kayako, "adjunto_contenido", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("Kayako no guarda este archivo en su base de datos (está en su disco): ábralo desde Kayako")))
+    assert "disco" in _llamar(ana, "ticket_adjunto", 501, 8).json()["error"]

@@ -116,6 +116,7 @@
     guardar_archivo: async (nombre, datos, tipo) => conDescarga(await llamar("preparar_descarga", [nombre, datos, tipo])),
     guardar_como: async (archivo, tipo) => conDescarga(await llamar("guardar_como", [archivo, tipo || "xlsx"])),
     abrir_excel: async (archivo) => { const r = conDescarga(await llamar("guardar_como", [archivo, "xlsx"])); return r.ok ? { ok: true } : r; },
+    ticket_adjunto: async (kayakoId, adjuntoId) => conDescarga(await llamar("ticket_adjunto", [kayakoId, adjuntoId])),      // a file of a ticket of Kayako: the browser downloads it
     guardar_imagen: async (nombre, datos, tipo) => conDescarga(await llamar("guardar_imagen", [nombre, datos, tipo || "png"])),
     abrir_carpeta: () => Promise.resolve(SOLO_ESCRITORIO),
     pdf_abrir_carpeta: () => Promise.resolve(SOLO_ESCRITORIO),

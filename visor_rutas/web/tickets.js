@@ -17,7 +17,7 @@
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const st = { ctx: null, tickets: [], error: "", elegido: null, coordenada: 0, cargado: 0, cargando: false, plazo: 20, textoBusqueda: "",
+  const st = { ctx: null, tickets: [], error: "", elegido: null, coordenada: 0, cargado: 0, cargando: false, plazo: 20, textoBusqueda: "", filtro: {}, contador: 0, estados: [], estadosPedidos: false, panel: { datos: null, error: "", cargado: 0, cargando: false }, adjuntos: {},
                carpeta: "presupuesto", listas: {},                          // listas: the other folders {tickets, error, cargado, cargando}
                pestanas: [], pestana: "lista", historiales: {}, firma: "" };  // pestanas: the tickets opened in their own tab {clave, carpeta, ticket, copia}; historiales: {kayakoId: {datos, error, cargado, cargando}}
   const PESTANAS_MAX = 12, HISTORIAL_FRESCO_MS = 60000;
@@ -25,11 +25,14 @@
     presupuesto: { titulo: "Tickets pendientes de presupuesto", corto: "Presup.", nota: "Tickets abiertos o en progreso de Kayako que piden un presupuesto de FO.", vacio: "No hay tickets pendientes de presupuesto" },
     incidencias_masivas: { titulo: "Incidencias masivas", corto: "Incid.", nota: "Todos los tickets de Incidencias Masivas, menos los cerrados (incluye los en progreso). Con sus comentarios y notas.", vacio: "No hay incidencias masivas sin cerrar" },
     instalaciones: { titulo: "Instalaciones", corto: "Instal.", nota: "Tickets de Instalaciones abiertos, agendados, en planificación, en progreso o en espera del cliente. Con sus comentarios y notas.", vacio: "No hay instalaciones en esos estados" },
+    indicadores: { titulo: "Indicadores de presupuestos", corto: "Panel", nota: "Los números de presupuestos de Fibra Óptica (como el tablero de Grafana) y lo que se hace con este programa.", vacio: "" },
     busqueda: { titulo: "Resultado de la búsqueda", corto: "Busq.", nota: "Los tickets que coinciden con ese número, sea cual sea su estado (también los cerrados).", vacio: "Ningún ticket coincide con ese número" },
   };
   const textoPlazo = () => (st.plazo ? ` No se muestran los de plazo mayor a ${st.plazo} días (búsquelos por su número).` : "");
   const esPresupuesto = () => st.carpeta === "presupuesto";
   const esBusqueda = () => st.carpeta === "busqueda";
+  const esIndicadores = () => st.carpeta === "indicadores";
+  const estadoElegido = (carpeta) => st.filtro[carpeta || st.carpeta] || "";
   const actual = () => (esPresupuesto() ? st : st.listas[st.carpeta] || { tickets: [], error: "", cargado: 0, cargando: false });
   const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString("es-NI", { dateStyle: "short", timeStyle: "short" }) : "—");
 
@@ -37,9 +40,9 @@
     if (st.cargando) return;
     st.cargando = true; pintar();
     let r;
-    try { r = await st.ctx.api().tickets_pendientes(); } catch (e) { r = { ok: false, error: `Los tickets no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
+    try { r = await st.ctx.api().tickets_pendientes(estadoElegido("presupuesto")); } catch (e) { r = { ok: false, error: `Los tickets no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
     st.cargando = false;
-    if (r.ok) { st.tickets = r.tickets; st.error = ""; st.cargado = Date.now(); if (r.plazo_max_dias != null) st.plazo = r.plazo_max_dias; } else { st.error = r.error; st.tickets = []; }
+    if (r.ok) { st.tickets = r.tickets; st.error = ""; st.cargado = Date.now(); if (r.plazo_max_dias != null) st.plazo = r.plazo_max_dias; if (!r.estado) st.contador = r.tickets.filter((t) => t.pendiente).length; } else { st.error = r.error; st.tickets = []; }
     pintar();
   }
 
@@ -70,19 +73,103 @@
     if (lista.cargando) return;
     lista.cargando = true; pintar();
     let r;
-    try { r = await st.ctx.api().tickets_carpeta(clave); } catch (e) { r = { ok: false, error: `Los tickets no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
+    try { r = await st.ctx.api().tickets_carpeta(clave, estadoElegido(clave)); } catch (e) { r = { ok: false, error: `Los tickets no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
     lista.cargando = false;
     if (r.ok) { lista.tickets = r.tickets; lista.error = ""; lista.cargado = Date.now(); } else { lista.error = r.error; lista.tickets = []; }
     pintar();
   }
 
   /** Reads the folder that is open (the budget one has its own read, which also feeds the badge of the menu). */
-  function recargar() { if (esPresupuesto()) cargar(); else if (esBusqueda()) buscar(st.textoBusqueda); else cargarCarpeta(st.carpeta); }
+  function recargar() {
+    if (esPresupuesto()) cargar(); else if (esBusqueda()) buscar(st.textoBusqueda); else if (esIndicadores()) cargarPanel(); else cargarCarpeta(st.carpeta);
+  }
+
+  /** The statuses of Kayako for the filter (read once, when the view is first opened). */
+  async function cargarEstados() {
+    if (st.estadosPedidos) return;
+    st.estadosPedidos = true;
+    let r;
+    try { r = await st.ctx.api().ticket_estados(); } catch (e) { r = { ok: false }; }
+    if (r && r.ok) { st.estados = r.estados; pintarFiltro(); } else { st.estadosPedidos = false; }
+  }
+
+  function pintarFiltro() {
+    const sel = $("tk-filtro-estado"), actualE = estadoElegido();
+    sel.innerHTML = '<option value="">Los habituales</option>' + st.estados.map((e) => `<option value="${esc(e)}" ${e === actualE ? "selected" : ""}>${esc(e)}</option>`).join("");
+    sel.value = actualE;
+    $("tk-filtro-caja").hidden = esBusqueda() || esIndicadores();
+  }
+
+  /** Filter the open folder by one status of Kayako (the closed ones too); «Los habituales» goes back to what the folder shows by default. */
+  function filtrarPorEstado(valor) {
+    st.filtro[st.carpeta] = valor || ""; st.elegido = null; st.coordenada = 0; st.firmaDetalle = "";
+    recargar();
+  }
+
+  // ------------------------------------------------------------------ indicadores: los números del tablero de presupuestos (Grafana) y lo que se hace con este programa
+  async function cargarPanel() {
+    const p = st.panel;
+    if (p.cargando) return;
+    p.cargando = true; pintar();
+    let r;
+    try { r = await st.ctx.api().ticket_indicadores(); } catch (e) { r = { ok: false, error: `Los indicadores no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
+    p.cargando = false;
+    if (r.ok) { p.datos = r; p.error = ""; p.cargado = Date.now(); } else { p.error = r.error; p.datos = null; }
+    pintar();
+  }
+
+  const hms = (s) => { s = Math.round(Number(s) || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+  /** One tile like Grafana's: a title, a big number (green; red for what failed) and, if that number could not be read, why. */
+  function ficha(titulo, m, opciones) {
+    const o = opciones || {}, ok = m && m.error == null && m.valor != null;
+    const valor = ok ? (o.formato ? o.formato(m.valor) : m.valor) : "—";
+    return `<div class="tk-ficha ${o.clase || ""}" title="${esc(o.ayuda || "")}"><h4>${esc(titulo)}</h4><div class="num ${o.mal && ok && Number(m.valor) > 0 ? "mal" : ""} ${o.grande ? "grande" : ""}">${esc(valor)}</div>${!ok && m && m.error ? `<p class="err">${esc(m.error)}</p>` : ""}</div>`;
+  }
+
+  function htmlPanel() {
+    const p = st.panel, d = p.datos;
+    if (p.error) return `<p class="error" style="padding:20px">${esc(p.error)}</p>`;
+    if (!d) return `<p class="nota" style="padding:24px;text-align:center">${p.cargando ? "Leyendo…" : "Sin datos"}</p>`;
+    const k = d.kayako, w = d.web, dias = k ? k.ventana_dias : 30;
+    const aviso = d.kayako_error ? `<div class="vp-avisos tk-ancho4"><b>Kayako no se pudo leer:</b> ${esc(d.kayako_error)}. Las cifras de Kayako salen vacías; lo hecho con este programa sí se muestra abajo.</div>` : "";
+    const f = (titulo, clave, o) => ficha(titulo, k ? k[clave] : { valor: null, error: null }, o);
+    const porEstado = k && k.por_estado && k.por_estado.error == null && Array.isArray(k.por_estado.valor) ? k.por_estado.valor : null;
+    const maximo = porEstado ? Math.max(1, ...porEstado.map((x) => x.n)) : 1;
+    const espec = k && k.por_especialista && k.por_especialista.error == null && Array.isArray(k.por_especialista.valor) ? k.por_especialista.valor : null;
+    const personas = w ? w.presupuestos.por_persona : [];
+    return `${aviso}
+      ${f("Presupuestos pendientes", "pendientes", { ayuda: "Tickets del departamento en estado «Abierto» (business_rules.yaml: indicadores.pendientes_estados)." })}
+      ${f("Pasados a planificación hoy", "planificacion_hoy", { ayuda: "Aproximado: tickets en estado «Planificación» con actividad hoy. Abajo, las actividades de planificación creadas desde un ticket en este programa." })}
+      ${f("Presupuestos abiertos hoy", "abiertos_hoy", { ayuda: "Tickets del departamento creados hoy." })}
+      ${f("Presupuestos atendidos hoy", "atendidos_hoy", { ayuda: "Tickets cerrados hoy (por su fecha de resolución)." })}
+      ${f("SLA aprobado", "sla_aprobado", { ayuda: `Tickets cerrados en los últimos ${dias} días que se resolvieron dentro de su vencimiento.` })}
+      ${f("SLA reprobado", "sla_reprobado", { mal: true, ayuda: `Tickets cerrados en los últimos ${dias} días que se resolvieron después de su vencimiento.` })}
+      ${f("Presupuestos abiertos ayer", "abiertos_ayer")}
+      ${f("Presupuestos atendidos ayer", "atendidos_ayer")}
+      ${f("MTTR", "mttr_s", { formato: hms, grande: true, clase: "tk-ancho2", ayuda: `Tiempo medio de resolución (desde que se abrió hasta que se cerró) de los cerrados en los últimos ${dias} días, en horas:minutos:segundos.` })}
+      <div class="tk-ficha tk-ancho2"><h4>Presupuestos por estado (creados en los últimos ${dias} días)</h4>${porEstado
+        ? (porEstado.length ? porEstado.map((x) => `<div class="tk-barra"><span>${esc(x.estado)}</span><div><i style="width:${Math.round((x.n / maximo) * 100)}%"></i></div><b>${x.n}</b></div>`).join("") : '<p class="nota">Sin tickets</p>')
+        : `<p class="err">${esc(k && k.por_estado && k.por_estado.error || "—")}</p>`}</div>
+      <div class="tk-ficha tk-ancho4"><h4>Presupuestos atendidos por especialista (hoy)</h4>${espec
+        ? (espec.length ? `<div class="tk-espec">${espec.map((x) => `<div><span>${esc(x.nombre)}</span><div class="num">${x.n}</div></div>`).join("")}</div>` : '<p class="nota" style="text-align:center">Nadie ha cerrado un presupuesto hoy</p>')
+        : `<p class="err">${esc(k && k.por_especialista && k.por_especialista.error || "—")}</p>`}</div>
+      <div class="tk-ficha tk-ancho4"><h4>Hecho con este programa (web) — presupuestos generados por persona</h4>${w ? `
+        <div class="tk-resumen-web"><div><span>Hoy</span><div class="num">${w.presupuestos.hoy}</div></div><div><span>Ayer</span><div class="num">${w.presupuestos.ayer}</div></div>
+          <div><span>Últimos ${w.ventana_dias} días</span><div class="num">${w.presupuestos.ventana}</div></div><div title="Actividades de planificación creadas desde un ticket"><span>A planificación hoy</span><div class="num">${w.planificacion.hoy}</div></div></div>
+        ${personas.length ? `<table class="tk-tabla-web"><thead><tr><th>Persona</th><th>Hoy</th><th>Ayer</th><th>${w.ventana_dias} días</th></tr></thead><tbody>${personas.map((x) => `<tr><td>${esc(x.nombre)}</td><td>${x.hoy}</td><td>${x.ayer}</td><td>${x.ventana}</td></tr>`).join("")}</tbody></table>` : '<p class="nota">Todavía no se generó ningún presupuesto en la web.</p>'}`
+        : '<p class="err">No se pudo leer lo hecho con este programa.</p>'}</div>`;
+  }
+
+  function pintarPanel() {
+    $("tk-panel").innerHTML = htmlPanel();
+    $("tk-estado").textContent = st.panel.cargando ? "Leyendo…" : st.panel.cargado ? `Actualizado ${new Date(st.panel.cargado).toLocaleTimeString("es-NI", { timeStyle: "short" })}` : "";
+  }
 
   function elegirCarpeta(clave) {
     if (!CARPETAS[clave] || clave === st.carpeta) return;
     if (clave === "busqueda") return;                                                   // only the search form goes there
     st.carpeta = clave; st.elegido = null; st.coordenada = 0; st.pestana = "lista";
+    if (esIndicadores()) { if (!st.panel.cargado) cargarPanel(); else pintar(); return; }
     const lista = esPresupuesto() ? null : st.listas[clave];
     if (!esPresupuesto() && (!lista || !lista.cargado)) cargarCarpeta(clave); else pintar();
   }
@@ -99,19 +186,21 @@
   /** The list as Kayako's own: ticket, priority (high one in red, «Nivel» in green), organization, status (yellow), subject, last activity (orange and a pink row when its due time passed),
    *  who answered last, replies and owner; the most recent activity first. */
   function pintar() {
-    const pendientes = st.tickets.filter((t) => t.pendiente).length;                // only the budget folder: the menu badge
+    const pendientes = st.contador;                                                 // only the budget folder, without a status chosen: the menu badge
     const insignia = $("tickets-contador");
     if (insignia) { insignia.hidden = !pendientes; insignia.textContent = pendientes; }
     const lista = $("tk-lista");
     if (!lista) return;
     const c = actual(), info = CARPETAS[st.carpeta];
-    $("tk-titulo").textContent = esBusqueda() ? `${info.titulo}: «${st.textoBusqueda}»` : info.titulo; $("tk-nota").textContent = info.nota + (esBusqueda() ? "" : textoPlazo());
+    $("tk-titulo").textContent = esBusqueda() ? `${info.titulo}: «${st.textoBusqueda}»` : info.titulo; $("tk-nota").textContent = esIndicadores() ? info.nota : estadoElegido() ? `Tickets en estado «${estadoElegido()}» (los ${300} con actividad más reciente; sin filtro de plazo).` : info.nota + (esBusqueda() ? "" : textoPlazo());
     $("tk-buscar-quitar").hidden = !esBusqueda();
+    pintarFiltro();
     document.querySelectorAll(".tk-carpeta").forEach((b) => { const activa = b.dataset.carpeta === st.carpeta; b.classList.toggle("activa", activa); b.setAttribute("aria-selected", activa ? "true" : "false"); });
+    if (esIndicadores()) { pintarPestanas(); pintarPanel(); return; }
     Object.entries(st.listas).forEach(([clave, l]) => { const n = $(`tk-n-${clave}`); if (n && l.cargado) { n.hidden = false; n.textContent = l.tickets.length; } });
     const nP = $("tk-n-presupuesto"); if (nP && st.cargado) { nP.hidden = !pendientes; nP.textContent = pendientes; }
     $("tk-estado").textContent = c.cargando ? "Leyendo Kayako…" : c.cargado ? `Actualizado ${new Date(c.cargado).toLocaleTimeString("es-NI", { timeStyle: "short" })}` : "";
-    const vistos = esPresupuesto() ? c.tickets.filter((t) => t.pendiente) : c.tickets;             // the ones that already have a budget are found by their number (the search)
+    const vistos = esPresupuesto() && !estadoElegido() ? c.tickets.filter((t) => t.pendiente) : c.tickets;      // the ones that already have a budget are found by their number (the search) or by their status
     const cuerpo = lista.querySelector("tbody");
     cuerpo.innerHTML = c.error ? `<tr><td colspan="9" class="error" style="padding:20px">${esc(c.error)}</td></tr>`
       : vistos.length ? vistos.map((t) => {
@@ -142,7 +231,8 @@
           + `<button type="button" class="tk-pest-x" data-cerrar="${esc(p.clave)}" aria-label="Cerrar la pestaña de ${esc(p.ticket)}" title="Cerrar">✕</button></span>`;
       }).join("");
     document.querySelector(".tk-carpetas").hidden = !enLista;
-    document.querySelector(".tk-cuerpo").hidden = !enLista;
+    document.querySelector(".tk-cuerpo").hidden = !enLista || esIndicadores();
+    $("tk-panel").hidden = !enLista || !esIndicadores();
     $("tk-pagina").hidden = enLista;
   }
 
@@ -204,6 +294,8 @@
         ${dato("Ejecutivo", t.ejecutivo)}${dato("Dueño", t.owner)}${dato("Creado", fechaHora(t.creado))}${dato("Última actividad", fechaHora(t.ultima_actividad))}
         ${dato("Último en responder", t.ultimo_respondedor)}${dato("Respuestas", String(t.respuestas ?? ""))}${t.vence ? dato("Vence", fechaHora(t.vence)) : ""}
         ${lugares.length ? `<dt>Coordenadas</dt><dd>${lugares.map((c) => esc(c)).join("<br>")}</dd>` : ""}</dl>
+      ${htmlPresupuestosApp(t)}
+      ${htmlAdjuntos(t)}
       <section class="tk-historial" data-hist="${esc(t.kayako_id)}"><h3>Historial de comentarios y notas</h3><div class="tk-hist-cuerpo"></div></section>`;
   }
 
@@ -211,6 +303,7 @@
   /** Reads the history of the tickets shown in `caja` (once; kept for a minute) and draws it where it goes. */
   function pedirHistoriales(caja) {
     caja.querySelectorAll("[data-hist]").forEach((s) => pedirHistorial(Number(s.dataset.hist)));
+    caja.querySelectorAll("[data-adj]").forEach((s) => pedirAdjuntos(Number(s.dataset.adj)));
   }
 
   async function pedirHistorial(id) {
@@ -251,6 +344,41 @@
     document.querySelectorAll(`[data-hist="${id}"] .tk-hist-cuerpo`).forEach((c) => { c.innerHTML = htmlHistorial(id); });
   }
 
+  /** The budgets this program made for the ticket (Excel files named after it), each one to download as Excel or PDF: how a closed ticket is tied to its budget. */
+  const htmlPresupuestosApp = (t) => ((t.presupuestos || []).length
+    ? `<div class="vp-avisos"><b>Presupuestos hechos con este programa para este ticket:</b><ul class="tk-lista-pres">${t.presupuestos.map((p) => `<li><span>${esc(String(p).split("/").pop())}</span>
+        <button type="button" class="btn btn-chico" data-tk="bajar" data-clave="${esc(p)}" data-tipo="xlsx">Excel</button> <button type="button" class="btn btn-chico" data-tk="bajar" data-clave="${esc(p)}" data-tipo="pdf">PDF</button></li>`).join("")}</ul></div>` : "");
+
+  /** The files attached to the ticket in Kayako (the PDF of a closed budget...): the list is read when the ticket is opened and each file is downloaded on demand. */
+  const htmlAdjuntos = (t) => `<section class="tk-adjuntos" data-adj="${esc(t.kayako_id)}"><h3>Archivos adjuntos en Kayako</h3><div class="tk-adj-cuerpo"></div></section>`;
+  const tamano = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  const esPdf = (nombre) => /[.]pdf$/i.test(String(nombre));
+
+  function htmlAdjuntosLista(id) {
+    const a = st.adjuntos[id];
+    if (!a || (a.cargando && !a.datos)) return '<p class="nota">Leyendo…</p>';
+    if (a.error) return `<p class="nota">${esc(a.error)}</p>`;
+    if (!a.datos.length) return '<p class="nota">Este ticket no tiene archivos adjuntos.</p>';
+    const orden = [...a.datos].sort((x, y) => Number(esPdf(y.nombre)) - Number(esPdf(x.nombre)));            // the PDFs first: that is the budget
+    return `<ul class="tk-lista-pres">${orden.map((f) => `<li><span>${esPdf(f.nombre) ? '<span class="vp-hist-etiqueta">PDF</span> ' : ""}${esc(f.nombre)} <small class="nota">${esc(tamano(f.tamano))}${f.fecha ? ` · ${esc(fechaHora(f.fecha))}` : ""}</small></span>
+      ${f.en_base ? `<button type="button" class="btn btn-chico" data-tk="adjunto" data-ticket-id="${esc(id)}" data-adjunto-id="${esc(f.id)}">Descargar</button>` : '<small class="nota">está en el disco de Kayako</small>'}</li>`).join("")}</ul>`;
+  }
+
+  function pintarAdjuntos(id) {
+    document.querySelectorAll(`[data-adj="${id}"] .tk-adj-cuerpo`).forEach((c) => { c.innerHTML = htmlAdjuntosLista(id); });
+  }
+
+  async function pedirAdjuntos(id) {
+    const a = st.adjuntos[id] || (st.adjuntos[id] = { datos: null, error: "", cargado: 0, cargando: false });
+    if (a.cargando || (a.cargado && Date.now() - a.cargado < HISTORIAL_FRESCO_MS)) { pintarAdjuntos(id); return; }
+    a.cargando = true; pintarAdjuntos(id);
+    let r;
+    try { r = await st.ctx.api().ticket_adjuntos(id); } catch (e) { r = { ok: false, error: `Los archivos no están disponibles: cierre el visor y ábralo de nuevo (${e})` }; }
+    a.cargando = false;
+    if (r.ok) { a.datos = r.adjuntos; a.error = ""; a.cargado = Date.now(); } else { a.error = r.error; }
+    pintarAdjuntos(id);
+  }
+
   /** The detail of a ticket of the budget folder (as it always was), with the button to open it in its tab. */
   function htmlPresupuesto(t, enPagina) {
     const s = t.sugerencia, lugares = s.coordenadas || [];
@@ -260,10 +388,12 @@
         ${fila("Servicio", s.servicio)}${fila("Velocidad", s.bandwidth)}${fila("Medio", s.medium)}
         <dt>Coordenada</dt><dd>${lugares.length > 1 ? `<select id="tk-coordenada" aria-label="Coordenada">${lugares.map((c, i) => `<option value="${i}" ${i === st.coordenada ? "selected" : ""}>${esc(c)}</option>`).join("")}</select> <span class="nota">el ticket trae ${lugares.length}</span>`
           : lugares.length ? esc(lugares[0]) : '<span class="nota">el ticket no la dice: se escribe al hacer el presupuesto</span>'}</dd></dl>
-      ${t.presupuestos.length ? `<div class="vp-avisos"><b>Ya hay presupuestos de este ticket:</b><ul>${t.presupuestos.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
+      ${htmlPresupuestosApp(t)}
       <div class="tk-acciones"><button type="button" class="btn btn-primario" data-tk="hacer">Hacer presupuesto</button>${lugares.length > 1
         ? ` <button type="button" class="btn" data-tk="todas" title="Un presupuesto por cada coordenada del ticket, como en «Coordenadas masivas»">Presupuesto de las ${lugares.length} coordenadas</button>` : ""}</div>
-      <details><summary>Texto del ticket</summary><pre class="tk-texto">${esc(t.comentario || "(sin comentario)")}${t.ultimo_comentario ? "\\n\\n--- último comentario ---\\n" + esc(t.ultimo_comentario) : ""}</pre></details>`;
+      <details><summary>Texto del ticket</summary><pre class="tk-texto">${esc(t.comentario || "(sin comentario)")}${t.ultimo_comentario ? "\\n\\n--- último comentario ---\\n" + esc(t.ultimo_comentario) : ""}</pre></details>
+      ${htmlAdjuntos(t)}
+      <section class="tk-historial" data-hist="${esc(t.kayako_id)}"><h3>Historial de comentarios y notas</h3><div class="tk-hist-cuerpo"></div></section>`;
   }
 
   /** A ticket of the Fibra Óptica department (the budget ones, found by the search whatever their status) keeps the budget detail; any other one shows the general detail with its history. */
@@ -307,6 +437,16 @@
       if (e.target.closest("[data-tk=pestana]")) { abrirPestana(st.elegido); return; }
       if (e.target.closest("[data-tk=volver]")) { activarPestana("lista"); return; }
       if (e.target.closest("[data-tk=todas]")) { todasLasCoordenadas(); return; }
+      const bajar = e.target.closest("[data-tk=bajar]"), adjunto = e.target.closest("[data-tk=adjunto]");
+      if (bajar || adjunto) {                                                           // a budget of this program (Excel / PDF) or a file of the ticket: the browser downloads it
+        const boton = bajar || adjunto;
+        boton.disabled = true;
+        Promise.resolve(bajar ? st.ctx.api().guardar_como(bajar.dataset.clave, bajar.dataset.tipo) : st.ctx.api().ticket_adjunto(Number(adjunto.dataset.ticketId), Number(adjunto.dataset.adjuntoId)))
+          .then((r) => { if (r && r.ok === false) st.ctx.aviso(r.error || "No se pudo bajar el archivo", "error"); })
+          .catch((er) => st.ctx.aviso(`No se pudo bajar el archivo (${er})`, "error"))
+          .finally(() => { boton.disabled = false; });
+        return;
+      }
       if (!e.target.closest("[data-tk=hacer]")) return;
       const t = st.tickets.find((x) => x.ticket === st.elegido);
       if (!t) return;
@@ -323,6 +463,7 @@
     $("tk-recargar").addEventListener("click", recargar);
     document.querySelector(".tk-carpetas").addEventListener("click", (e) => { const b = e.target.closest("[data-carpeta]"); if (b) elegirCarpeta(b.dataset.carpeta); });
     $("tk-buscar-form").addEventListener("submit", (e) => { e.preventDefault(); buscar($("tk-buscar").value); });
+    $("tk-filtro-estado").addEventListener("change", (e) => filtrarPorEstado(e.target.value));
     $("tk-buscar-quitar").addEventListener("click", quitarBusqueda);
   }
 
@@ -357,11 +498,13 @@
     st.ctx = ctx;
     if (!listo) { listo = true; conectar(); }
     cargar();                                                                  // the badge of the menu counts the pending ones from the start
-    setInterval(() => { if (!document.hidden) { cargar(); if (!esPresupuesto() && !esBusqueda() && $("vista-tickets") && !$("vista-tickets").hidden) cargarCarpeta(st.carpeta); } }, 120000);
+    setInterval(() => { if (!document.hidden) { cargar(); if (!esPresupuesto() && !esBusqueda() && !esIndicadores() && $("vista-tickets") && !$("vista-tickets").hidden) cargarCarpeta(st.carpeta);
+      if (esIndicadores() && $("vista-tickets") && !$("vista-tickets").hidden) cargarPanel(); } }, 120000);
     setInterval(() => { if (!document.hidden && $("vista-tickets") && !$("vista-tickets").hidden) pintar(); }, 30000);          // «hace cuánto» keeps counting
   }
 
   window.Tickets = { iniciar, mostrar: () => {
+    cargarEstados();
     const c = actual();
     if (!c.cargado || Date.now() - c.cargado > 30000) recargar(); else pintar();
   }, elegirCarpeta, _st: st };

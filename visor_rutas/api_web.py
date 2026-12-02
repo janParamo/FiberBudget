@@ -85,6 +85,7 @@ METODOS_WEB: dict[str, Metodo] = {
     "redes": Metodo(TODOS, propio=True),
     "guardar_imagen": Metodo(PERSONAL, propio=True),
     "tickets_pendientes": Metodo(PERSONAL), "tickets_carpeta": Metodo(PERSONAL), "ticket_buscar": Metodo(PERSONAL), "ticket_historial": Metodo(PERSONAL),
+    "ticket_estados": Metodo(PERSONAL), "ticket_adjuntos": Metodo(PERSONAL), "ticket_indicadores": Metodo(PERSONAL, propio=True), "ticket_adjunto": Metodo(PERSONAL, propio=True),
     "planificacion_acceso": Metodo(PERSONAL, propio=True), "mis_consultas": Metodo(TODOS, propio=True),
 }
 
@@ -278,11 +279,49 @@ def _planificacion_acceso(usuario: dict[str, Any], api: Any) -> dict[str, Any]:
     return {"ok": True, "url": "", "clave": "", "modo": "web"}
 
 
+def _ticket_indicadores(usuario: dict[str, Any], api: Any) -> dict[str, Any]:
+    """The panel of indicators of «Tickets»: the numbers from Kayako (each with its own error if it could not be read) and the ones of this program (budgets made in the web by each
+    person, activities passed to planning). The web part comes even when Kayako cannot be read."""
+    from visor_rutas.redes import indicadores_web
+    kayako_r = api.ticket_indicadores_kayako()
+    try:
+        web = a_json(_servicio().con_conexion(indicadores_web.resumen))
+    except Exception as exc:                                              # noqa: BLE001
+        log.warning("Web: the indicators of the program could not be read (%s)", type(exc).__name__)
+        web = None
+    return {"ok": True, "kayako": kayako_r.get("kayako") if kayako_r.get("ok") else None, "kayako_error": None if kayako_r.get("ok") else kayako_r.get("error"), "web": web}
+
+
+def _ticket_adjunto(usuario: dict[str, Any], api: Any, kayako_id: Any, adjunto_id: Any) -> dict[str, Any]:
+    """An attachment of a ticket of the folders (the PDF of a closed budget...), put together from Kayako's database and handed to the browser as a download."""
+    from visor_rutas import kayako
+    try:
+        numero, adjunto = int(kayako_id), int(adjunto_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Archivo no válido"}
+    if not kayako.configurada():
+        return {"ok": False, "error": "Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD)"}
+    try:
+        nombre, crudo = kayako.adjunto_contenido(numero, adjunto)
+    except KeyError:
+        return {"ok": False, "error": "Ese archivo no es de un ticket de las carpetas de Tickets"}
+    except (FileNotFoundError, ValueError) as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception as exc:                                              # noqa: BLE001
+        log.warning("Web: an attachment of Kayako could not be read (%s: %s)", type(exc).__name__, str(exc)[:160])
+        from visor_rutas.ventana_web import _motivo_kayako
+        return {"ok": False, "error": f"No se pudo leer Kayako ({_motivo_kayako(exc)})"}
+    seguro = _nombre_seguro(nombre, "adjunto")
+    tipo = "application/pdf" if nombre.lower().endswith(".pdf") else "application/octet-stream"
+    return _descarga(usuario, seguro if "." in seguro else (seguro + (".pdf" if tipo == "application/pdf" else "")), tipo, crudo)
+
+
 def _mis_consultas(usuario: dict[str, Any], api: Any) -> dict[str, Any]:
     return {"ok": True, **visor_api.consumo_google(usuario)}
 
 
 PROPIOS: dict[str, Callable[..., dict[str, Any]]] = {
+    "ticket_indicadores": _ticket_indicadores, "ticket_adjunto": _ticket_adjunto,
     "mis_consultas": _mis_consultas,
     "preferencias": _preferencias, "guardar_preferencias": _guardar_preferencias, "capas_estado": _capas_estado, "guardar_capas_estado": _guardar_capas_estado,
     "redes": _redes, "generar_presupuesto": _generar_presupuesto, "guardar_como": _guardar_como, "guardar_imagen": _guardar_imagen, "preparar_descarga": _preparar_descarga,

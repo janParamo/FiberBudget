@@ -22,6 +22,9 @@ POR_DEFECTO = {"departamento_like": "%Fibra%Optica%", "tipo_like": "%", "estados
                # the «Tickets» view of the viewer: the budget folder also shows the tickets «En Progreso» (`estados` stays the one of planning), and no folder shows a ticket whose
                # due time is more than `plazo_max_dias` days away (0 = no limit); searching by ticket number ignores both
                "estados_vista": ["Abierto", "En Progreso"], "plazo_max_dias": 20,
+               # the panel of indicators (the numbers of the Grafana dashboard «Fibra Óptica - Presupuestos»), over the budget department: which statuses count as «atendido» (closed) and as
+               # «pendiente», the status of planning, and how many days back the SLA, the MTTR and the statuses chart look
+               "indicadores": {"atendidos_estados": ["Cerrado"], "pendientes_estados": ["Abierto"], "planificacion_estado": "Planificación", "ventana_dias": 30},
                "campos_personalizados": ["Código de Cliente", "Sucursal", "Ejecutivo de Cuenta", "Tipo de Cliente", "Servicio Asociado", "Medio", "Coordenadas"],
                # the other folders of the «Tickets» view: the tickets of a department (no date, no type) in the wanted statuses (`estados`) or, without that list,
                # in every status except the ones in `excluir_estados`
@@ -102,9 +105,24 @@ ORDER BY {_ULTIMA} DESC
 LIMIT %s"""
 
 
-def consulta_busqueda(base: str) -> str:
-    """The SELECT to find a ticket by its number: the mask written on the ticket («ABC-123-45678», or part of it) or the internal id; any department, any status, any date."""
-    return _desde(base) + f"""WHERE (T.ticketmaskid LIKE %s OR T.ticketid = %s)
+def departamentos_permitidos() -> tuple[str, list[str]]:
+    """(LIKE pattern of the budget department, exact names of the departments of the other folders): the only tickets of Kayako the viewer can look up, read the history of or
+    take the attachments from. Nothing else of Kayako is reachable through the viewer."""
+    return str(configuracion()["departamento_like"]), [str(c["departamento"]) for c in carpetas_de_tickets().values()]
+
+
+def _clausula_departamentos(alias: str = "T") -> tuple[str, list[str]]:
+    patron, exactos = departamentos_permitidos()
+    texto = f"({alias}.departmenttitle LIKE %s" + (f" OR {alias}.departmenttitle IN ({', '.join(['%s'] * len(exactos))})" if exactos else "") + ")"
+    return texto, [patron, *exactos]
+
+
+def consulta_busqueda(base: str, departamentos: int = 0) -> str:
+    """The SELECT to find a ticket by its number: the mask written on the ticket («ABC-123-45678», or part of it) or the internal id; any status, any date, but only in the
+    departments of the viewer's folders (`departamentos`: how many exact names follow the LIKE pattern of the budget department)."""
+    marcas = ", ".join(["%s"] * departamentos)
+    donde = "(T.departmenttitle LIKE %s" + (f" OR T.departmenttitle IN ({marcas})" if departamentos else "") + ")"
+    return _desde(base) + f"""WHERE (T.ticketmaskid LIKE %s OR T.ticketid = %s) AND {donde}
 ORDER BY {_ULTIMA} DESC
 LIMIT %s"""
 
@@ -166,7 +184,7 @@ _RE_NUMERO = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
 def buscar_por_numero(texto: Any, limite: int = 20, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
-    """The tickets whose number («ABC-123-45678», or a part of it) or internal id is `texto`, in ANY status and department (a closed one too), parsed like the others.
+    """The tickets whose number («ABC-123-45678», or a part of it) or internal id is `texto`, in ANY status (a closed one too) but only of the departments of the viewer's folders, parsed like the others.
     ValueError («Escriba el número del ticket») if `texto` is empty or has strange characters. Reads only."""
     limpio = str(texto or "").strip().lstrip("#").strip()
     if not _RE_NUMERO.match(limpio):
@@ -175,7 +193,9 @@ def buscar_por_numero(texto: Any, limite: int = 20, abrir: Callable[[], Any] = c
     con = abrir()
     try:
         with con.cursor() as cur:
-            cur.execute(consulta_busqueda(_entorno()["base"]), (int(cfg["campo_ejecutivo_id"]), f"%{limpio}%", int(limpio) if limpio.isdigit() else -1, max(1, min(int(limite), 100))))
+            patron, exactos = departamentos_permitidos()
+            cur.execute(consulta_busqueda(_entorno()["base"], len(exactos)), (int(cfg["campo_ejecutivo_id"]), f"%{limpio}%", int(limpio) if limpio.isdigit() else -1, patron, *exactos,
+                                                                            max(1, min(int(limite), 100))))
             filas = list(cur.fetchall())
             _con_personalizados(cur, filas, cfg)
     finally:
@@ -287,10 +307,45 @@ def carpetas_de_tickets() -> dict[str, dict[str, Any]]:
     return {str(k): dict(v) for k, v in (configuracion().get("carpetas") or {}).items() if isinstance(v, dict) and v.get("departamento")}
 
 
-def tickets_de_carpeta(clave: str, limite: int = 1000, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
+MAX_POR_ESTADO = 300                                                  # tickets of one chosen status (a closed one can have thousands): the newest activity first
+
+
+def tickets_del_presupuesto(estado: str, limite: int = MAX_POR_ESTADO, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
+    """The tickets of the budget folder (its department and type) in ONE status the person chose (any date, newest activity first), parsed. Reads only."""
+    return [datos_del_ticket(f) for f in tickets(0, min(limite, MAX_POR_ESTADO), abrir, estados=[str(estado)])]
+
+
+_estados_cache: dict[str, Any] = {"hora": 0.0, "lista": []}
+
+
+def estados_de_kayako(abrir: Callable[[], Any] = conectar, ahora: float | None = None) -> list[str]:
+    """The statuses that exist in Kayako (to filter the folders by status), in the order Kayako shows them; kept 30 minutes. From its statuses table, or (if that has another shape)
+    from the statuses the tickets have. Reads only."""
+    ahora = time.time() if ahora is None else ahora
+    if _estados_cache["lista"] and ahora - _estados_cache["hora"] < 1800:
+        return list(_estados_cache["lista"])
+    base = _base()
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            try:
+                cur.execute(f"SELECT title FROM {base}.swticketstatus ORDER BY displayorder, title")
+                lista = [str(f["title"]) for f in cur.fetchall() if f.get("title")]
+            except Exception:                                          # noqa: BLE001 - another shape of that table: the statuses the tickets have
+                cur.execute(f"SELECT DISTINCT ticketstatustitle AS title FROM {base}.swtickets ORDER BY 1")
+                lista = [str(f["title"]) for f in cur.fetchall() if f.get("title")]
+    finally:
+        con.close()
+    _estados_cache.update(hora=ahora, lista=lista)
+    return list(lista)
+
+
+def tickets_de_carpeta(clave: str, limite: int = 1000, abrir: Callable[[], Any] = conectar, estado: str | None = None) -> list[dict[str, Any]]:
     """The tickets of the department of a folder (any date, any type) in its wanted statuses (`estados`) or, without that list, in every status but its excluded ones
     (the closed), parsed like the budget ones. KeyError when the folder does not exist. Reads only."""
     carpeta = carpetas_de_tickets()[clave]
+    if estado:                                                          # one status chosen by the person: only that one, closed ones included
+        return [datos_del_ticket(f) for f in tickets(0, min(limite, MAX_POR_ESTADO), abrir, departamento_like=str(carpeta["departamento"]), estados=[str(estado)])]
     quiere = [str(e) for e in carpeta.get("estados") or []]
     return [datos_del_ticket(f) for f in tickets(0, limite, abrir, departamento_like=str(carpeta["departamento"]),
                                                   estados=quiere or [str(e) for e in carpeta.get("excluir_estados") or ["Cerrado"]], excluir=not quiere)]
@@ -308,16 +363,14 @@ def _base() -> str:
 
 
 def historial(kayako_id: int, abrir: Callable[[], Any] = conectar) -> dict[str, Any]:
-    """The whole history of a ticket of the folders of «Tickets»: its comments (replies, in order) and its notes (the yellow notes staff leave). Read only.
-    KeyError when the ticket is not of a department of those folders (so nothing else of Kayako can be read through here)."""
-    departamentos = [str(c["departamento"]) for c in carpetas_de_tickets().values()]
-    if not departamentos:
-        raise KeyError(kayako_id)
+    """The whole history of a ticket of the folders of «Tickets» (the budget department too): its comments (replies, in order) and its notes (the yellow notes staff leave).
+    Read only. KeyError when the ticket is not of a department of those folders (so nothing else of Kayako can be read through here)."""
     base, ticket = _base(), int(kayako_id)
+    clausula, parametros = _clausula_departamentos("T")
     con = abrir()
     try:
         with con.cursor() as cur:
-            cur.execute(f"SELECT ticketid FROM {base}.swtickets WHERE ticketid = %s AND departmenttitle IN ({', '.join(['%s'] * len(departamentos))})", (ticket, *departamentos))
+            cur.execute(f"SELECT T.ticketid FROM {base}.swtickets AS T WHERE T.ticketid = %s AND {clausula}", (ticket, *parametros))
             if cur.fetchone() is None:
                 raise KeyError(kayako_id)
             cur.execute(f"SELECT ticketpostid AS id, dateline, fullname AS autor, creator, staffid, isprivate, ishtml, hasattachments, contents FROM {base}.swticketposts "
@@ -333,3 +386,207 @@ def historial(kayako_id: int, abrir: Callable[[], Any] = conectar) -> dict[str, 
     return {"comentarios": comentarios,
             "notas": [{"id": n["id"], "fecha": _fecha(n["dateline"]), "autor": str(n.get("autor") or ""), "editada": bool(n.get("isedited")), "color": int(n.get("notecolor") or 0),
                        "texto": a_texto(n.get("note"), False)[:MAX_TEXTO]} for n in notas]}
+
+
+# --------------------------------------------------------------------------- attachments of a ticket (the PDF of a closed budget)
+MAX_ADJUNTO = 25 * 1024 * 1024
+
+
+def _permitido(cur: Any, base: str, ticket: int) -> bool:
+    clausula, parametros = _clausula_departamentos("T")
+    cur.execute(f"SELECT T.ticketid FROM {base}.swtickets AS T WHERE T.ticketid = %s AND {clausula}", (ticket, *parametros))
+    return cur.fetchone() is not None
+
+
+def adjuntos(kayako_id: int, abrir: Callable[[], Any] = conectar) -> list[dict[str, Any]]:
+    """The files attached to a ticket (name, type, size, date; not their content): [{id, nombre, tipo, tamano, fecha, en_base}]. KeyError when the ticket is not of the departments
+    of the viewer's folders. `en_base` False: Kayako keeps that file on its own disk, not in the database (it cannot be read from here)."""
+    base, ticket = _base(), int(kayako_id)
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            if not _permitido(cur, base, ticket):
+                raise KeyError(kayako_id)
+            cur.execute(f"SELECT attachmentid AS id, filename, filetype, filesize, dateline, attachmenttype FROM {base}.swattachments WHERE ticketid = %s ORDER BY dateline, attachmentid LIMIT 100", (ticket,))
+            filas = list(cur.fetchall())
+    finally:
+        con.close()
+    return [{"id": f["id"], "nombre": str(f.get("filename") or f"adjunto-{f['id']}"), "tipo": str(f.get("filetype") or ""), "tamano": int(f.get("filesize") or 0), "fecha": _fecha(f.get("dateline")),
+             "en_base": int(f.get("attachmenttype") or 0) == 0} for f in filas]
+
+
+def adjunto_contenido(kayako_id: int, adjunto_id: int, abrir: Callable[[], Any] = conectar) -> tuple[str, bytes]:
+    """(name, bytes) of an attachment of the ticket, put together from the chunks Kayako keeps in its database (base64 text, or raw bytes when `notbase64`). KeyError if the ticket is not
+    of the viewer's departments or the file is not that ticket's; FileNotFoundError when Kayako keeps the file on its disk or it has no content; ValueError when it is too big."""
+    import base64
+    base, ticket = _base(), int(kayako_id)
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            if not _permitido(cur, base, ticket):
+                raise KeyError(kayako_id)
+            cur.execute(f"SELECT attachmentid, filename, filesize FROM {base}.swattachments WHERE attachmentid = %s AND ticketid = %s", (int(adjunto_id), ticket))
+            f = cur.fetchone()
+            if f is None:
+                raise KeyError(adjunto_id)
+            if int(f.get("filesize") or 0) > MAX_ADJUNTO:
+                raise ValueError("El archivo es demasiado grande para bajarlo desde aquí")
+            cur.execute(f"SELECT contents, notbase64 FROM {base}.swattachmentchunks WHERE attachmentid = %s ORDER BY chunkid", (int(adjunto_id),))
+            trozos = list(cur.fetchall())
+    finally:
+        con.close()
+    if not trozos:
+        raise FileNotFoundError("Kayako no guarda este archivo en su base de datos (está en su disco): ábralo desde Kayako")
+    partes: list[bytes] = []
+    for z in trozos:
+        crudo = z["contents"] if isinstance(z["contents"], (bytes, bytearray)) else str(z["contents"] or "").encode("latin-1", "ignore")
+        partes.append(bytes(crudo) if int(z.get("notbase64") or 0) else base64.b64decode(bytes(crudo)))
+    datos = b"".join(partes)
+    if len(datos) > MAX_ADJUNTO:
+        raise ValueError("El archivo es demasiado grande para bajarlo desde aquí")
+    return str(f.get("filename") or f"adjunto-{adjunto_id}"), datos
+
+
+# --------------------------------------------------------------------------- the indicators panel (the numbers of the Grafana dashboard «Fibra Óptica - Presupuestos»)
+def _medianoche(dias_atras: int = 0, ahora: float | None = None) -> int:
+    d = datetime.fromtimestamp(time.time() if ahora is None else ahora).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(d.timestamp()) - dias_atras * 86400
+
+
+def _filtro_presupuesto() -> tuple[str, list[Any]]:
+    """The WHERE of the budget tickets (its department and, when business_rules.yaml asks, its type) over the alias T."""
+    cfg = configuracion()
+    texto, parametros = "T.departmenttitle LIKE %s", [cfg["departamento_like"]]
+    if str(cfg["tipo_like"] or "%").strip() not in ("", "%"):
+        texto += " AND T.tickettypetitle LIKE %s"
+        parametros.append(cfg["tipo_like"])
+    return texto, parametros
+
+
+def _metrica(funcion: Callable[[], Any]) -> dict[str, Any]:
+    """One number of the panel: {valor} or, if its query fails (a column that this Kayako does not have...), {valor: None, error}: the others still come."""
+    try:
+        return {"valor": funcion()}
+    except Exception as exc:                                          # noqa: BLE001 - one indicator must not take the others down
+        codigo = f" {exc.args[0]}" if exc.args and isinstance(exc.args[0], int) else ""
+        log.warning("Kayako indicators: one number could not be read (%s%s: %s)", type(exc).__name__, codigo, str(exc)[:160])
+        return {"valor": None, "error": f"{type(exc).__name__}{codigo}: {str(exc.args[-1] if exc.args else exc)[:140]}"}
+
+
+def indicadores(abrir: Callable[[], Any] = conectar, ahora: float | None = None) -> dict[str, Any]:
+    """The numbers of the panel, from Kayako, for the budget department: pending, passed to planning (today), opened and attended today and yesterday, SLA passed / failed and MTTR (last
+    `ventana_dias` days), tickets by status and attended by specialist (today). «Atendido» = closed (`atendidos_estados`) and counted by its resolution date; every number is its own query.
+    Reads only."""
+    cfg = configuracion()
+    ind = cfg["indicadores"]
+    base = _entorno()["base"]
+    if not _RE_ETIQUETA.match(base):
+        raise ValueError("Nombre de base no válido")
+    ahora = time.time() if ahora is None else ahora
+    hoy, ayer, manana = _medianoche(0, ahora), _medianoche(1, ahora), _medianoche(0, ahora) + 86400
+    ventana = int(ahora) - int(ind.get("ventana_dias") or 30) * 86400
+    donde, par = _filtro_presupuesto()
+    atendidos = [str(e) for e in ind.get("atendidos_estados") or ["Cerrado"]]
+    pendientes = [str(e) for e in ind.get("pendientes_estados") or ["Abierto"]]
+    en = lambda lista: ", ".join(["%s"] * len(lista))                        # noqa: E731
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            def uno(sql: str, parametros: list[Any]) -> Any:
+                cur.execute(sql, parametros)
+                fila = cur.fetchone() or {}
+                return next(iter(fila.values()), None) if fila else None
+
+            def cuenta(extra: str, parametros: list[Any]) -> int:
+                return int(uno(f"SELECT COUNT(*) AS n FROM {base}.swtickets AS T WHERE {donde} AND {extra}", [*par, *parametros]) or 0)
+
+            def abiertos(desde: int, hasta: int) -> int:
+                return cuenta("T.dateline >= %s AND T.dateline < %s", [desde, hasta])
+
+            def atendidos_entre(desde: int, hasta: int) -> int:
+                return cuenta(f"T.ticketstatustitle IN ({en(atendidos)}) AND T.resolutiondateline >= %s AND T.resolutiondateline < %s", [*atendidos, desde, hasta])
+
+            def sla(aprobado: bool) -> int:
+                operador = "<=" if aprobado else ">"
+                return cuenta(f"T.ticketstatustitle IN ({en(atendidos)}) AND T.resolutiondateline >= %s AND T.resolutiondateline > 0 AND IF(T.resolutionduedateline > 0, T.resolutionduedateline, T.duetime) > 0 "
+                              f"AND T.resolutiondateline {operador} IF(T.resolutionduedateline > 0, T.resolutionduedateline, T.duetime)", [*atendidos, ventana])
+
+            def mttr() -> float | None:
+                valor = uno(f"SELECT AVG(T.resolutiondateline - T.dateline) AS s FROM {base}.swtickets AS T WHERE {donde} AND T.ticketstatustitle IN ({en(atendidos)}) "
+                            "AND T.resolutiondateline >= %s AND T.resolutiondateline > T.dateline", [*par, *atendidos, ventana])
+                return float(valor) if valor is not None else None
+
+            def por_estado() -> list[dict[str, Any]]:
+                cur.execute(f"SELECT T.ticketstatustitle AS estado, COUNT(*) AS n FROM {base}.swtickets AS T WHERE {donde} AND T.dateline >= %s GROUP BY T.ticketstatustitle ORDER BY n DESC", [*par, ventana])
+                return [{"estado": str(f["estado"] or "—"), "n": int(f["n"])} for f in cur.fetchall()]
+
+            def por_especialista(desde: int, hasta: int) -> list[dict[str, Any]]:
+                cur.execute(f"SELECT T.ownerstaffname AS nombre, COUNT(*) AS n FROM {base}.swtickets AS T WHERE {donde} AND T.ticketstatustitle IN ({en(atendidos)}) "
+                            "AND T.resolutiondateline >= %s AND T.resolutiondateline < %s GROUP BY T.ownerstaffname ORDER BY n DESC", [*par, *atendidos, desde, hasta])
+                return [{"nombre": str(f["nombre"] or "Sin asignar"), "n": int(f["n"])} for f in cur.fetchall()]
+
+            return {"ventana_dias": int(ind.get("ventana_dias") or 30), "generado": _fecha(ahora),
+                    "pendientes": _metrica(lambda: cuenta(f"T.ticketstatustitle IN ({en(pendientes)})", pendientes)),
+                    "planificacion_hoy": _metrica(lambda: cuenta("T.ticketstatustitle = %s AND T.lastactivity >= %s", [str(ind.get("planificacion_estado") or "Planificación"), hoy])),
+                    "abiertos_hoy": _metrica(lambda: abiertos(hoy, manana)), "abiertos_ayer": _metrica(lambda: abiertos(ayer, hoy)),
+                    "atendidos_hoy": _metrica(lambda: atendidos_entre(hoy, manana)), "atendidos_ayer": _metrica(lambda: atendidos_entre(ayer, hoy)),
+                    "sla_aprobado": _metrica(lambda: sla(True)), "sla_reprobado": _metrica(lambda: sla(False)), "mttr_s": _metrica(mttr),
+                    "por_estado": _metrica(por_estado), "por_especialista": _metrica(lambda: por_especialista(hoy, manana))}
+    finally:
+        con.close()
+
+
+COLUMNAS_NECESARIAS = {"swtickets": ["ticketid", "ticketmaskid", "departmenttitle", "tickettypetitle", "ticketstatustitle", "ownerstaffname", "dateline", "lastactivity", "duetime", "resolutiondateline",
+                                     "resolutionduedateline", "firstpostid", "lastpostid"],
+                       "swticketposts": ["ticketpostid", "ticketid", "dateline", "contents", "hasattachments"], "swticketstatus": ["title", "displayorder"],
+                       "swattachments": ["attachmentid", "ticketid", "filename", "filetype", "filesize", "dateline", "attachmenttype"], "swattachmentchunks": ["attachmentid", "chunkid", "contents", "notbase64"]}
+
+
+def diagnostico(abrir: Callable[[], Any] = conectar) -> dict[str, Any]:
+    """What this Kayako has and what it does not, for the panel, the statuses filter and the attachments: for each table the columns that are missing, and the answer of every indicator. Reads only."""
+    base = _entorno()["base"]
+    if not _RE_ETIQUETA.match(base):
+        raise ValueError("Nombre de base no válido")
+    faltan: dict[str, Any] = {}
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            for tabla, columnas in COLUMNAS_NECESARIAS.items():
+                try:
+                    cur.execute(f"SHOW COLUMNS FROM {base}.{tabla}")
+                    tiene = {str(f["Field"]).lower() for f in cur.fetchall()}
+                    faltan[tabla] = [c for c in columnas if c not in tiene]
+                except Exception as exc:                                  # noqa: BLE001
+                    faltan[tabla] = f"no se pudo leer la tabla ({type(exc).__name__})"
+    finally:
+        con.close()
+    return {"faltan": faltan, "indicadores": indicadores(abrir)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python -m visor_rutas.kayako`: checks, from the server, that Kayako can be read and which of the panel's numbers it can give (what to run on the VM once Kayako is reachable)."""
+    import json
+    import sys
+    if not configurada():
+        print("Falta la conexión de Kayako en el .env (KAYAKO_DB_HOST, KAYAKO_DB_USER y KAYAKO_DB_PASSWORD).", file=sys.stderr)
+        return 2
+    try:
+        r = diagnostico()
+    except Exception as exc:                                              # noqa: BLE001
+        print(f"No se pudo leer Kayako: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    print("Columnas que faltan por tabla (vacío = todo está):")
+    for tabla, falta in r["faltan"].items():
+        print(f"  {tabla}: {falta if falta else 'completa'}")
+    print()
+    print("Indicadores:")
+    for nombre, m in r["indicadores"].items():
+        if isinstance(m, dict) and "valor" in m:
+            print(f"  {nombre}: " + (f"NO SE PUDO -> {m['error']}" if m.get("error") else "bien"))
+    if "--json" in (argv if argv is not None else sys.argv[1:]):
+        print(json.dumps(r, indent=2, ensure_ascii=False, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

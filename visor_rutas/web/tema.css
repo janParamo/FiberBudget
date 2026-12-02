@@ -495,3 +495,23 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
 .tk-buscar { display: inline-flex; align-items: center; gap: var(--e2); margin: 0 var(--e3); }
 .tk-buscar input { height: 30px; width: 190px; padding: 0 var(--e3); border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo); color: var(--texto); font: inherit; }
 .tk-buscar input:focus { outline: 2px solid var(--acento, #3b82f6); outline-offset: 1px; }
+
+/* Tickets: filter by status, indicators panel (tiles like Grafana's), attachments and budgets of the ticket */
+.tk-filtro { display: inline-flex; align-items: center; gap: var(--e2); margin: 0 var(--e3); font-size: 13px; color: var(--texto-suave, inherit); }
+.tk-filtro select { height: 30px; max-width: 180px; padding: 0 var(--e3); border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo); color: var(--texto); font: inherit; }
+.tk-panel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--e3); padding: var(--e4); overflow: auto; align-content: start; }
+.tk-panel[hidden] { display: none; }
+.tk-panel .tk-ancho4 { grid-column: span 4; } .tk-panel .tk-ancho2 { grid-column: span 2; }
+.tk-ficha { border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo); padding: var(--e3) var(--e4); min-height: 120px; }
+.tk-ficha h4 { margin: 0 0 var(--e2); font-size: 12.5px; font-weight: 600; color: var(--texto); }
+.tk-ficha .num { text-align: center; font-size: 52px; line-height: 1.1; font-weight: 500; color: #56a64b; padding: var(--e3) 0; }
+.tk-ficha .num.mal { color: #e02f44; } .tk-ficha .num.grande { font-size: 64px; color: var(--texto); }
+.tk-ficha .err { margin: 0; font-size: 11.5px; color: #e02f44; word-break: break-word; }
+.tk-barra { display: grid; grid-template-columns: 150px 1fr 40px; align-items: center; gap: var(--e3); font-size: 13px; margin: 5px 0; }
+.tk-barra > div { height: 14px; border-radius: 4px; background: rgba(127,127,127,.18); overflow: hidden; } .tk-barra i { display: block; height: 100%; background: #3b82f6; } .tk-barra b { text-align: right; }
+.tk-espec, .tk-resumen-web { display: flex; flex-wrap: wrap; justify-content: space-around; gap: var(--e4); } .tk-espec > div, .tk-resumen-web > div { text-align: center; } .tk-espec span, .tk-resumen-web span { font-size: 16px; }
+.tk-resumen-web .num { font-size: 40px; }
+.tk-tabla-web { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: var(--e3); } .tk-tabla-web th, .tk-tabla-web td { padding: 4px 8px; border-bottom: 1px solid var(--borde); text-align: right; } .tk-tabla-web th:first-child, .tk-tabla-web td:first-child { text-align: left; }
+.tk-lista-pres { list-style: none; margin: var(--e2) 0 0; padding: 0; } .tk-lista-pres li { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); padding: 4px 0; border-bottom: 1px solid var(--borde); }
+.tk-adjuntos h3 { margin: var(--e4) 0 var(--e2); font-size: 14px; }
+@media (max-width: 1100px) { .tk-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tk-panel .tk-ancho4 { grid-column: span 2; } }

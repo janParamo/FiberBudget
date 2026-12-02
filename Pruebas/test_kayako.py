@@ -213,7 +213,7 @@ def test_the_history_has_the_comments_and_the_notes_and_only_of_tickets_of_the_f
     assert h["notas"] == [{"id": 9, "fecha": kayako._fecha(1_794_325_063), "autor": "César Muñoz", "editada": True, "color": 1, "texto": "| MGA-ENT-OLT-001 | 0/2/1 | 20 | C29715 ILSE |"}]
     for sql, params in con.ejecutados:
         assert sql.strip().upper().startswith("SELECT") and sql.count("%s") == len(params)
-    assert con.ejecutados[0][1] == (270846, "Incidencias Masivas", "Instalaciones")                       # the ticket must be of a department of the folders
+    assert con.ejecutados[0][1] == (270846, "%Fibra%Optica%", "Incidencias Masivas", "Instalaciones")      # the ticket must be of a department of the folders (or of the budget one)
     with pytest.raises(KeyError):
         kayako.historial(1, abrir=lambda: ConexionHistorial(False))                                       # any other ticket of Kayako is not read through here
 
@@ -277,8 +277,9 @@ def test_the_search_finds_a_ticket_by_its_number_in_any_status_and_department():
     sql, params = con.ejecutados[0]
     assert sql.strip().upper().startswith("SELECT") and not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b", sql, re.I)
     assert "ticketmaskid LIKE" in sql and "ticketid = %s" in sql and sql.count("%s") == len(params)
-    assert "ticketstatustitle" not in sql.split("FROM")[1] and "departmenttitle LIKE" not in sql          # no status and no department filter: a closed ticket is found too
-    assert params == (64, "%xkj-813-61728%", -1, 20)                                                      # a text: the mask; the internal id cannot match
+    assert "ticketstatustitle" not in sql.split("FROM")[1]                                                # no status filter: a closed ticket is found too
+    assert "departmenttitle LIKE %s OR T.departmenttitle IN (%s, %s)" in sql                              # but only of the departments of the viewer's folders: nothing else of Kayako
+    assert params == (64, "%xkj-813-61728%", -1, "%Fibra%Optica%", "Incidencias Masivas", "Instalaciones", 20)      # a text: the mask; the internal id cannot match
     con = Conexion()
     kayako.buscar_por_numero("501", abrir=lambda: con)
     assert con.ejecutados[0][1][1:3] == ("%501%", 501)                                                     # digits: the mask that contains them, or that internal id
@@ -329,3 +330,172 @@ def test_the_viewer_lists_leave_out_the_far_deadlines_and_search_does_not(monkey
     assert [t["ticket"] for t in api.tickets_carpeta("instalaciones")["tickets"]] == ["CER-1"]
     monkeypatch.setattr(kayako, "buscar_por_numero", lambda *a, **k: [dict(lejos)])
     assert [t["ticket"] for t in api.ticket_buscar("LEJ-2")["tickets"]] == ["LEJ-2"]                       # searching by number ignores the deadline
+
+
+# --------------------------------------------------------------------------- filter by status, attachments, indicators panel
+class CursorGeneral:
+    """A cursor that answers by the kind of query (statuses, attachments, counts...), to see what is asked and how the answers are put together."""
+
+    def __init__(self, con):
+        self.con = con
+        self.ultimo = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=None):
+        self.con.ejecutados.append((sql, params))
+        self.ultimo = sql
+        assert sql.count("%s") == len(params or ()), sql                                    # every placeholder has its parameter
+        assert sql.strip().upper().startswith(("SELECT", "SHOW")) and not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b", sql, re.I)
+        for patron in self.con.falla:
+            if patron in sql:
+                raise RuntimeError(f"Unknown column in {patron}")
+
+    def fetchone(self):
+        if "swattachments WHERE attachmentid" in self.ultimo:
+            return self.con.adjunto
+        if "T.ticketid = %s AND" in self.ultimo:                                            # the ticket belongs to the viewer's departments?
+            return {"ticketid": 501} if self.con.permitido else None
+        if "COUNT(*)" in self.ultimo:
+            return {"n": self.con.cuenta}
+        if "AVG(" in self.ultimo:
+            return {"s": 44210.0}
+        return None
+
+    def fetchall(self):
+        s = self.ultimo
+        if "swticketstatus" in s:
+            return [{"title": "Abierto"}, {"title": "En Progreso"}, {"title": "Cerrado"}]
+        if "FROM kayako_fusion.swattachments WHERE ticketid" in s:
+            return [{"id": 7, "filename": "Presupuesto_FO.pdf", "filetype": "application/pdf", "filesize": 120_000, "dateline": 1_794_319_337, "attachmenttype": 0},
+                    {"id": 8, "filename": "foto.jpg", "filetype": "image/jpeg", "filesize": 3_000, "dateline": 1_794_319_400, "attachmenttype": 1}]
+        if "swattachmentchunks" in s:
+            return self.con.trozos
+        if "GROUP BY T.ticketstatustitle" in s:
+            return [{"estado": "Abierto", "n": 12}, {"estado": "Cerrado", "n": 40}]
+        if "GROUP BY T.ownerstaffname" in s:
+            return [{"nombre": "Jan Páramo", "n": 6}, {"nombre": "Hilario Medina", "n": 2}, {"nombre": None, "n": 1}]
+        if "SHOW COLUMNS FROM kayako_fusion.swattachments" in s:
+            return [{"Field": "attachmentid"}, {"Field": "ticketid"}, {"Field": "filename"}]
+        if "SHOW COLUMNS" in s:
+            return [{"Field": c} for c in ("ticketid", "ticketmaskid", "departmenttitle", "tickettypetitle", "ticketstatustitle", "ownerstaffname", "dateline", "lastactivity", "duetime",
+                                           "firstpostid", "lastpostid", "ticketpostid", "contents", "hasattachments", "title", "displayorder", "attachmentid", "chunkid", "notbase64")]
+        return [dict(FILA)]
+
+
+class ConexionGeneral(Conexion):
+    def __init__(self, **kw):
+        super().__init__()
+        self.permitido, self.cuenta, self.falla, self.trozos, self.adjunto = True, 5, [], [], {"attachmentid": 7, "filename": "Presupuesto_FO.pdf", "filesize": 1000}
+        self.__dict__.update(kw)
+
+    def cursor(self):
+        return CursorGeneral(self)
+
+
+def test_the_statuses_of_kayako_come_in_its_order_and_are_kept_for_half_an_hour():
+    kayako._estados_cache.update(hora=0.0, lista=[])
+    con = ConexionGeneral()
+    assert kayako.estados_de_kayako(abrir=lambda: con, ahora=1000.0) == ["Abierto", "En Progreso", "Cerrado"] and con.cerrada
+    assert kayako.estados_de_kayako(abrir=lambda: (_ for _ in ()).throw(AssertionError("it should not ask again")), ahora=1500.0) == ["Abierto", "En Progreso", "Cerrado"]
+    nueva = ConexionGeneral()
+    kayako.estados_de_kayako(abrir=lambda: nueva, ahora=1000.0 + 1801)
+    assert nueva.ejecutados                                                                   # after half an hour it asks again
+    kayako._estados_cache.update(hora=0.0, lista=[])
+
+
+def test_a_chosen_status_is_asked_alone_from_any_date_in_the_folder_department_and_in_the_budget_one():
+    con = ConexionGeneral()
+    kayako.tickets_de_carpeta("instalaciones", abrir=lambda: con, estado="Cerrado")
+    sql, params = con.ejecutados[0]
+    assert "ticketstatustitle IN" in sql and "NOT IN" not in sql and params == (64, "Instalaciones", "Cerrado", 0, 300)      # only that status, no date, the newest 300
+    con = ConexionGeneral()
+    kayako.tickets_de_carpeta("incidencias_masivas", abrir=lambda: con, estado="Cerrado")
+    assert "NOT IN" not in con.ejecutados[0][0] and con.ejecutados[0][1][1:3] == ("Incidencias Masivas", "Cerrado")           # «Cerrado» is wanted here, although the usual list leaves it out
+    con = ConexionGeneral()
+    kayako.tickets_del_presupuesto("Cerrado", abrir=lambda: con)
+    assert con.ejecutados[0][1] == (64, "%Fibra%Optica%", "Cerrado", 0, 300)
+
+
+def test_the_viewer_checks_the_status_with_the_ones_of_kayako_and_a_chosen_status_has_no_deadline_filter(monkeypatch):
+    from visor_rutas import presupuesto_visor
+    from visor_rutas.ventana_web import Api
+    api = Api()
+    api._modo = "local"
+    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
+    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
+    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
+    monkeypatch.setattr(presupuesto_visor, "presupuestos_por_ticket", lambda: {"lej-2": ["LEJ-2_Cliente.xlsx"]})
+    monkeypatch.setattr(kayako, "estados_de_kayako", lambda *a, **k: ["Abierto", "En Progreso", "Cerrado"])
+    lejos = kayako.datos_del_ticket({**FILA, "id": 2, "ticket": "LEJ-2", "estado": "Cerrado", "vence": int(__import__("time").time() + 90 * 86400)})
+    pedido = {}
+    monkeypatch.setattr(kayako, "tickets_del_presupuesto", lambda estado, *a, **k: pedido.update(presupuesto=estado) or [dict(lejos)])
+    monkeypatch.setattr(kayako, "tickets_de_carpeta", lambda clave, *a, estado=None, **k: pedido.update(carpeta=(clave, estado)) or [dict(lejos)])
+    r = api.tickets_pendientes("cerrado")                                                       # the case does not matter; it goes as Kayako writes it
+    assert r["ok"] and r["estado"] == "Cerrado" and pedido["presupuesto"] == "Cerrado"
+    assert [t["ticket"] for t in r["tickets"]] == ["LEJ-2"] and r["tickets"][0]["presupuestos"] == ["LEJ-2_Cliente.xlsx"]      # a far deadline does not hide it: the person asked for the status
+    r = api.tickets_carpeta("instalaciones", "Cerrado")
+    assert r["ok"] and r["estado"] == "Cerrado" and pedido["carpeta"] == ("instalaciones", "Cerrado") and r["tickets"][0]["pendiente"] is False
+    assert api.tickets_carpeta("instalaciones", "Inventado")["ok"] is False and "no existe" in api.tickets_carpeta("instalaciones", "Inventado")["error"]
+    assert api.tickets_pendientes("x" * 80)["ok"] is False
+    assert api.ticket_estados() == {"ok": True, "estados": ["Abierto", "En Progreso", "Cerrado"]}
+
+
+def test_the_attachments_of_a_ticket_are_listed_and_put_together_from_the_chunks_of_kayako():
+    import base64
+    con = ConexionGeneral()
+    lista = kayako.adjuntos(501, abrir=lambda: con)
+    assert [(a["nombre"], a["en_base"]) for a in lista] == [("Presupuesto_FO.pdf", True), ("foto.jpg", False)] and lista[0]["tamano"] == 120_000    # the second one is on Kayako's disk
+    con = ConexionGeneral(permitido=False)
+    with pytest.raises(KeyError):
+        kayako.adjuntos(999, abrir=lambda: con)                                                # a ticket of another department is not reachable
+    pdf = b"%PDF-1.4 un presupuesto " * 50
+    mitad = len(pdf) // 2
+    con = ConexionGeneral(trozos=[{"contents": base64.b64encode(pdf[:mitad]), "notbase64": 0}, {"contents": base64.b64encode(pdf[mitad:]).decode(), "notbase64": 0}])
+    assert kayako.adjunto_contenido(501, 7, abrir=lambda: con) == ("Presupuesto_FO.pdf", pdf)
+    con = ConexionGeneral(trozos=[{"contents": pdf, "notbase64": 1}])
+    assert kayako.adjunto_contenido(501, 7, abrir=lambda: con)[1] == pdf                         # raw chunks too
+    with pytest.raises(FileNotFoundError, match="disco"):
+        kayako.adjunto_contenido(501, 7, abrir=lambda: ConexionGeneral(trozos=[]))
+    with pytest.raises(KeyError):
+        kayako.adjunto_contenido(501, 7, abrir=lambda: ConexionGeneral(permitido=False))
+    with pytest.raises(KeyError):
+        kayako.adjunto_contenido(501, 7, abrir=lambda: ConexionGeneral(adjunto=None))          # the file is not of that ticket
+    with pytest.raises(ValueError, match="grande"):
+        kayako.adjunto_contenido(501, 7, abrir=lambda: ConexionGeneral(adjunto={"attachmentid": 7, "filename": "x.pdf", "filesize": 30_000_000}))
+
+
+def test_the_indicators_panel_reads_every_number_on_its_own_and_one_failing_does_not_take_the_rest_down():
+    con = ConexionGeneral(cuenta=5, falla=["AVG("])                                            # this Kayako cannot give the mean time
+    r = kayako.indicadores(abrir=lambda: con, ahora=1_800_000_000)
+    assert r["abiertos_hoy"] == r["atendidos_ayer"] == r["pendientes"] == {"valor": 5} and r["sla_aprobado"] == {"valor": 5} and con.cerrada
+    assert r["mttr_s"]["valor"] is None and "RuntimeError" in r["mttr_s"]["error"]            # only that tile has its reason
+    assert r["por_estado"]["valor"] == [{"estado": "Abierto", "n": 12}, {"estado": "Cerrado", "n": 40}]
+    assert r["por_especialista"]["valor"] == [{"nombre": "Jan Páramo", "n": 6}, {"nombre": "Hilario Medina", "n": 2}, {"nombre": "Sin asignar", "n": 1}]
+    assert r["ventana_dias"] == 30
+    # the budget department (and type when asked) in every query, the dates of today / yesterday as Unix numbers
+    assert all("T.departmenttitle LIKE %s" in sql and "%Fibra%Optica%" in params for sql, params in con.ejecutados)
+    ayer, hoy = [p for sql, p in con.ejecutados if "T.dateline >= %s AND T.dateline < %s" in sql][1][1:3], [p for sql, p in con.ejecutados if "T.dateline >= %s AND T.dateline < %s" in sql][0][1:3]
+    assert hoy[1] - hoy[0] == 86400 and ayer[1] == hoy[0] and ayer[1] - ayer[0] == 86400
+
+
+def test_the_diagnosis_says_which_columns_this_kayako_lacks_and_the_command_prints_it(monkeypatch, capsys):
+    con = ConexionGeneral()
+    r = kayako.diagnostico(abrir=lambda: con)
+    assert "resolutiondateline" in r["faltan"]["swtickets"] and "resolutionduedateline" in r["faltan"]["swtickets"]          # what the fake lacks
+    assert r["faltan"]["swattachments"] == ["filetype", "filesize", "dateline", "attachmenttype"] and "indicadores" in r
+    for k in ("KAYAKO_DB_HOST", "KAYAKO_DB_USER", "KAYAKO_DB_PASSWORD"):
+        monkeypatch.setenv(k, "")
+    assert kayako.main([]) == 2 and "KAYAKO_DB_HOST" in capsys.readouterr().err
+    monkeypatch.setenv("KAYAKO_DB_HOST", "10.0.0.5")
+    monkeypatch.setenv("KAYAKO_DB_USER", "lector")
+    monkeypatch.setenv("KAYAKO_DB_PASSWORD", "x")
+    monkeypatch.setattr(kayako, "conectar", lambda: ConexionGeneral())
+    monkeypatch.setattr(kayako, "diagnostico", lambda abrir=None: kayako.diagnostico.__wrapped__(abrir) if hasattr(kayako.diagnostico, "__wrapped__") else {"faltan": {"swtickets": ["resolutiondateline"]}, "indicadores": {"mttr_s": {"valor": None, "error": "X"}, "abiertos_hoy": {"valor": 3}}})
+    assert kayako.main([]) == 0
+    salida = capsys.readouterr().out
+    assert "swtickets: ['resolutiondateline']" in salida and "mttr_s: NO SE PUDO -> X" in salida and "abiertos_hoy: bien" in salida

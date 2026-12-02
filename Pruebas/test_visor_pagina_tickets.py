@@ -138,7 +138,7 @@ async def _carpetas():
         await p.evaluar("window.Tickets._st.cargando = false; true")
         await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
         await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1", 10)                  # Presupuesto is the folder that opens, as before
-        assert await p.evaluar("[...document.querySelectorAll('.tk-carpeta')].map((b) => b.dataset.carpeta)") == ["presupuesto", "incidencias_masivas", "instalaciones"]
+        assert await p.evaluar("[...document.querySelectorAll('.tk-carpeta')].map((b) => b.dataset.carpeta)") == ["presupuesto", "incidencias_masivas", "instalaciones", "indicadores"]
         assert await p.evaluar("document.getElementById('tk-buscar-form').hidden") is False and await p.evaluar("window.__carpetas.length") == 0       # the other folders are not read until opened
         # Incidencias masivas: every ticket the server sent (it already left the closed ones out), shown like the budget ones, without the budget buttons
         await p.evaluar("document.querySelector('[data-carpeta=incidencias_masivas]').click(); true")
@@ -247,3 +247,101 @@ async def _busqueda():
 
 def test_a_ticket_is_looked_up_by_its_number_whatever_its_status():
     asyncio.run(_busqueda())
+
+
+INDICADORES = {"ok": True, "kayako_error": None,
+               "kayako": {"ventana_dias": 30, "pendientes": {"valor": 0}, "planificacion_hoy": {"valor": 0}, "abiertos_hoy": {"valor": 3}, "atendidos_hoy": {"valor": 8},
+                          "sla_aprobado": {"valor": 18}, "sla_reprobado": {"valor": 2}, "abiertos_ayer": {"valor": 15}, "atendidos_ayer": {"valor": 12}, "mttr_s": {"valor": 44210.0},
+                          "por_estado": {"valor": [{"estado": "Abierto", "n": 12}, {"estado": "Cerrado", "n": 40}]},
+                          "por_especialista": {"valor": [{"nombre": "Hilario Medina", "n": 2}, {"nombre": "Jan Páramo", "n": 6}]}},
+               "web": {"ventana_dias": 30, "presupuestos": {"hoy": 3, "ayer": 1, "ventana": 9, "por_persona": [{"nombre": "Ana", "hoy": 2, "ayer": 1, "ventana": 6}, {"nombre": "Jan", "hoy": 1, "ayer": 0, "ventana": 3}]},
+                       "planificacion": {"hoy": 1, "ayer": 0}}}
+
+
+async def _estado_y_panel():
+    async with pagina_edge(1366, 768) as p:
+        await p.esperar("window.visor && window.Tickets && document.querySelector('[data-vista=tickets]')", 20)
+        await p.evaluar(STUBS)
+        incidencias = _de_carpeta("INC", ["Abierto", "En Progreso"])
+        cerrados = _de_carpeta("CER", ["Cerrado", "Cerrado", "Cerrado"])
+        for t in cerrados:
+            t.update(presupuestos=["CER-1_Cliente.xlsx"] if t["ticket"] == "CER-1" else [], pendiente=t["ticket"] != "CER-1", kayako_id=7001)
+        await p.evaluar("""(() => { const d = %s, c = %s; window.__pedidos = []; window.__descargas = [];
+            window.__stubs.ticket_estados = () => ({ok: true, estados: ['Abierto', 'En Progreso', 'Cerrado']});
+            window.__stubs.tickets_carpeta = (clave, estado) => { window.__pedidos.push([clave, estado || '']); return {ok: true, carpeta: clave, estado: estado || null, titulo: clave, tickets: estado === 'Cerrado' ? c : d}; };
+            window.__stubs.tickets_pendientes = (estado) => { window.__pedidos.push(['presupuesto', estado || '']); return estado ? {ok: true, estado, tickets: c} : {ok: true, estado: null, tickets: %s}; };
+            window.__stubs.ticket_adjuntos = (id) => ({ok: true, adjuntos: [{id: 8, nombre: 'foto.jpg', tipo: 'image/jpeg', tamano: 3000, fecha: null, en_base: false}, {id: 7, nombre: 'Presupuesto FO.pdf', tipo: 'application/pdf', tamano: 120000, fecha: '2026-11-10T08:00:00', en_base: true}]});
+            window.__stubs.ticket_adjunto = (t, a) => { window.__descargas.push(['adjunto', t, a]); return {ok: true}; };
+            window.__stubs.guardar_como = (clave, tipo) => { window.__descargas.push(['app', clave, tipo]); return {ok: true}; };
+            window.__stubs.ticket_historial = () => ({ok: true, kayako_id: 7001, comentarios: [{id: 1, fecha: '2026-11-10T08:02:17', autor: 'Andrew', origen: 'personal', privado: false, adjuntos: true, texto: 'Presupuesto entregado'}], notas: []});
+            window.__stubs.ticket_indicadores = () => (%s);
+            return true; })()""" % (json.dumps(incidencias), json.dumps(cerrados), json.dumps(_tickets()), json.dumps(INDICADORES)))
+        await p.evaluar("window.Tickets._st.cargando = false; true")
+        await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 1 && document.querySelectorAll('#tk-filtro-estado option').length === 4", 10)
+        assert await p.evaluar("[...document.querySelectorAll('#tk-filtro-estado option')].map((o) => o.textContent)") == ["Los habituales", "Abierto", "En Progreso", "Cerrado"]      # the statuses Kayako has
+        assert await p.evaluar("document.getElementById('tickets-contador').textContent") == "1"
+        # budget folder, status «Cerrado»: those tickets (the ones that already have a budget too), and the menu badge does not change
+        await p.evaluar("(() => { const s = document.getElementById('tk-filtro-estado'); s.value = 'Cerrado'; s.dispatchEvent(new Event('change')); return true; })()")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 3", 10)
+        assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["presupuesto", "Cerrado"] and "Con presupuesto" in await p.evaluar("document.getElementById('tk-lista').innerText")
+        assert "Cerrado" in await p.evaluar("document.getElementById('tk-nota').textContent") and await p.evaluar("document.getElementById('tickets-contador').textContent") == "1"
+        # a closed ticket: its budgets of this program (Excel / PDF), the files in Kayako (the PDF first) and its history
+        await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"CER-1\"]').click(); true")
+        await p.esperar("document.querySelectorAll('#tk-detalle [data-tk=adjunto]').length === 1 && document.querySelectorAll('#tk-detalle .tk-msg').length === 1", 10)
+        assert await p.evaluar("[...document.querySelectorAll('#tk-detalle .tk-adjuntos li > span')].map((s) => s.textContent.trim().slice(0, 12))") == ["PDF Presupue", "foto.jpg 3 K"]
+        assert "está en el disco de Kayako" in await p.evaluar("document.querySelector('#tk-detalle .tk-adjuntos').innerText")
+        await p.evaluar("document.querySelector('#tk-detalle [data-tk=adjunto]').click(); true")
+        await p.evaluar("document.querySelector('#tk-detalle [data-tk=bajar][data-tipo=pdf]').click(); true")
+        await p.evaluar("document.querySelector('#tk-detalle [data-tk=bajar][data-tipo=xlsx]').click(); true")
+        await p.esperar("window.__descargas.length === 3", 10)
+        assert await p.evaluar("window.__descargas") == [["adjunto", 7001, 7], ["app", "CER-1_Cliente.xlsx", "pdf"], ["app", "CER-1_Cliente.xlsx", "xlsx"]]
+        # the other folders filter by status too, and «Los habituales» goes back
+        await p.evaluar("document.querySelector('[data-carpeta=incidencias_masivas]').click(); true")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 2", 10)
+        assert await p.evaluar("document.getElementById('tk-filtro-estado').value") == ""                    # each folder keeps its own filter
+        await p.evaluar("(() => { const s = document.getElementById('tk-filtro-estado'); s.value = 'Cerrado'; s.dispatchEvent(new Event('change')); return true; })()")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 3", 10)
+        assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["incidencias_masivas", "Cerrado"]
+        await p.evaluar("(() => { const s = document.getElementById('tk-filtro-estado'); s.value = ''; s.dispatchEvent(new Event('change')); return true; })()")
+        await p.esperar("document.querySelectorAll('#tk-lista [data-ticket]').length === 2", 10)
+        assert await p.evaluar("window.__pedidos.slice(-1)[0]") == ["incidencias_masivas", ""]
+        # the indicators panel: the tiles of the Grafana dashboard and what the web did
+        await p.evaluar("document.querySelector('[data-carpeta=indicadores]').click(); true")
+        await p.esperar("!document.getElementById('tk-panel').hidden && document.querySelectorAll('#tk-panel .tk-ficha').length >= 12", 10)
+        assert await p.evaluar("document.querySelector('.tk-cuerpo').hidden") is True and await p.evaluar("document.getElementById('tk-filtro-caja').hidden") is True
+        fichas = await p.evaluar("Object.fromEntries([...document.querySelectorAll('#tk-panel .tk-ficha')].filter((f) => f.querySelector('.num')).map((f) => [f.querySelector('h4').textContent, f.querySelector('.num').textContent]))")
+        for titulo, valor in {"Presupuestos pendientes": "0", "Presupuestos abiertos hoy": "3", "Presupuestos atendidos hoy": "8", "SLA aprobado": "18", "SLA reprobado": "2", "Presupuestos abiertos ayer": "15",
+                              "Presupuestos atendidos ayer": "12", "MTTR": "12:16:50"}.items():
+            assert fichas[titulo] == valor, titulo
+        assert await p.evaluar("document.querySelector('#tk-panel .num.mal') !== null")                                  # a failed SLA is shown in red
+        texto = await p.evaluar("document.getElementById('tk-panel').innerText")
+        for esperado in ("Hilario Medina", "Jan Páramo", "Cerrado", "Hecho con este programa", "Ana", "Últimos 30 días"):
+            assert esperado in texto, esperado
+        # back to a folder shows its list again
+        await p.evaluar("document.querySelector('[data-carpeta=presupuesto]').click(); true")
+        await p.esperar("document.getElementById('tk-panel').hidden && !document.querySelector('.tk-cuerpo').hidden", 10)
+        assert await p.errores() == []
+
+
+def test_the_folders_filter_by_status_a_closed_ticket_shows_its_budgets_files_and_history_and_the_panel_has_the_indicators():
+    asyncio.run(_estado_y_panel())
+
+
+async def _panel_sin_kayako():
+    async with pagina_edge(1366, 768) as p:
+        await p.esperar("window.visor && window.Tickets && document.querySelector('[data-vista=tickets]')", 20)
+        await p.evaluar(STUBS)
+        malos = {**INDICADORES, "kayako": None, "kayako_error": "No se pudo leer Kayako (OperationalError 2003: timed out)"}
+        await p.evaluar("window.__stubs.ticket_indicadores = () => (%s); window.__stubs.ticket_estados = () => ({ok: false}); window.Tickets._st.cargando = false; true" % json.dumps(malos))
+        await p.evaluar("document.querySelector('[data-vista=tickets]').click(); true")
+        await p.evaluar("document.querySelector('[data-carpeta=indicadores]').click(); true")
+        await p.esperar("!document.getElementById('tk-panel').hidden && document.getElementById('tk-panel').innerText.includes('Hecho con este programa')", 10)
+        texto = await p.evaluar("document.getElementById('tk-panel').innerText")
+        assert "Kayako no se pudo leer" in texto and "OperationalError 2003" in texto and "Ana" in texto                 # the web part is there although Kayako is not
+        assert await p.evaluar("[...document.querySelectorAll('#tk-panel .tk-ficha .num')].some((n) => n.textContent === '—')")
+        assert await p.errores() == []
+
+
+def test_the_panel_still_shows_what_the_web_did_when_kayako_cannot_be_read():
+    asyncio.run(_panel_sin_kayako())
