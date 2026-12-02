@@ -100,3 +100,18 @@ def test_mfa_from_the_password_to_the_viewer_in_a_real_browser(mundo, monkeypatc
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))
+
+
+def test_the_my_account_link_of_the_menu_opens_the_account_page(mundo):
+    """The viewer cancels the click of every link (so nothing takes the person out of it): «Mi cuenta» is marked to navigate. It did nothing before."""
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await _entrar(p, base)
+            await p.esperar("location.pathname === '/' && window.visor && window.visor.mapa && document.querySelector('.menu-sesion a[href=\"/cuenta\"]')", 40)
+            await p.evaluar("document.querySelector('.menu-sesion a[href=\"/cuenta\"]').click()")
+            await p.esperar("location.pathname === '/cuenta' && document.getElementById('quien')", 20)
+            await p.esperar("document.getElementById('quien').textContent.includes('Ana')", 15)
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))

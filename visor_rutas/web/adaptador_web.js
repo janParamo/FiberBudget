@@ -139,7 +139,7 @@
     if (pie && !document.querySelector(".menu-sesion")) {
       const caja = document.createElement("div");
       caja.className = "menu-sesion";
-      caja.innerHTML = '<a href="/cuenta" title="Cambiar mi contraseña">Mi cuenta</a><button type="button" id="menu-salir" title="Cerrar la sesión">Cerrar sesión</button>';
+      caja.innerHTML = '<a href="/cuenta" data-navegar title="Mi contraseña y la verificación en dos pasos">Mi cuenta</a><button type="button" id="menu-salir" title="Cerrar la sesión">Cerrar sesión</button>';
       pie.appendChild(caja);
       caja.querySelector("#menu-salir").addEventListener("click", async () => {
         try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: "{}" }); } catch (e) { /* the cookie dies anyway */ }

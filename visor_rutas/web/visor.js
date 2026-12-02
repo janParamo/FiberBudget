@@ -2530,7 +2530,7 @@
       const quitar = e.target.closest("[data-quitar-medida]");
       if (quitar) quitarMedida(Number(quitar.dataset.quitarMedida));
       if (e.target.closest("[data-desmarcar-postes]")) desmarcarPostes();
-      if (e.target.closest("a[href]:not([download])")) e.preventDefault();     // never navigate away from the viewer (a link with «download» only saves a file: the web version uses it)
+      if (e.target.closest("a[href]:not([download]):not([data-navegar])")) e.preventDefault();     // never navigate away from the viewer (a link with «download» only saves a file, and one with «data-navegar» is a page of the app, like «Mi cuenta»: the web version uses both)
     }, true);   // capture: Leaflet stops click propagation inside popups and controls
     // Our own right-click menu replaces the browser's (except in text fields, to paste).
     document.addEventListener("contextmenu", (e) => {
