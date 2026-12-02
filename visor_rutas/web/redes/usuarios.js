@@ -186,7 +186,7 @@
     $("us-filas").addEventListener("click", (e) => {
       const boton = e.target.closest("[data-us-editar], [data-us-historial], [data-us-estado], [data-us-reset], [data-us-desbloquear], [data-us-resetmfa], [data-us-eliminar]");
       if (!boton) return;
-      const id = Number(boton.dataset.usEditar || boton.dataset.usHistorial || boton.dataset.usEstado || boton.dataset.usReset || boton.dataset.usDesbloquear);
+      const id = Number(boton.dataset.usEditar || boton.dataset.usHistorial || boton.dataset.usEstado || boton.dataset.usReset || boton.dataset.usDesbloquear || boton.dataset.usResetmfa || boton.dataset.usEliminar);
       const usuario = lista.find((u) => u.id === id);
       if (!usuario) return;
       if (boton.dataset.usEditar) abrirFormulario(usuario);

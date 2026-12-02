@@ -208,6 +208,16 @@ async def _pantalla(con):
         await p.esperar("!document.getElementById('modal-confirmar').hidden", 5)
         await p.evaluar("document.querySelector('#modal-confirmar .btn-primario').click(); true")
         await p.esperar("window.__prompt && window.__prompt.length === 12", 10)
+        # a deactivated person with nothing of their own is deleted with the «Eliminar» button (the button asks first and the row goes away)
+        assert await p.evaluar("[...document.querySelectorAll('#us-filas tr')].find((f) => f.textContent.includes('pedro')).querySelector('[data-us-eliminar]')") is None     # active: no button
+        con.execute("UPDATE redes.usuarios SET borrado_en = now() WHERE usuario = 'pedro'")
+        await p.evaluar("document.getElementById('us-recargar').click(); true")
+        await p.esperar("[...document.querySelectorAll('#us-filas tr')].some((f) => f.textContent.includes('pedro') && f.querySelector('[data-us-eliminar]'))", 10)
+        await p.evaluar("[...document.querySelectorAll('#us-filas tr')].find((f) => f.textContent.includes('pedro')).querySelector('[data-us-eliminar]').click(); true")
+        await p.esperar("!document.getElementById('modal-confirmar').hidden", 5)
+        await p.evaluar("document.querySelector('#modal-confirmar .btn-primario').click(); true")
+        await p.esperar("![...document.querySelectorAll('#us-filas tr')].some((f) => f.textContent.includes('pedro'))", 10)
+        assert con.execute("SELECT count(*) AS n FROM redes.usuarios WHERE usuario = 'pedro'").fetchone()["n"] == 0
         # the audit window lists what happened
         await p.evaluar("document.getElementById('us-auditoria').click(); true")
         await p.esperar("document.querySelectorAll('#aud-filas tr').length >= 2 && !document.getElementById('modal-auditoria').hidden", 10)
