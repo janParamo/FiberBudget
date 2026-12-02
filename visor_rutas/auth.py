@@ -4,6 +4,10 @@
 - Bloqueo: MAX_INTENTOS (5) contraseñas malas seguidas bloquean el usuario BLOQUEO_MINUTOS (15). Entrar bien pone el contador en 0.
 - Sesión: un token al azar (32 bytes) en una cookie httpOnly; en la base solo está su SHA-256. Dura SESION_HORAS (8) desde que se entra.
 - Mensaje de error de entrada siempre igual («Usuario o contraseña incorrectos»): no dice si el usuario existe.
+- Dos pasos (MFA, ver mfa.py): con la contraseña bien, si la persona tiene MFA activo la sesión es «pendiente_mfa»; si su rol lo exige y aún no lo activó,
+  «pendiente_enrolamiento». Ambas duran PENDIENTE_MINUTOS (5), solo abren las pantallas de MFA y NO las ve `usuario_de_sesion` (así no abren /api/*, el SSE,
+  las descargas ni el visor). Al pasar el código se borra la pendiente y se emite un token NUEVO (no se cambia la fila). Hasta entonces la contraseña buena
+  NO pone en 0 el contador de fallos (si no, quien la conozca probaría códigos sin límite); 5 códigos malos cierran la sesión y cuentan un fallo.
 """
 import hashlib
 import logging
@@ -24,6 +28,9 @@ log = logging.getLogger("auth")
 MAX_INTENTOS = 5
 BLOQUEO_MINUTOS = 15
 SESION_HORAS = 8
+PENDIENTE_MINUTOS = 5
+MAX_INTENTOS_CODIGO = 5
+COMPLETA, PENDIENTE_MFA, PENDIENTE_ENROLAMIENTO = "completa", "pendiente_mfa", "pendiente_enrolamiento"
 LARGO_MINIMO = 10
 LARGO_MAXIMO = 200
 COOKIE = "fb_sesion"
@@ -36,6 +43,10 @@ _HASH_FALSO = _hasher.hash("contraseña-que-nadie-usa")          # para tardar l
 
 class EntradaRechazada(SinPermiso):
     """Usuario o contraseña incorrectos, usuario bloqueado o desactivado (el mensaje se muestra tal cual)."""
+
+
+class EntradaReiniciar(EntradaRechazada):
+    """The pending session is gone (expired, or too many wrong codes): the screen must go back to the login."""
 
 
 def _ahora() -> datetime:
@@ -163,15 +174,35 @@ def entrar(con: Any, usuario: str, password: str, *, ip: str | None = None, agen
         else:
             if _hasher.check_needs_rehash(fila["password_hash"]):
                 con.execute("UPDATE redes.usuarios SET password_hash = %s WHERE id = %s", (hash_password(password), fila["id"]))
-            fila = con.execute("UPDATE redes.usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now() WHERE id = %s RETURNING *", (fila["id"],)).fetchone()
+            estado = _estado_tras_password(con, fila)
             token = secrets.token_urlsafe(32)
-            con.execute("INSERT INTO redes.sesiones (token_hash, usuario_id, expira_en, ip, agente) VALUES (%s, %s, %s, %s, %s)",
-                        (_huella(token), fila["id"], _ahora() + timedelta(hours=SESION_HORAS), ip, (agente or "")[:300]))
-            con.execute("DELETE FROM redes.sesiones WHERE expira_en < now()")      # housekeeping: the expired ones
-            registrar(con, "entrada", fila, None, ip)
+            if estado == COMPLETA:
+                fila = con.execute("UPDATE redes.usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now() WHERE id = %s RETURNING *", (fila["id"],)).fetchone()
+                _abrir_sesion(con, token, fila["id"], COMPLETA, ip, agente)
+                registrar(con, "entrada", fila, None, ip)
+            else:                                                  # the counter of failures is NOT reset yet: only the second step does it
+                _abrir_sesion(con, token, fila["id"], estado, ip, agente)
+                registrar(con, "entrada_paso_1", fila, {"estado": estado}, ip)
+            con.execute("DELETE FROM redes.sesiones WHERE expira_en < now()")      # housekeeping: the expired ones (and the pending ones nobody finished)
+            fila = {**fila, "estado_sesion": estado}
     if rechazo:
         raise EntradaRechazada(rechazo)
     return token, fila
+
+
+def _estado_tras_password(con: Any, fila: dict[str, Any]) -> str:
+    from visor_rutas import mfa                                          # not at the top: mfa imports this module
+    if not mfa.habilitado():
+        return COMPLETA
+    if mfa.esta_activo(con, fila["id"]):
+        return PENDIENTE_MFA
+    return PENDIENTE_ENROLAMIENTO if mfa.es_obligatorio(fila.get("rol")) else COMPLETA
+
+
+def _abrir_sesion(con: Any, token: str, usuario_id: int, estado: str, ip: str | None, agente: str | None = None) -> None:
+    dura = timedelta(hours=SESION_HORAS) if estado == COMPLETA else timedelta(minutes=PENDIENTE_MINUTOS)
+    con.execute("INSERT INTO redes.sesiones (token_hash, usuario_id, expira_en, ip, agente, estado) VALUES (%s, %s, %s, %s, %s, %s)",
+                (_huella(token), usuario_id, _ahora() + dura, ip, (agente or "")[:300], estado))
 
 
 def _huella(token: str) -> str:
@@ -179,11 +210,11 @@ def _huella(token: str) -> str:
 
 
 def usuario_de_sesion(con: Any, token: str | None) -> dict[str, Any] | None:
-    """El usuario de la sesión vigente de ese token, o None (no existe, venció o el usuario está desactivado)."""
+    """El usuario de la sesión COMPLETA vigente de ese token, o None (no existe, venció, está pendiente de MFA o el usuario está desactivado)."""
     if not token or len(token) > 200:
         return None
     return con.execute("SELECT u.* FROM redes.sesiones s JOIN redes.usuarios u ON u.id = s.usuario_id "
-                       "WHERE s.token_hash = %s AND s.expira_en > now() AND u.borrado_en IS NULL", (_huella(token),)).fetchone()
+                       "WHERE s.token_hash = %s AND s.estado = 'completa' AND s.expira_en > now() AND u.borrado_en IS NULL", (_huella(token),)).fetchone()
 
 
 def salir(con: Any, token: str | None, ip: str | None = None) -> None:
@@ -192,6 +223,89 @@ def salir(con: Any, token: str | None, ip: str | None = None) -> None:
     fila = con.execute("DELETE FROM redes.sesiones WHERE token_hash = %s RETURNING usuario_id", (_huella(token),)).fetchone()
     if fila:
         registrar(con, "salida", por_id(con, fila["usuario_id"]), None, ip)
+
+
+# --------------------------------------------------------------------------- sesiones pendientes (segundo paso)
+def sesion_para_mfa(con: Any, token: str | None, estados: tuple[str, ...] = (COMPLETA, PENDIENTE_MFA, PENDIENTE_ENROLAMIENTO)) -> tuple[dict[str, Any], str] | None:
+    """(usuario, estado) of the live session of that token in one of those states (the MFA routes read both the full and the pending ones), or None."""
+    if not token or len(token) > 200:
+        return None
+    fila = con.execute("SELECT u.*, s.estado AS estado_sesion FROM redes.sesiones s JOIN redes.usuarios u ON u.id = s.usuario_id "
+                       "WHERE s.token_hash = %s AND s.estado = ANY(%s) AND s.expira_en > now() AND u.borrado_en IS NULL", (_huella(token), list(estados))).fetchone()
+    if fila is None:
+        return None
+    estado = fila.pop("estado_sesion")
+    return fila, estado
+
+
+def _completar(con: Any, token_pendiente: str, usuario: dict[str, Any], metodo: str, ip: str | None, agente: str | None) -> tuple[str, dict[str, Any]]:
+    """Closes the pending session and opens a NEW full one with a new token (the old token is dead: it cannot be reused or fixed by someone else)."""
+    with con.transaction():
+        con.execute("DELETE FROM redes.sesiones WHERE token_hash = %s", (_huella(token_pendiente),))
+        fila = con.execute("UPDATE redes.usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now() WHERE id = %s RETURNING *", (usuario["id"],)).fetchone()
+        token = secrets.token_urlsafe(32)
+        _abrir_sesion(con, token, fila["id"], COMPLETA, ip, agente)
+        registrar(con, "entrada", fila, {"mfa": metodo}, ip)
+    return token, fila
+
+
+def _fallo_de_codigo(con: Any, token: str, usuario: dict[str, Any], ip: str | None, contexto: str) -> None:
+    """A wrong code in a pending session. It counts; at MAX_INTENTOS_CODIGO the session is closed and it counts as ONE failed attempt of the user
+    (5 of those lock the user as with a wrong password). Raises CodigoIncorrecto (with what is left) or EntradaReiniciar (session closed)."""
+    from visor_rutas import mfa
+    cerrada = False
+    with con.transaction():
+        n = con.execute("UPDATE redes.sesiones SET intentos_mfa = intentos_mfa + 1 WHERE token_hash = %s RETURNING intentos_mfa", (_huella(token),)).fetchone()["intentos_mfa"]
+        if n >= MAX_INTENTOS_CODIGO:
+            con.execute("DELETE FROM redes.sesiones WHERE token_hash = %s", (_huella(token),))
+            intentos = con.execute("SELECT intentos_fallidos FROM redes.usuarios WHERE id = %s FOR UPDATE", (usuario["id"],)).fetchone()["intentos_fallidos"] + 1
+            hasta = _ahora() + timedelta(minutes=BLOQUEO_MINUTOS) if intentos >= MAX_INTENTOS else None
+            con.execute("UPDATE redes.usuarios SET intentos_fallidos = %s, bloqueado_hasta = %s WHERE id = %s", (0 if hasta else intentos, hasta, usuario["id"]))
+            cerrada = True
+    registrar(con, "mfa_intentos_agotados" if cerrada else "mfa_codigo_incorrecto", usuario, {"contexto": contexto, "intento": n}, ip)
+    if cerrada:
+        raise EntradaReiniciar(f"Demasiados códigos incorrectos: inicie sesión de nuevo{' (el usuario quedó bloqueado unos minutos)' if hasta else ''}")
+    raise mfa.CodigoIncorrecto(f"El código no es correcto. Le quedan {MAX_INTENTOS_CODIGO - n} intento(s)")
+
+
+def verificar_segundo_paso(con: Any, token: str | None, codigo: Any, *, ip: str | None = None, agente: str | None = None) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Step 2 of the login: the TOTP code (or a recovery code) of a «pendiente_mfa» session. Returns (NEW token of the full session, user, {metodo, restantes}).
+    CodigoIncorrecto / EntradaReiniciar / mfa.SecretoIlegible with the message for the screen."""
+    from visor_rutas import mfa
+    encontrada = sesion_para_mfa(con, token, (PENDIENTE_MFA,))
+    if encontrada is None:
+        raise EntradaReiniciar("La verificación venció: inicie sesión de nuevo")
+    usuario = encontrada[0]
+    if usuario["bloqueado_hasta"] is not None and usuario["bloqueado_hasta"] > _ahora():
+        con.execute("DELETE FROM redes.sesiones WHERE token_hash = %s", (_huella(token),))
+        raise EntradaReiniciar("El usuario está bloqueado por intentos fallidos: espere unos minutos o pida a un administrador que lo desbloquee")
+    with con.transaction():
+        resultado = mfa.verificar_codigo(con, usuario["id"], codigo, permitir_recuperacion=True)
+    if resultado == "ilegible":
+        mfa.reportar_ilegible(con, usuario, "login", ip)
+    if resultado is None:
+        _fallo_de_codigo(con, token, usuario, ip, "login")
+    nuevo, fila = _completar(con, token, usuario, resultado, ip, agente)
+    restantes = mfa.codigos_restantes(con, fila["id"])
+    if resultado == "recuperacion":
+        registrar(con, "mfa_codigo_recuperacion_usado", fila, {"restantes": restantes}, ip)
+    return nuevo, fila, {"metodo": resultado, "restantes": restantes}
+
+
+def continuar_tras_enrolar(con: Any, token: str | None, *, ip: str | None = None, agente: str | None = None) -> tuple[str, dict[str, Any]]:
+    """The person confirmed MFA from a «pendiente_enrolamiento» session and saved the codes: the full session (new token) is opened. Not before MFA is active."""
+    from visor_rutas import mfa
+    encontrada = sesion_para_mfa(con, token, (PENDIENTE_ENROLAMIENTO,))
+    if encontrada is None:
+        raise EntradaReiniciar("La activación venció: inicie sesión de nuevo")
+    if not mfa.esta_activo(con, encontrada[0]["id"]):
+        raise DatosInvalidos({"codigo": "Primero active la verificación en dos pasos"})
+    return _completar(con, token, encontrada[0], "enrolamiento", ip, agente)
+
+
+def fallo_de_codigo_pendiente(con: Any, token: str | None, usuario: dict[str, Any], ip: str | None, contexto: str) -> None:
+    """For the routes: a wrong code typed while enrolling from a pending session counts like in the login (5 and the session is closed)."""
+    _fallo_de_codigo(con, token or "", usuario, ip, contexto)
 
 
 def cambiar_password(con: Any, usuario: dict[str, Any], actual: str, nueva: str, *, ip: str | None = None) -> str:
@@ -204,8 +318,7 @@ def cambiar_password(con: Any, usuario: dict[str, Any], actual: str, nueva: str,
         raise DatosInvalidos({"password": "La contraseña nueva debe ser distinta de la actual"})
     poner_password(con, fila["id"], nueva, ip=ip, actor=fila)
     token = secrets.token_urlsafe(32)
-    con.execute("INSERT INTO redes.sesiones (token_hash, usuario_id, expira_en, ip) VALUES (%s, %s, %s, %s)",
-                (_huella(token), fila["id"], _ahora() + timedelta(hours=SESION_HORAS), ip))
+    _abrir_sesion(con, token, fila["id"], COMPLETA, ip)
     return token
 
 

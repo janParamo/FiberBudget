@@ -10,6 +10,12 @@ def _api_de_n8n_encendida(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _mfa_apagado(monkeypatch):
+    """The older tests log in with a password only: MFA is off for them (MFA_HABILITADO=0). test_mfa*.py turn it on for themselves; the default of the app is ON."""
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+
+
+@pytest.fixture(autouse=True)
 def _sin_pozos_reales(monkeypatch, request):
     """The route's wells come from PostGIS (red_puntos): no test asks the real database for them. Tests of the wells replace this."""
     if "pozos_reales" in request.keywords:
