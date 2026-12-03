@@ -589,11 +589,10 @@
         <span id="nd-resumen" class="nota"></span>
         <button id="nd-visio-nodo" type="button" class="btn btn-chico" hidden title="Trae a este nodo los ODF y las OLT que el Visio ya tiene (solo administradores). Lo que ya está no se repite">Traer del Visio</button>
         <button id="nd-visio-todos" type="button" class="btn btn-chico" hidden title="Lo mismo para todos los nodos de todas las zonas (solo administradores)">Traer de todos los nodos</button>
-        <div class="nd-vista" role="group" aria-label="Cómo ver el nodo"><button id="nd-vista-rack" type="button" class="btn btn-chico" title="El rack con sus equipos">Rack</button><button id="nd-vista-listas" type="button" class="btn btn-chico" title="Las listas de ODF y OLT (nombres, puertos y enlaces)">Listas</button></div>
         <button id="nd-max" type="button" class="btn-icono" title="Maximizar / restaurar" aria-label="Maximizar">⛶</button>
         <button id="nd-cerrar" type="button" class="btn-icono" title="Cerrar (Esc)" aria-label="Cerrar">✕</button>
       </header>
-      <div id="nd-nivel-rack" class="nd-cuerpo nd-rack" hidden>
+      <div id="nd-nivel-rack" class="nd-cuerpo nd-rack">
         <aside id="rk-lado" class="rk-lado" aria-label="Catálogo de equipos">
           <section id="rk-sin" hidden><h3>Sin colocar <span id="rk-sin-n" class="pastilla"></span></h3><div id="rk-sin-lista"></div></section>
           <section><h3>Equipos</h3><div id="rk-catalogo"></div></section>
@@ -606,25 +605,6 @@
             <div class="rk-zoom"><button id="rk-menos" type="button" class="lz-zb" aria-label="Alejar">−</button><button id="rk-ajustar" type="button" class="lz-zb lz-zoom-valor" title="Ver todo el rack"><span id="rk-zoom">100 %</span></button><button id="rk-mas" type="button" class="lz-zb" aria-label="Acercar">＋</button></div></div>
         </div>
         <aside id="rk-prop" class="rk-prop" aria-label="Lo elegido"></aside>
-      </div>
-      <div id="nd-nivel-nodo" class="nd-cuerpo" hidden>
-        <section class="nd-seccion" aria-label="ODF del nodo">
-          <div class="nd-encabezado"><h3>ODF del nodo</h3><span class="nota">Cada cuadro es un puerto: verde = libre, azul = ocupado (con la OLT a la que va). Clic en uno para conectarlo o cambiarlo.</span>
-            <button id="nd-odf-nuevo" type="button" class="btn btn-chico btn-primario" data-nd-edita>＋ ODF</button></div>
-          <p id="nd-odfs-vacio" class="nota" hidden>Este nodo no tiene ODF todavía: agregue el primero con «＋ ODF» e indique cuántos puertos tiene.</p>
-          <div id="nd-odfs" class="nd-odfs"></div>
-        </section>
-        <section class="nd-seccion" aria-label="OLT del nodo">
-          <div class="nd-encabezado"><h3>OLT del nodo</h3><span class="nota">Un ODF puede estar conectado a varias OLT y una OLT a varios ODF. «Abrir» muestra sus hilos.</span>
-            <button id="nd-olt-nueva" type="button" class="btn btn-chico btn-primario" data-nd-edita>＋ OLT</button></div>
-          <p id="nd-olts-vacio" class="nota" hidden>Este nodo no tiene OLT todavía: agregue la primera con «＋ OLT» e indique cuántos hilos tiene.</p>
-          <div id="nd-olts" class="nd-olts"></div>
-        </section>
-      </div>
-      <div id="nd-nivel-olt" class="nd-cuerpo" hidden>
-        <div class="nd-encabezado"><button id="nd-volver" type="button" class="btn btn-chico">← Volver al nodo</button><h3 id="nd-olt-titulo"></h3>
-          <span class="nota">Cada fila es un hilo de la OLT: a qué puerto de qué ODF va y a qué hilo de qué cable (que lleva a una mufa).</span></div>
-        <div class="nd-tabla-caja"><table class="nd-tabla"><thead><tr><th>Hilo de la OLT</th><th>ODF · puerto</th><th>Cable · hilo</th><th>Va a la mufa</th><th></th></tr></thead><tbody id="nd-olt-filas"></tbody></table></div>
       </div>
     </div>
   </div>
@@ -643,10 +623,9 @@
             </div>
             <p id="nd-elem-disp" class="nota" role="status"></p>
           </fieldset>
-          <fieldset class="nd-grupo"><legend>Foto del ODF real</legend>
-            <input id="nd-elem-foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Foto del ODF">
-            <div id="nd-elem-foto-vista" class="nd-foto-vista" hidden><img alt="Vista previa de la foto del ODF"><button id="nd-elem-foto-quitar" type="button" class="btn btn-chico">Quitar la foto</button></div>
-            <p class="nota">Se muestra a la derecha de los puertos. Se reduce sola para que pese poco (hasta 1400 px).</p>
+          <fieldset id="nd-elem-foto-grupo" class="nd-grupo" hidden><legend>Foto del ODF</legend>
+            <div id="nd-elem-foto-vista" class="nd-foto-vista" hidden><img alt="Foto guardada del ODF"><button id="nd-elem-foto-quitar" type="button" class="btn btn-chico">Quitar la foto</button></div>
+            <p class="nota">Ya no se suben fotos: el ODF se dibuja en el rack. Esta es una foto anterior; puede quitarla.</p>
           </fieldset>
         </div>
         <datalist id="nd-puertos-sugeridos"><option value="4"><option value="8"><option value="12"><option value="16"><option value="24"><option value="32"><option value="48"><option value="72"><option value="96"><option value="144"></datalist>
@@ -655,26 +634,6 @@
       </form>
     </div>
   </div>
-  <div id="nd-lightbox" class="nd-lightbox" hidden role="dialog" aria-label="Foto del ODF"><img alt="Foto del ODF"><button id="nd-lightbox-x" type="button" class="btn-icono" aria-label="Cerrar">✕</button></div>
-  <div id="modal-nd-enlace" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="nd-enl-titulo">
-    <div class="modal-caja config-caja">
-      <header class="modal-cabecera pr-cabecera"><h2 id="nd-enl-titulo">Conectar un hilo de la OLT</h2></header>
-      <form id="nd-enl-form" class="config-cuerpo" autocomplete="off" novalidate>
-        <fieldset class="nd-grupo"><legend>OLT</legend>
-          <label class="dg-campo dg-ancho">OLT <select name="olt"></select></label>
-          <label class="dg-campo">Hilo de la OLT <select name="oltpuerto"></select></label></fieldset>
-        <fieldset class="nd-grupo"><legend>ODF</legend>
-          <label class="dg-campo dg-ancho">ODF <select name="odf"></select></label>
-          <label class="dg-campo">Puerto del ODF <select name="odfpuerto"></select></label></fieldset>
-        <fieldset class="nd-grupo"><legend>Hacia las mufas</legend>
-          <label class="dg-campo dg-ancho">Cable del nodo <select name="cable"></select></label>
-          <label class="dg-campo">Hilo del cable <select name="hilo"></select></label></fieldset>
-        <p id="nd-enl-error" class="vp-estado error" role="alert"></p>
-        <div class="lz-cable-botones"><button id="nd-enl-quitar" type="button" class="btn" hidden>Quitar el enlace</button><button id="nd-enl-cancelar" type="button" class="btn">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
-      </form>
-    </div>
-  </div>
-
   <div id="modal-mu-nodo-cable" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mu-nc-titulo">
     <div class="modal-caja config-caja">
       <header class="modal-cabecera pr-cabecera"><h2 id="mu-nc-titulo">Conectar el nodo a una mufa</h2><button id="mu-nc-x" type="button" class="btn-icono" aria-label="Cerrar">✕</button></header>

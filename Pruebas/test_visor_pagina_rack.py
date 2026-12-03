@@ -48,7 +48,6 @@ async def _recorrido(zona_):
         assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length") == 0
         assert await p.evaluar("document.querySelectorAll('#rk-catalogo .rk-modelo').length") == 18 and await p.evaluar("document.querySelectorAll('#rk-cables .rk-cable').length") == 5
         assert "Patch cord SC/APC" in await p.evaluar("document.getElementById('rk-cables').textContent") and "Rack 1" in await p.evaluar("document.getElementById('rk-prop').textContent")
-        assert await p.evaluar("document.getElementById('nd-vista-rack').classList.contains('activa')") is True
         await p.evaluar("window.Rack._ajustar(); true")
         # ---- a model of the catalogue is dragged with the mouse onto U6: a new ODF of 48 ports, 2 U, in the database
         origen = await p.evaluar("(() => { const c = [...document.querySelectorAll('#rk-catalogo .rk-modelo')].find((m) => m.textContent.includes('ODF 48 puertos 2U')); c.scrollIntoView({block: 'center'}); const b = c.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()")
@@ -57,11 +56,7 @@ async def _recorrido(zona_):
         await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
         assert [(e["tipo"], e["puertos"], e["rack_u"], e["alto_u"]) for e in _equipos(con)] == [("odf", 48, 6, 2)]
         assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-puerto]').length") == 48                 # the ports are drawn, each with its tooltip
-        # the node window's lists follow (the same ODF)
-        await p.evaluar("document.getElementById('nd-vista-listas').click(); true")
-        await p.esperar("document.querySelectorAll('#nd-odfs .nd-odf').length === 1", 10)
-        await p.evaluar("document.getElementById('nd-vista-rack').click(); true")
-        await p.esperar("!document.getElementById('nd-nivel-rack').hidden && document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
+        assert await p.evaluar("document.getElementById('nd-resumen').textContent") == '1 ODF · 0 OLT · 0 enlaces'                # the node window follows (the same ODF)
         # ---- an OLT of 16 ports on U20; then it is moved to U30 by dragging the equipment itself
         olt = await p.evaluar("(() => { const c = [...document.querySelectorAll('#rk-catalogo .rk-modelo')].find((m) => m.textContent.includes('OLT 16 puertos PON 1U')); c.scrollIntoView({block: 'center'}); const b = c.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()")
         await p.evaluar("window.Rack._ajustar(); true")
