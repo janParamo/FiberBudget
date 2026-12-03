@@ -40,8 +40,10 @@
     // the parameters travel after «#»: WebView2 turns a «?» of a file URL into part of the file name (ERR_FILE_NOT_FOUND)
     const q = new URLSearchParams(location.hash.replace(/^#/, "")), tipo = q.get("ventana");
     if (tipo !== "diagrama" && tipo !== "mufa" && tipo !== "esquema") return null;
+    let archivos = [];                                              // the diagram files the opener sent (a fusion-route stop has no node to search by)
+    try { const crudo = JSON.parse(q.get("archivos") || "[]"); archivos = Array.isArray(crudo) ? crudo.filter((f) => f && /^[0-9a-f]{32}$/i.test(String(f.md5 || ""))) : []; } catch (e) { archivos = []; }
     return { tipo, nombre: q.get("nombre") || "", id: Number(q.get("id")) || null, indice: Number(q.get("indice")) || 0, nodo_id: Number(q.get("nodo")) || null,
-             titulo: q.get("t") || document.title };
+             titulo: q.get("t") || document.title, archivos };
   })();
   if (VENTANA) { document.body.classList.add("ventana-aparte"); document.title = VENTANA.titulo; }
 
@@ -1183,7 +1185,7 @@
   /** The diagram of the mufa now shown, in a window of its own (the in-program viewer closes). */
   async function diagramaAparte() {
     if (!diagramaActual || !diagramaActual.archivos.length) return;
-    const r = await abrirVentana("diagrama", { nombre: diagramaActual.nombre, indice: diagramaActual.indice, nodo_id: diagramaActual.nodo_id || null });
+    const r = await abrirVentana("diagrama", { nombre: diagramaActual.nombre, indice: diagramaActual.indice, nodo_id: diagramaActual.nodo_id || null, archivos: diagramaActual.archivos });
     if (r.ok && !$("modal-diagrama").hidden) cerrarDiagrama();
   }
 
@@ -2560,6 +2562,13 @@
   // ------------------------------------------------------------------ ventana aparte
   async function arrancarVentanaAparte() {
     if (VENTANA.tipo === "diagrama") {
+      if (VENTANA.archivos.length) {                                // the diagram files came with the window: shown as they are, with no search by name
+        const indice = Math.min(VENTANA.indice, VENTANA.archivos.length - 1);
+        mostrarDiagrama(VENTANA.nombre, `<p>${esc(VENTANA.nombre)}</p>`, VENTANA.archivos, indice, VENTANA.nombre, VENTANA.nodo_id);
+        diagramaActual.indice = indice;
+        abrirPantallaCompleta();
+        return;
+      }
       const ok = await mostrarDiagramaDeMufa({ nombre: VENTANA.nombre, nodo_id: VENTANA.nodo_id }, { indice: VENTANA.indice });
       if (!ok) $("mensaje").classList.remove("oculto");            // the reason stays on screen: the window has nothing else to show
       return;

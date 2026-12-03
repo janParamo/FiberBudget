@@ -97,7 +97,9 @@ async def _boton_ventana_aparte():
         # the button of the panel asks for the window with the mufa name and the diagram being seen
         await p.evaluar("document.getElementById('pd-aparte').click(); true")
         await p.esperar("window.__ventanas.length === 1", 5)
-        assert await p.evaluar("window.__ventanas[0]") == ["diagrama", {"nombre": "MF ARMANDO VAZQUES", "indice": 0, "nodo_id": 1}]
+        pedido = await p.evaluar("window.__ventanas[0]")
+        assert pedido[0] == "diagrama" and {k: pedido[1][k] for k in ("nombre", "indice", "nodo_id")} == {"nombre": "MF ARMANDO VAZQUES", "indice": 0, "nodo_id": 1}
+        assert [f["md5"] for f in pedido[1]["archivos"]] == ["a" * 32]                                       # and the diagram files, so the window needs no search by name
         # the one of the full-screen viewer too, and it hands the diagram over: the viewer closes
         await p.evaluar("document.getElementById('pd-pantalla').click(); true")
         await p.esperar("!document.getElementById('modal-diagrama').hidden", 5)

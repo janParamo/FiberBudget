@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -188,6 +189,21 @@ def test_the_windows_of_a_diagram_a_mufa_and_a_zone_open_in_their_own_browser_wi
                 assert await v.evaluar("location.pathname") == "/"                                            # it did not go to the login: it shares the session
                 await asyncio.sleep(1.0)
                 assert [e for e in await v.errores() if "EXC" in e] == []
+                tarea.cancel()
+            # a diagram of a fusion-route stop (no node to search by, named like its file): its files travel with the window and it shows them, not «no tiene diagrama Visio»
+            archivos = [{"archivo_id": 1, "rol": "principal", "ruta_relativa": "RAMAS/6-2 Mufa CIGEO.vsd", "md5": "a" * 32, "tipo_diagrama": "mufa", "nombre": "6-2 Mufa CIGEO.vsd", "diagrama": True}]
+            await p.evaluar("window.__stubs = window.__stubs || {}; true")
+            assert (await _con_gesto(p, "window.visor.abrirVentana('diagrama', {nombre: '6-2 Mufa CIGEO.vsd', indice: 0, archivos: %s})" % json.dumps(archivos)))["ok"] is True
+            destino = _destino(CDP, "6-2+Mufa+CIGEO.vsd")
+            assert destino is not None and "archivos=" in destino["url"] and "a" * 32 in urllib.parse.unquote_plus(destino["url"])
+            async with websockets.connect(destino["webSocketDebuggerUrl"], max_size=64 * 1024 * 1024) as ws:
+                v = Pagina(ws)
+                tarea = asyncio.create_task(v._leer())
+                for dominio in ("Page", "Runtime"):
+                    await v.enviar(f"{dominio}.enable")
+                await v.esperar("document.readyState === 'complete' && window.visor && window.visor.aparte === 'diagrama' && !document.getElementById('modal-diagrama').hidden", 30)      # the viewer is open with that diagram
+                assert await v.evaluar("document.getElementById('diagrama-archivo').options.length") == 1 and "6-2 Mufa CIGEO" in await v.evaluar("document.getElementById('diagrama-titulo').textContent")
+                assert "no tiene diagrama" not in await v.evaluar("document.getElementById('mensaje').textContent")
                 tarea.cancel()
             # the mufa and the zone windows (same mechanism, other kind)
             for tipo, params in (("mufa", "{nombre: 'MF Centro', id: 7}"), ("esquema", "{nombre: 'Zona Norte', id: 3}")):

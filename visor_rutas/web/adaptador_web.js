@@ -97,6 +97,10 @@
       q.set("indice", /^\d+$/.test(String(p.indice || "0")) ? String(p.indice || "0") : "0");
       if (/^\d+$/.test(String(p.nodo_id || ""))) { q.set("nodo", String(parseInt(p.nodo_id, 10))); sufijo = " #" + parseInt(p.nodo_id, 10); }
     }
+    if (tipo === "diagrama" && Array.isArray(p.archivos) && p.archivos.length) {              // the files of the diagram travel with the window: it shows them without searching the mufa by name again
+      const simple = (v) => ["string", "number", "boolean"].includes(typeof v);                // only plain values (name, md5, page, path...), the long texts cut
+      q.set("archivos", JSON.stringify(p.archivos.slice(0, 30).map((f) => Object.fromEntries(Object.entries(f).filter(([, v]) => simple(v)).map(([c, v]) => [c, typeof v === "string" ? v.slice(0, 200) : v])))));
+    }
     const titulo = `${VENTANAS[tipo]} · ${nombre}${sufijo} – Fiber Budget`;
     q.set("t", titulo);
     const w = window.open("/#" + q.toString(), "fiber_" + titulo, "popup=yes,width=1100,height=820");
