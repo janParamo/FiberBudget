@@ -19,7 +19,7 @@
   const rk = { datos: null, nodoId: null, rackId: null, sel: null, vista: { x: 20, y: 10, k: 0.55 }, arrastre: null, ocupado: false, panel: null,
                cable: null, cx: null, hoverCx: null };                                       // cable: the type of cable chosen for the next connections (null = automatic); cx: a connection being dragged
   const TIA = ["#1f5fd1", "#f28c28", "#2e9d4a", "#8b5a2b", "#8c8c8c", "#ffffff", "#e53935", "#111111", "#f7d117", "#7e3fbf", "#f06ba8", "#2ec4d6"];
-  const COL_CABLES_X = ANCHO_RACK + 100, ANCHO_TARJETA = 200, PASO_HILO = 15, COLUMNAS_HILOS = 12;     // the cables that go to the mufas are drawn to the right of the rack
+  const COL_CABLES_X = ANCHO_RACK + 56, ANCHO_TARJETA = 220, PASO_HILO = 15, COLUMNAS_HILOS = 12;     // the cables that go to the mufas are drawn to the right of the rack
   const puedeEditar = () => !!(rk.datos && rk.datos.nodo && rk.datos.nodo.puede_editar);
   const rackActual = () => (rk.datos ? rk.datos.racks.find((r) => r.id === rk.rackId) || rk.datos.racks[0] || null : null);
   const estado = (t, tipo) => { const e = $("rk-estado"); if (e) { e.textContent = t || ""; e.className = `vp-estado${tipo === "error" ? " error" : ""}`; } };
@@ -76,7 +76,12 @@
   /** The faceplate of an ODF `ancho` × `alto` (scene units): a light panel with rack ears and a grid of SC adapters (blue = in use, green = free). */
   /** Where the grid of ports of an equipment is on its faceplate: the same numbers draw the ports and place the ends of the cables. */
   function rejilla(e, ancho, alto) {
-    const { columnas, filas } = disposicion(e), olt = e.tipo === "olt", x0 = olt ? 120 : 86, x1 = olt ? ancho - 112 : ancho - 26, y0 = 7, y1 = alto - 7;
+    const olt = e.tipo === "olt", x0 = olt ? 120 : 86, x1 = olt ? ancho - 112 : ancho - 26, y0 = 7, y1 = alto - 7;
+    let { columnas, filas } = disposicion(e);
+    if (!olt) {                                                                                      // an ODF: the rows that make the biggest square-ish cell (a 72-port panel of 2 U is 18 × 4, not 12 × 8), so the numbers can be read
+      let mejor = 0;
+      for (let r = 1; r <= Math.min(e.puertos, 12); r++) { const c = Math.ceil(e.puertos / r), lado = Math.min((x1 - x0) / c, (y1 - y0) / r); if (lado > mejor + 0.01) { mejor = lado; filas = r; columnas = c; } }
+    }
     return { columnas, filas, x0, y0, cw: (x1 - x0) / columnas, ch: (y1 - y0) / filas, hueco: olt ? 4 : 3 };
   }
   /** The centre of port `n` in the scene (the equipment must be in the rack). */
@@ -86,8 +91,8 @@
   }
 
   function placaOdf(e, ancho, alto, op) {
-    const { columnas, filas } = disposicion(e), usados = op.usados || new Map();
-    const { x0, y0, cw, ch } = rejilla(e, ancho, alto);
+    const usados = op.usados || new Map();
+    const { columnas, x0, y0, cw, ch } = rejilla(e, ancho, alto);
     let s = `<rect width="${ancho}" height="${alto}" rx="3" fill="url(#rk-odf)" stroke="#7b8797" stroke-width="1.2"/>
       <rect width="18" height="${alto}" rx="3" fill="#a9b2bf"/><rect x="${ancho - 18}" width="18" height="${alto}" rx="3" fill="#a9b2bf"/>
       ${[0.3, 0.7].map((f) => `<circle cx="9" cy="${alto * f}" r="3" fill="#6b7686"/><circle cx="${ancho - 9}" cy="${alto * f}" r="3" fill="#6b7686"/>`).join("")}
@@ -99,7 +104,7 @@
       s += `<g data-rk-puerto="${n}"><title>Puerto ${n} · ${ocupado ? esc(usados.get(n)) : "libre"}</title>
         <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${ocupado ? "#dbe7ff" : "#f8fafc"}" stroke="${ocupado ? COL.ocupado : "#8a96a6"}" stroke-width="${ocupado ? 1.6 : 1}"/>
         <rect x="${x + w * 0.22}" y="${y + h * 0.2}" width="${w * 0.56}" height="${h * 0.6}" rx="1.5" fill="${ocupado ? COL.ocupado : "#2b6cb0"}" opacity="${ocupado ? 1 : 0.55}"/>
-        ${op.numeros && w >= 15 ? `<text x="${x + w / 2}" y="${y + h * 0.5 + Math.min(9, h * 0.42) * 0.36}" text-anchor="middle" font-size="${Math.min(9, h * 0.42, w * 0.4)}" font-weight="700" fill="#fff">${n}</text>` : ""}</g>`;
+        ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.5 + Math.min(9, h * 0.5, w * 0.5) * 0.36}" text-anchor="middle" font-size="${Math.min(9, h * 0.5, w * 0.5)}" font-weight="700" fill="${ocupado ? "#fff" : "#1e3a5f"}">${n}</text>` : ""}</g>`;
     }
     return s;
   }
@@ -181,7 +186,7 @@
     let y = MARGEN;
     return (d ? d.cables : []).map((c) => {
       const filas = Math.max(1, Math.ceil(c.fibras.length / COLUMNAS_HILOS)), alto = 40 + filas * PASO_HILO + 12, caja = { cable: c, x: COL_CABLES_X, y, w: ANCHO_TARJETA, h: alto };
-      y += alto + 26;
+      y += alto + 6;
       return caja;
     });
   }
@@ -189,13 +194,16 @@
     const i = caja.cable.fibras.findIndex((f) => f.numero === numero);
     return i < 0 ? null : { x: caja.x + 16 + (i % COLUMNAS_HILOS) * PASO_HILO + 6, y: caja.y + 40 + Math.floor(i / COLUMNAS_HILOS) * PASO_HILO + 6 };
   };
-  const anchoEscena = () => (rk.datos && rk.datos.cables.length ? COL_CABLES_X + ANCHO_TARJETA + 30 : ANCHO_RACK);
+  const anchoEscena = () => (rk.datos && rk.datos.cables.length ? COL_CABLES_X + ANCHO_TARJETA + 26 : ANCHO_RACK);
   const colorCable = (id, porOmision) => { const c = rk.datos && rk.datos.tipos_cable.find((x) => x.id === id); return c ? c.color : porOmision; };
 
   function dibujarCables(cajas) {
     const usados = new Set((rk.datos ? rk.datos.enlaces : []).filter((x) => x.hilo_id).map((x) => `${x.cable_id}:${x.hilo_numero}`)), numeros = rk.vista.k >= K_NUMEROS;
-    return cajas.map((c) => `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}">
-      <rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="9" fill="#182033" stroke="#38445e" stroke-width="1.4"/>
+    const marco = cajas.length ? `<g class="rk-rack-cables"><text x="${COL_CABLES_X + ANCHO_TARJETA / 2}" y="${MARGEN - 12}" text-anchor="middle" font-size="13" font-weight="700" fill="#94a3b8">Cables hacia las mufas</text>
+      <rect x="${COL_CABLES_X - 14}" y="${MARGEN - 8}" width="${ANCHO_TARJETA + 28}" height="${cajas[cajas.length - 1].y + cajas[cajas.length - 1].h - MARGEN + 16}" rx="6" fill="url(#rk-metal)" stroke="#0e121a" stroke-width="2"/></g>` : "";
+    return marco + cajas.map((c) => `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}">
+      <rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="3" fill="url(#rk-olt)" stroke="#0a0c10" stroke-width="1.4"/>
+      <rect x="${c.x}" y="${c.y}" width="10" height="${c.h}" rx="3" fill="#10131a"/><rect x="${c.x + c.w - 10}" y="${c.y}" width="10" height="${c.h}" rx="3" fill="#10131a"/>
       <text x="${c.x + 12}" y="${c.y + 17}" font-size="12" font-weight="700" fill="#e2e8f0">${esc(c.cable.nombre.length > 24 ? c.cable.nombre.slice(0, 23) + "…" : c.cable.nombre)}</text>
       <text x="${c.x + 12}" y="${c.y + 32}" font-size="10.5" fill="#94a3b8">→ ${esc(c.cable.otro.nombre)} · ${c.cable.fibras.length} hilos</text>
       ${c.cable.fibras.map((f) => { const p = centroHilo(c, f.numero), clave = `${c.cable.id}:${f.numero}`, uso = usados.has(clave), col = TIA[(f.numero - 1) % 12];
@@ -217,11 +225,11 @@
     return salida;
   }
 
-  /** A cable between two points: an S-curve to the cables of the mufas; a loop out to the right when both ends are in the rack. */
+  /** A cable between two points, with a soft short curve: nearly straight towards the cables of the right; when both ends are in the rack it bulges a little to the right (never a big loop). */
   function curva(a, b) {
-    if (b.x - a.x > 160) { const dx = (b.x - a.x) * 0.5; return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; }
-    const fuera = 60 + Math.min(150, Math.abs(a.y - b.y) * 0.22), x = Math.max(a.x, b.x);
-    return `M${a.x},${a.y} C${x + fuera},${a.y} ${x + fuera},${b.y} ${b.x},${b.y}`;
+    if (b.x - a.x > 160) { const dx = Math.min(140, (b.x - a.x) * 0.45); return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; }
+    const dy = Math.abs(a.y - b.y), dx = Math.abs(a.x - b.x), fuera = Math.min(46, 10 + dy * 0.12 + dx * 0.1), mx = Math.max(a.x, b.x) + fuera;
+    return `M${a.x},${a.y} C${mx},${a.y + (b.y - a.y) * 0.18} ${mx},${a.y + (b.y - a.y) * 0.82} ${b.x},${b.y}`;
   }
 
   function dibujarLineas(r, cajas) {
@@ -277,8 +285,10 @@
   function enfocar(tipo, id) {
     const e = equipoDe(tipo, id), r = rackActual(), caja = $("rk-lienzo").getBoundingClientRect();
     if (!e || !r || e.rack_id !== r.id) return;
-    const k = Math.min(K_MAX, (caja.width - 60) / ANCHO_EQ), y = yDeU(r, e.rack_u, e.alto_u);
-    rk.vista = { k, x: (caja.width - ANCHO_EQ * k) / 2 - (REGLA + RIEL) * k, y: caja.height / 2 - (y + (e.alto_u * UH) / 2) * k };
+    const g = rejilla(e, ANCHO_EQ, e.alto_u * UH - 2), celda = Math.min(g.cw, g.ch), y = yDeU(r, e.rack_u, e.alto_u);
+    const k = Math.min(K_MAX, Math.max((caja.width - 60) / ANCHO_EQ, 26 / celda));                      // a dense panel comes closer than its width so that its ports are big enough to read; the view is centred on its ports
+    const xPuertos = REGLA + RIEL + g.x0 + (g.cw * g.columnas) / 2;
+    rk.vista = { k, x: caja.width / 2 - xPuertos * k, y: caja.height / 2 - (y + (e.alto_u * UH) / 2) * k };
     nivel = nivelDe(k);
     pintar();
   }
