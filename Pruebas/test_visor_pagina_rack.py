@@ -91,13 +91,13 @@ async def _recorrido(zona_):
         await p.evaluar("document.getElementById('rk-lado').scrollTop = 0; true")                                                    # the list «sin colocar» is the first thing of the left side
         sin = await p.evaluar("(() => { const b = document.querySelector('#rk-sin-lista .rk-sin-eq').getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()")
         await p.evaluar("window.Rack._ajustar(); true")
-        d = await p.evaluar(POSICION_U + "(9, 1)")
+        d = await p.evaluar(POSICION_U + "(20, 1)")
         await _arrastrar(p, sin["x"], sin["y"], d["x"], d["y"])
         try:
             await p.esperar("window.Rack._st.datos.sin_colocar.length === 0", 10)
         except TimeoutError:
             raise AssertionError("estado=%r destino=%r bd=%r" % (await p.evaluar("document.getElementById('rk-estado').textContent"), d, _equipos(con)))
-        assert [(e["tipo"], e["rack_u"]) for e in _equipos(con)] == [("odf", 6), ("olt", 9)]
+        assert [(e["tipo"], e["rack_u"]) for e in _equipos(con)] == [("odf", 6), ("olt", 20)]
         assert await p.errores() == []
 
 
@@ -241,3 +241,30 @@ async def _conexiones(zona_):
 
 def test_ports_are_connected_by_dragging_with_the_chosen_cable_and_by_ranges(zona):
     asyncio.run(_conexiones(zona))
+
+
+async def _panel_de_hilos(zona_):
+    con, admin, proy, ids = zona_
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF A", puertos=24)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+    async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+        await _abrir(p, ids)
+        await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
+        # the cable of the node is a panel INSIDE the rack (never outside it), just above the equipment, with all its fibres
+        info = await p.evaluar("""(() => { const c = window.Rack._st.datos.cables[0], t = document.querySelector('#rk-mundo [data-rk-tarjeta]'), m = t.getAttribute('transform').match(/translate\(([\d.]+),([\d.]+)\)/);
+          return {x: Number(m[1]), y: Number(m[2]), hilos: t.querySelectorAll('[data-rk-hilo]').length, fibras: c.fibras.length, id: c.id}; })()""")
+        assert info["x"] == 54 and info["hilos"] == info["fibras"] and 34 <= info["y"] < 34 + 42 * 40            # x = ruler + rail: the same column as the equipment
+        # it takes its U: an equipment cannot be dropped on it, and it can be moved (the place is kept in this browser)
+        r = await p.evaluar("window.Rack._st.datos.racks[0]")
+        assert await p.evaluar("window.Rack._destino(window.Rack._st.datos.racks[0], 1, null, ...(() => { const t = document.querySelector('#rk-mundo [data-rk-tarjeta]').getBoundingClientRect(); return [t.left + t.width / 2, t.top + t.height / 2]; })()).libre") is False
+        await p.evaluar("window.Rack._ajustar(); true")
+        t = await p.evaluar("(() => { const b = document.querySelector('#rk-mundo [data-rk-tarjeta] rect').getBoundingClientRect(); return {x: b.left + 30, y: b.top + b.height / 2}; })()")
+        d = await p.evaluar(POSICION_U + "(25, 1)")
+        await _arrastrar(p, t["x"], t["y"], d["x"], d["y"])
+        await p.esperar("localStorage.getItem('rack-cable-%d') !== null" % info["id"], 10)
+        assert int(await p.evaluar("localStorage.getItem('rack-cable-%d')" % info["id"])) >= 24
+        assert await p.errores() == []
+
+
+def test_the_cable_of_the_node_is_a_panel_of_fibres_inside_the_rack(zona):
+    asyncio.run(_panel_de_hilos(zona))

@@ -19,7 +19,9 @@
   const rk = { datos: null, nodoId: null, rackId: null, sel: null, vista: { x: 20, y: 10, k: 0.55 }, arrastre: null, ocupado: false, panel: null,
                cable: null, cx: null, hoverCx: null };                                       // cable: the type of cable chosen for the next connections (null = automatic); cx: a connection being dragged
   const TIA = ["#1f5fd1", "#f28c28", "#2e9d4a", "#8b5a2b", "#8c8c8c", "#ffffff", "#e53935", "#111111", "#f7d117", "#7e3fbf", "#f06ba8", "#2ec4d6"];
-  const COL_CABLES_X = ANCHO_RACK + 56, ANCHO_TARJETA = 220, PASO_HILO = 15, COLUMNAS_HILOS = 12;     // the cables that go to the mufas are drawn to the right of the rack
+  
+  function preferencia(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function guardarPreferencia(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch (e) { /* not remembered */ } }
   const puedeEditar = () => !!(rk.datos && rk.datos.nodo && rk.datos.nodo.puede_editar);
   const rackActual = () => (rk.datos ? rk.datos.racks.find((r) => r.id === rk.rackId) || rk.datos.racks[0] || null : null);
   const estado = (t, tipo) => { const e = $("rk-estado"); if (e) { e.textContent = t || ""; e.className = `vp-estado${tipo === "error" ? " error" : ""}`; } };
@@ -180,40 +182,60 @@
       ${sel ? `<rect x="-3" y="-3" width="${ANCHO_EQ + 6}" height="${alto + 6}" rx="5" fill="none" stroke="#60a5fa" stroke-width="2.5" pointer-events="none"/>` : ""}</g>`;
   }
 
-  // ------------------------------------------------------------------ los cables del nodo hacia las mufas (a la derecha del rack) y las conexiones
-  function tarjetasDeCables() {
+  // ------------------------------------------------------------------ los cables del nodo hacia las mufas: un panel de hilos DENTRO del rack, y las conexiones
+  /** The fibres of each cable of the node, each cable as a panel of the rack: it goes just above the highest equipment. Only in the first rack of the node. */
+  function tarjetasDeCables(r) {
     const d = rk.datos;
-    let y = MARGEN;
-    return (d ? d.cables : []).map((c) => {
-      const filas = Math.max(1, Math.ceil(c.fibras.length / COLUMNAS_HILOS)), alto = 40 + filas * PASO_HILO + 12, caja = { cable: c, x: COL_CABLES_X, y, w: ANCHO_TARJETA, h: alto };
-      y += alto + 6;
-      return caja;
+    if (!d || !r || !d.racks.length || d.racks[0].id !== r.id) return [];
+    const ocupada = new Set();
+    r.equipos.forEach((e) => { for (let u = e.rack_u; u < e.rack_u + e.alto_u; u++) ocupada.add(u); });
+    const cajas = [];
+    d.cables.forEach((c) => {
+      const n = c.fibras.length, alto_u = n <= 24 ? 1 : n <= 96 ? 2 : n <= 192 ? 3 : 4;
+      const cabe = (arriba) => { if (arriba > r.unidades) return false; for (let x = arriba; x > arriba - alto_u; x--) if (x < 1 || ocupada.has(x)) return false; return true; };
+      const guardada = Number(preferencia(`rack-cable-${c.id}`));                                     // where the person put it (kept in this browser)
+      let u = guardada >= alto_u && cabe(guardada + alto_u - 1) ? guardada + alto_u - 1 : Math.max(0, ...ocupada) + alto_u;     // otherwise just above the highest thing of the rack...
+      while (u <= r.unidades && !cabe(u)) u++;
+      if (u > r.unidades) { u = r.unidades; while (u - alto_u + 1 >= 1 && !cabe(u)) u--; }           // ...or the highest free place if there is no room up there
+      if (u - alto_u + 1 < 1) return;                                                                // no room: the panel is not drawn (the rack is full)
+      for (let x = u; x > u - alto_u; x--) ocupada.add(x);
+      const rack_u = u - alto_u + 1, caja = { cable: c, rack_u, alto_u, x: REGLA + RIEL, y: yDeU(r, rack_u, alto_u) + 1, w: ANCHO_EQ, h: alto_u * UH - 2 };
+      const x0 = 130, x1 = caja.w - 26, y0 = 7, y1 = caja.h - 7;
+      let filas = 1, columnas = n, mejor = 0;
+      for (let f = 1; f <= Math.min(n, 12); f++) { const cs = Math.ceil(n / f), lado = Math.min((x1 - x0) / cs, (y1 - y0) / f); if (lado > mejor + 0.01) { mejor = lado; filas = f; columnas = cs; } }
+      caja.g = { x0, y0, columnas, filas, cw: (x1 - x0) / columnas, ch: (y1 - y0) / filas };
+      cajas.push(caja);
     });
+    return cajas;
   }
   const centroHilo = (caja, numero) => {
-    const i = caja.cable.fibras.findIndex((f) => f.numero === numero);
-    return i < 0 ? null : { x: caja.x + 16 + (i % COLUMNAS_HILOS) * PASO_HILO + 6, y: caja.y + 40 + Math.floor(i / COLUMNAS_HILOS) * PASO_HILO + 6 };
+    const i = caja.cable.fibras.findIndex((f) => f.numero === numero), g = caja.g;
+    return i < 0 ? null : { x: caja.x + g.x0 + (i % g.columnas) * g.cw + g.cw / 2, y: caja.y + g.y0 + Math.floor(i / g.columnas) * g.ch + g.ch / 2 };
   };
-  const anchoEscena = () => (rk.datos && rk.datos.cables.length ? COL_CABLES_X + ANCHO_TARJETA + 26 : ANCHO_RACK);
+  const anchoEscena = () => ANCHO_RACK;
   const colorCable = (id, porOmision) => { const c = rk.datos && rk.datos.tipos_cable.find((x) => x.id === id); return c ? c.color : porOmision; };
+  const recortar = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
   function dibujarCables(cajas) {
-    const usados = new Set((rk.datos ? rk.datos.enlaces : []).filter((x) => x.hilo_id).map((x) => `${x.cable_id}:${x.hilo_numero}`)), numeros = rk.vista.k >= K_NUMEROS;
-    const marco = cajas.length ? `<g class="rk-rack-cables"><text x="${COL_CABLES_X + ANCHO_TARJETA / 2}" y="${MARGEN - 12}" text-anchor="middle" font-size="13" font-weight="700" fill="#94a3b8">Cables hacia las mufas</text>
-      <rect x="${COL_CABLES_X - 14}" y="${MARGEN - 8}" width="${ANCHO_TARJETA + 28}" height="${cajas[cajas.length - 1].y + cajas[cajas.length - 1].h - MARGEN + 16}" rx="6" fill="url(#rk-metal)" stroke="#0e121a" stroke-width="2"/></g>` : "";
-    return marco + cajas.map((c) => `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}">
-      <rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="3" fill="url(#rk-olt)" stroke="#0a0c10" stroke-width="1.4"/>
-      <rect x="${c.x}" y="${c.y}" width="10" height="${c.h}" rx="3" fill="#10131a"/><rect x="${c.x + c.w - 10}" y="${c.y}" width="10" height="${c.h}" rx="3" fill="#10131a"/>
-      <text x="${c.x + 12}" y="${c.y + 17}" font-size="12" font-weight="700" fill="#e2e8f0">${esc(c.cable.nombre.length > 24 ? c.cable.nombre.slice(0, 23) + "…" : c.cable.nombre)}</text>
-      <text x="${c.x + 12}" y="${c.y + 32}" font-size="10.5" fill="#94a3b8">→ ${esc(c.cable.otro.nombre)} · ${c.cable.fibras.length} hilos</text>
-      ${c.cable.fibras.map((f) => { const p = centroHilo(c, f.numero), clave = `${c.cable.id}:${f.numero}`, uso = usados.has(clave), col = TIA[(f.numero - 1) % 12];
-        return `<g data-rk-hilo="${clave}"><title>Hilo ${f.numero} de ${esc(c.cable.nombre)} · ${uso ? "conectado" : "libre"}</title><circle cx="${p.x}" cy="${p.y}" r="6" fill="${col}" stroke="${uso ? "#60a5fa" : "#0b0f18"}" stroke-width="${uso ? 2 : 1}"/>
-          ${numeros ? `<text x="${p.x}" y="${p.y + 2.6}" text-anchor="middle" font-size="7" font-weight="700" fill="${["#ffffff", "#f7d117"].includes(col) ? "#111" : "#fff"}" pointer-events="none">${f.numero}</text>` : ""}</g>`; }).join("")}</g>`).join("");
+    const usados = new Set((rk.datos ? rk.datos.enlaces : []).filter((x) => x.hilo_id).map((x) => `${x.cable_id}:${x.hilo_numero}`)), k = rk.vista.k;
+    return cajas.map((c) => {
+      const r = Math.max(1.6, Math.min(c.g.cw, c.g.ch) / 2 - 1.2);
+      return `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}" transform="translate(${c.x},${c.y})"><title>${esc(c.cable.nombre)} → ${esc(c.cable.otro.nombre)} · ${c.cable.fibras.length} hilos · U${c.rack_u}${c.alto_u > 1 ? `-U${c.rack_u + c.alto_u - 1}` : ""}</title>
+      <rect width="${c.w}" height="${c.h}" rx="3" fill="url(#rk-olt)" stroke="#0a0c10" stroke-width="1.4"/>
+      <rect width="18" height="${c.h}" rx="3" fill="#10131a"/><rect x="${c.w - 18}" width="18" height="${c.h}" rx="3" fill="#10131a"/>
+      ${[0.3, 0.7].map((fr) => `<circle cx="9" cy="${c.h * fr}" r="3" fill="#586174"/><circle cx="${c.w - 9}" cy="${c.h * fr}" r="3" fill="#586174"/>`).join("")}
+      <rect x="24" y="5" width="98" height="${c.h - 10}" rx="3" fill="#0f141c" stroke="#3a4558"/>
+      <text x="29" y="${c.h / 2 - 2}" font-size="9.5" font-weight="700" fill="#93c5fd">${esc(recortar(c.cable.nombre, 17))}</text>
+      <text x="29" y="${c.h / 2 + 9}" font-size="8.5" fill="#94a3b8">→ ${esc(recortar(c.cable.otro.nombre, 14))}</text>
+      ${c.cable.fibras.map((f, i) => { const p = centroHilo({ ...c, x: 0, y: 0 }, f.numero), clave = `${c.cable.id}:${f.numero}`, uso = usados.has(clave), col = TIA[(f.numero - 1) % 12];
+        return `<g data-rk-hilo="${clave}"><title>Hilo ${f.numero} de ${esc(c.cable.nombre)} · ${uso ? "conectado" : "libre"}</title><circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${col}" stroke="${uso ? "#60a5fa" : "#0b0f18"}" stroke-width="${uso ? 1.6 : 0.8}"/>
+          ${k >= K_NUMEROS && r * k >= 5 ? `<text x="${p.x}" y="${p.y + r * 0.36}" text-anchor="middle" font-size="${Math.min(8, r * 1.1)}" font-weight="700" fill="${["#ffffff", "#f7d117"].includes(col) ? "#111" : "#fff"}" pointer-events="none">${f.numero}</text>` : ""}</g>`; }).join("")}</g>`;
+    }).join("");
   }
 
   /** The two ends a link row joins in this rack, as [{id, a, b, color, parte}] (the OLT↔ODF patch and the ODF/OLT↔fibre one), with their positions in the scene. */
   function segmentos(r, cajas) {
-    const porCable = new Map(cajas.map((c) => [c.cable.id, c])), enRack = (tipo, id) => r.equipos.find((e) => e.tipo === tipo && e.id === id);
+    const porCable = new Map(cajas.map((c) => [c.cable.id, { ...c }])), enRack = (tipo, id) => r.equipos.find((e) => e.tipo === tipo && e.id === id);
     const salida = [];
     (rk.datos ? rk.datos.enlaces : []).forEach((x) => {
       const eo = x.olt_id ? enRack("olt", x.olt_id) : null, ed = x.odf_id ? enRack("odf", x.odf_id) : null, caja = x.hilo_id ? porCable.get(x.cable_id) : null;
@@ -244,7 +266,7 @@
   function pintar() {
     const lienzo = $("rk-lienzo");
     if (!lienzo) return;
-    const r = rackActual(), cajas = tarjetasDeCables();
+    const r = rackActual(), cajas = tarjetasDeCables(r);
     lienzo.querySelector("#rk-mundo").innerHTML = r ? dibujarRack(r) + dibujarCables(cajas) + dibujarLineas(r, cajas) : "";
     marcarHover();
     $("rk-vacio").hidden = !!r;
@@ -274,7 +296,7 @@
   function ajustar() {
     const r = rackActual(), caja = $("rk-lienzo").getBoundingClientRect();
     if (!r || !caja.width) return;
-    const ocupadas = r.equipos.map((e) => e.rack_u + e.alto_u - 1), arriba = Math.min(r.unidades, Math.max(8, ...ocupadas, 6) + 3);
+    const ocupadas = [...r.equipos, ...tarjetasDeCables(r)].map((e) => e.rack_u + e.alto_u - 1), arriba = Math.min(r.unidades, Math.max(8, ...ocupadas, 6) + 3);
     const alto = (arriba * UH + MARGEN * 2), k = Math.max(K_MIN, Math.min(1.2, (caja.height - 20) / alto, (caja.width - 20) / anchoEscena()));
     rk.vista = { k, x: (caja.width - anchoEscena() * k) / 2, y: 10 - (r.unidades - arriba) * UH * k };
     nivel = nivelDe(k);
@@ -305,7 +327,8 @@
     const p = aEscena(clientX, clientY), fila = Math.floor((p.y - MARGEN) / UH);
     const dentro = p.x >= REGLA - 6 && p.x <= ANCHO_RACK && p.y >= MARGEN - 20 && p.y <= MARGEN + r.unidades * UH + 20;
     const filaTope = Math.max(0, Math.min(r.unidades - alto, fila)), u = r.unidades - (filaTope + alto - 1);
-    const choca = r.equipos.find((e) => !(excepto && e.tipo === excepto.tipo && e.id === excepto.id) && u <= e.rack_u + e.alto_u - 1 && e.rack_u <= u + alto - 1);
+    const choca = r.equipos.find((e) => !(excepto && e.tipo === excepto.tipo && e.id === excepto.id) && u <= e.rack_u + e.alto_u - 1 && e.rack_u <= u + alto - 1)
+      || tarjetasDeCables(r).filter((c) => !(excepto && excepto.tipo === "cable" && excepto.id === c.cable.id)).map((c) => ({ nombre: c.cable.nombre, rack_u: c.rack_u, alto_u: c.alto_u })).find((e) => u <= e.rack_u + e.alto_u - 1 && e.rack_u <= u + alto - 1);       // the panel of a cable of the node is in the rack too
     return { u, dentro, libre: dentro && !choca, choca: choca ? choca.nombre : null };
   }
 
@@ -363,7 +386,16 @@
     limpiarArrastre();
     if (!a || !a.activo) {                                                                           // a click, not a drag: it is chosen
       if (a && a.info.conexion_id) elegirConexion(a.info.conexion_id);
-      else if (a && a.info.equipo_en_rack) elegir(a.info.tipo, a.info.equipo_id);
+      else if (a && a.info.equipo_en_rack && a.info.tipo !== "cable") elegir(a.info.tipo, a.info.equipo_id);
+      return;
+    }
+    if (a.info.tipo === "cable") {                                                                  // a panel of fibres: its place is kept in this browser; dropped on the left list it goes back to the automatic one
+      const d = destino(a.r, a.info.alto, { tipo: "cable", id: a.info.equipo_id }, ev.clientX, ev.clientY);
+      if (a.fuera) guardarPreferencia(`rack-cable-${a.info.equipo_id}`, null);
+      else if (!d.dentro) return;
+      else if (!d.libre) { estado(d.choca ? `La U${d.u} ya la ocupa «${d.choca}»` : "No cabe ahí", "error"); return; }
+      else guardarPreferencia(`rack-cable-${a.info.equipo_id}`, d.u);
+      pintar();
       return;
     }
     if (a.fuera) { await quitar(a.info.tipo, a.info.equipo_id); return; }
@@ -654,6 +686,12 @@
         return;
       }
       if (fin && !previo && puedeEditar() && rk.vista.k >= K_NUMEROS) { iniciarConexion(fin, e); return; }               // close up the ports are for connecting; far away the pointer moves the equipment
+      const panel = e.target.closest("[data-rk-tarjeta]");
+      if (panel) {
+        const c = rk.datos.cables.find((x) => x.id === Number(panel.dataset.rkTarjeta)), caja = tarjetasDeCables(rackActual()).find((x) => c && x.cable.id === c.id);
+        if (caja) iniciarArrastre({ tipo: "cable", equipo_id: c.id, alto: caja.alto_u, nombre: c.nombre, equipo_en_rack: true }, e);
+        return;
+      }
       const eq = e.target.closest("[data-rk-equipo]");
       if (eq) {
         const [tipo, id] = eq.dataset.rkEquipo.split(":"), eqq = equipoDe(tipo, Number(id));
