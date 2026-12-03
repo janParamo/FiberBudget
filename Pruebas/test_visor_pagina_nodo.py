@@ -178,3 +178,31 @@ def test_the_node_draws_its_odf_and_olt_and_the_nearest_mufa_and_connects_to_it(
         {"id": "n", "tipo": "nodo", "subtipo": "nodo", "nombre": "NODO GRANADA", "lat": 11.9300, "lon": -85.9560},
         {"id": "m1", "tipo": "mufa", "subtipo": "empalme", "nombre": "MF CERCANA", "lat": 11.9310, "lon": -85.9560}]})["ids"]
     asyncio.run(_lienzo_del_nodo(con, admin, ids))
+
+
+async def _foto_sin_solapar():
+    from arnes_pagina import pagina_edge
+    async with pagina_edge(1300, 800) as p:
+        await p.esperar("window.visor", 20)
+        # an ODF card of 48 ports (12 x 4) with its photo, as the node window draws it
+        await p.evaluar("""(() => {
+            const baldosas = Array.from({length: 48}, (_, i) => `<button class="nd-puerto" style="width:30px;height:30px;padding:0;font-size:11px">${i + 1}</button>`).join("");
+            const foto = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'><rect width='400' height='200' fill='gray'/></svg>";
+            document.body.insertAdjacentHTML("beforeend", `<div id="prueba-odf" style="position:fixed;top:60px;left:20px;width:620px;z-index:99999;background:#111"><div class="nd-odfs"><article class="nd-odf">
+              <div class="nd-odf-cuerpo"><div class="nd-mosaico" style="--nd-cols:12">${baldosas}</div><figure class="nd-odf-foto"><img src="${foto}" alt=""></figure></div></article></div></div>`);
+            return true; })()""")
+        medir = """(() => { const baldosas = [...document.querySelectorAll('#prueba-odf .nd-mosaico > *')].map((b) => b.getBoundingClientRect()), f = document.querySelector('#prueba-odf .nd-odf-foto').getBoundingClientRect();
+            return {baldosasDerecha: Math.max(...baldosas.map((b) => b.right)), baldosasAbajo: Math.max(...baldosas.map((b) => b.bottom)), baldosasArriba: Math.min(...baldosas.map((b) => b.top)), fotoIzquierda: f.left, fotoArriba: f.top}; })()"""
+        for ancho in (900, 700, 620, 560, 430):                                    # the card of the screenshot (about 600 px) and wider or narrower ones
+            await p.evaluar(f"document.querySelector('#prueba-odf').style.width = '{ancho}px'; true")
+            await asyncio.sleep(0.4)
+            r = await p.evaluar(medir)
+            assert r["fotoIzquierda"] >= r["baldosasDerecha"] or r["fotoArriba"] >= r["baldosasAbajo"] - 1, (ancho, r)      # the photo never covers a port: at their right, or under them if there is no room
+            if ancho >= 700:
+                assert abs(r["fotoArriba"] - r["baldosasArriba"]) < 4, (ancho, r)                                          # with room it is at the right, on the same row
+
+
+def test_the_photo_of_an_odf_never_overlaps_its_ports():
+    if not hay_edge():
+        pytest.skip("necesita Edge y la librería websockets")
+    asyncio.run(_foto_sin_solapar())
