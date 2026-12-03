@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="redes/redes.css">
   <link rel="stylesheet" href="redes/ribbon.css">
   <link rel="stylesheet" href="redes/nodo.css">
+  <link rel="stylesheet" href="redes/rack.css">
   <link rel="stylesheet" href="lugares/mis_lugares.css">
   <link rel="stylesheet" href="tema_oscuro.css">
   <link rel="stylesheet" href="tema.css">
@@ -588,10 +589,25 @@
         <span id="nd-resumen" class="nota"></span>
         <button id="nd-visio-nodo" type="button" class="btn btn-chico" hidden title="Trae a este nodo los ODF y las OLT que el Visio ya tiene (solo administradores). Lo que ya está no se repite">Traer del Visio</button>
         <button id="nd-visio-todos" type="button" class="btn btn-chico" hidden title="Lo mismo para todos los nodos de todas las zonas (solo administradores)">Traer de todos los nodos</button>
+        <div class="nd-vista" role="group" aria-label="Cómo ver el nodo"><button id="nd-vista-rack" type="button" class="btn btn-chico" title="El rack con sus equipos">Rack</button><button id="nd-vista-listas" type="button" class="btn btn-chico" title="Las listas de ODF y OLT (nombres, puertos y enlaces)">Listas</button></div>
         <button id="nd-max" type="button" class="btn-icono" title="Maximizar / restaurar" aria-label="Maximizar">⛶</button>
         <button id="nd-cerrar" type="button" class="btn-icono" title="Cerrar (Esc)" aria-label="Cerrar">✕</button>
       </header>
-      <div id="nd-nivel-nodo" class="nd-cuerpo">
+      <div id="nd-nivel-rack" class="nd-cuerpo nd-rack" hidden>
+        <aside id="rk-lado" class="rk-lado" aria-label="Catálogo de equipos">
+          <section id="rk-sin" hidden><h3>Sin colocar <span id="rk-sin-n" class="pastilla"></span></h3><div id="rk-sin-lista"></div></section>
+          <section><h3>Equipos</h3><div id="rk-catalogo"></div></section>
+          <section><h3>Cables</h3><div id="rk-cables"></div></section>
+        </aside>
+        <div class="rk-centro">
+          <div class="rk-barra"><label>Rack <select id="rk-racks" aria-label="Rack"></select></label><span id="rk-estado" class="vp-estado" role="status"></span></div>
+          <div id="rk-lienzo" class="rk-lienzo"><svg id="rk-svg" width="100%" height="100%" role="img" aria-label="El rack del nodo"><g id="rk-mundo"></g></svg>
+            <p id="rk-vacio" class="nota" hidden>Este nodo todavía no tiene rack.</p>
+            <div class="rk-zoom"><button id="rk-menos" type="button" class="lz-zb" aria-label="Alejar">−</button><button id="rk-ajustar" type="button" class="lz-zb lz-zoom-valor" title="Ver todo el rack"><span id="rk-zoom">100 %</span></button><button id="rk-mas" type="button" class="lz-zb" aria-label="Acercar">＋</button></div></div>
+        </div>
+        <aside id="rk-prop" class="rk-prop" aria-label="Lo elegido"></aside>
+      </div>
+      <div id="nd-nivel-nodo" class="nd-cuerpo" hidden>
         <section class="nd-seccion" aria-label="ODF del nodo">
           <div class="nd-encabezado"><h3>ODF del nodo</h3><span class="nota">Cada cuadro es un puerto: verde = libre, azul = ocupado (con la OLT a la que va). Clic en uno para conectarlo o cambiarlo.</span>
             <button id="nd-odf-nuevo" type="button" class="btn btn-chico btn-primario" data-nd-edita>＋ ODF</button></div>
@@ -1527,6 +1543,7 @@
   <script src="redes/editor_mapa.js"></script>
   <script src="redes/editor_mufa.js"></script>
   <script src="redes/nodo.js"></script>
+  <script src="redes/rack.js"></script>
   <script src="redes/bandejas.js"></script>
   <script src="redes/red_mufas.js"></script>
   <script src="redes/trazado.js"></script>

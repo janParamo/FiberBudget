@@ -29,7 +29,9 @@ async def _recorrido(zona_):
         await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.datos.mufa.id === %d" % ids["n"], 15)
         assert await p.evaluar("document.getElementById('mu-grupo-nodo').hidden") is False
         await p.evaluar("document.getElementById('mu-nodo').click(); true")
-        await p.esperar("!document.getElementById('modal-nodo').hidden && document.querySelectorAll('#nd-odfs .nd-baldosa').length === 24", 10)
+        await p.esperar("!document.getElementById('modal-nodo').hidden && !document.getElementById('nd-nivel-rack').hidden", 10)           # the rack is the main view of the node
+        await p.evaluar("document.getElementById('nd-vista-listas').click(); true")                                                      # the lists of ODF and OLT are one click away
+        await p.esperar("document.querySelectorAll('#nd-odfs .nd-baldosa').length === 24", 10)
         assert await p.evaluar("(() => { const r = document.querySelector('#nd-odfs').getBoundingClientRect(); const e = document.elementFromPoint(r.left + 40, r.top + 30); return !!e && !!e.closest('#modal-nodo'); })()") is True      # on top of the mufa editor
         assert await p.evaluar("document.querySelectorAll('#nd-odfs .nd-baldosa.libre').length") == 24 and await p.evaluar("document.querySelectorAll('#nd-olts .nd-olt').length") == 1
         # a free tile: connect it to a port of the OLT and to fibre 3 of the cable that goes to MF Uno

@@ -9,7 +9,8 @@
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const nd = { datos: null, nodoId: null, olt: null, elem: null, enlace: null, imagenes: new Map() };
+  const nd = { datos: null, nodoId: null, olt: null, elem: null, enlace: null, imagenes: new Map(), vista: preferencia("nodo-vista") === "listas" ? "listas" : "rack" };
+  function preferencia(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   const LADO_MAX_FOTO = 1400;
   const puedeEditar = () => !!(nd.datos && nd.datos.nodo.puede_editar);
   const mensaje = (t, tipo) => { const e = $("nd-estado"); if (e) { e.textContent = t || ""; e.className = `vp-estado${tipo === "error" ? " error" : ""}`; } };
@@ -24,6 +25,7 @@
     mensaje("");
     if (!(await cargar())) return;
     $("modal-nodo").hidden = false;
+    if (nd.vista === "rack" && window.Rack) window.Rack.abrir(nodoId);                                  // the rack is the main view of the node
   }
 
   async function cargar() {
@@ -49,8 +51,10 @@
   function pintar() {
     const d = nd.datos, olt = nd.olt ? d.olts.find((o) => o.id === nd.olt) : null;
     $("nd-migas").innerHTML = `<a href="#" data-nd-miga="nodo">${esc(d.nodo.nombre)}</a>${olt ? ` › <b>${esc(olt.nombre)}</b>` : ""}`;
-    $("nd-nivel-nodo").hidden = !!olt;
+    $("nd-nivel-nodo").hidden = !!olt || nd.vista === "rack";
     $("nd-nivel-olt").hidden = !olt;
+    $("nd-nivel-rack").hidden = !!olt || nd.vista !== "rack";
+    $("nd-vista-rack").classList.toggle("activa", nd.vista === "rack"); $("nd-vista-listas").classList.toggle("activa", nd.vista !== "rack");
     document.querySelectorAll("#modal-nodo [data-nd-edita]").forEach((b) => { b.hidden = !puedeEditar(); });
     $("nd-visio-nodo").hidden = $("nd-visio-todos").hidden = !esAdmin() || !!olt;
     if (olt) pintarOlt(olt); else pintarNodo();
@@ -314,6 +318,9 @@
     $("nd-visio-nodo").addEventListener("click", () => traerDelVisio(false));
     $("nd-visio-todos").addEventListener("click", () => traerDelVisio(true));
     $("nd-cerrar").addEventListener("click", () => { $("modal-nodo").hidden = true; });
+    const verVista = (v) => { nd.vista = v; nd.olt = null; try { localStorage.setItem("nodo-vista", v); } catch (e) { /* not remembered */ } pintar(); if (v === "rack" && window.Rack) window.Rack.abrir(nd.nodoId); };
+    $("nd-vista-rack").addEventListener("click", () => verVista("rack"));
+    $("nd-vista-listas").addEventListener("click", () => verVista("listas"));
     $("nd-max").addEventListener("click", () => $("modal-nodo").classList.toggle("maximizado"));
     $("nd-volver").addEventListener("click", () => { nd.olt = null; pintar(); });
     $("nd-migas").addEventListener("click", (e) => { if (e.target.closest("[data-nd-miga]")) { e.preventDefault(); nd.olt = null; pintar(); } });
@@ -365,6 +372,6 @@
     }, true);
   }
 
-  window.Nodo = { abrir, _st: nd };
+  window.Nodo = { abrir, recargar: cargar, editarElemento: pedirElemento, _st: nd };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", conectar); else conectar();
 })();

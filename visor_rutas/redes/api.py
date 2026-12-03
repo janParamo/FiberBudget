@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterator
 import psycopg
 
 from visor_rutas.redes import (actualizar_red, actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, pendientes, planificacion, problemas,
-                               proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, nodo, splitters, trazado, usuarios, verificar)
+                               proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, nodo, rack, splitters, trazado, usuarios, verificar)
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,15 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "nodo_imagen": nodo.imagen_odf,                           # the photo of the real ODF (read apart: it is big)
     "guardar_olt_nodo": nodo.guardar_olt,
     "guardar_enlace_nodo": nodo.guardar_enlace,
+    # rack del nodo: modelos y cables, equipos en sus U y conexiones de varios hilos a la vez
+    "rack": rack.leer,
+    "rack_catalogo": rack.catalogo,
+    "guardar_rack": rack.guardar_rack,
+    "colocar_equipo": rack.colocar_equipo,
+    "quitar_equipo": rack.quitar_equipo,
+    "colocar_todo_rack": rack.colocar_todo,
+    "conectar_rango": rack.conectar_rango,
+    "desconectar_rango": rack.desconectar_rango,
     "crear_acometida": acometidas.crear,                      # a new cable (2…96 fibres) from the mufa, drawn as a small card
     "acometida_mufas": acometidas.mufas_para_conectar,
     "actualizar_acometida": acometidas.actualizar,

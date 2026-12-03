@@ -138,7 +138,7 @@ def _guardar(con: Any, actor: dict[str, Any], tabla: str, etiqueta: str, columna
             if columna_enlace == "olt_id":                                       # an OLT that goes: its links go
                 con.execute("UPDATE redes.nodo_enlaces SET borrado_en = now(), actualizado_en = now(), version = version + 1 WHERE olt_id = %s AND borrado_en IS NULL", (actual["id"],))
             else:                                                                # an ODF that goes: the links keep their fibre (if they have one) and lose the port
-                con.execute("UPDATE redes.nodo_enlaces SET borrado_en = now(), actualizado_en = now(), version = version + 1 WHERE odf_id = %s AND hilo_id IS NULL AND borrado_en IS NULL", (actual["id"],))
+                con.execute("UPDATE redes.nodo_enlaces SET borrado_en = now(), actualizado_en = now(), version = version + 1 WHERE odf_id = %s AND (hilo_id IS NULL OR olt_id IS NULL) AND borrado_en IS NULL", (actual["id"],))
                 con.execute("UPDATE redes.nodo_enlaces SET odf_id = NULL, odf_puerto = NULL, actualizado_en = now(), version = version + 1 WHERE odf_id = %s AND borrado_en IS NULL", (actual["id"],))
             con.execute(f"UPDATE redes.{tabla} SET borrado_en = now(), actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE id = %s", (actor["id"], actual["id"]))
             repositorio.registrar(con, actor["id"], tabla[:-1], actual["id"], "eliminar", {"nombre": [actual["nombre"], None]}, proyecto_id=n["proyecto_id"])
@@ -283,7 +283,7 @@ def guardar_enlace(con: Any, actor: dict[str, Any], *, nodo_id: int, olt_id: int
                 raise DatosInvalidos({"ODF": "elija el puerto del ODF"}) from None
             if not 1 <= po <= odf["puertos"]:
                 raise DatosInvalidos({"ODF": f"{odf['nombre']} tiene {odf['puertos']} puertos: no existe el {po}"})
-            otro = con.execute("SELECT e.id, o.nombre AS olt, e.olt_puerto FROM redes.nodo_enlaces e JOIN redes.nodo_olts o ON o.id = e.olt_id "
+            otro = con.execute("SELECT e.id, COALESCE(o.nombre, 'un hilo') AS olt, e.olt_puerto FROM redes.nodo_enlaces e LEFT JOIN redes.nodo_olts o ON o.id = e.olt_id "
                                "WHERE e.odf_id = %s AND e.odf_puerto = %s AND e.borrado_en IS NULL AND e.id IS DISTINCT FROM %s", (odf["id"], po, previo["id"] if previo else None)).fetchone()
             if otro is not None:
                 raise DatosInvalidos({"ODF": f"El puerto {po} de {odf['nombre']} ya está conectado a {otro['olt']} (hilo {otro['olt_puerto']})"})
@@ -293,7 +293,7 @@ def guardar_enlace(con: Any, actor: dict[str, Any], *, nodo_id: int, olt_id: int
                                "AND (c.origen_id = %s OR c.destino_id = %s)", (int(hilo_id), n["id"], n["id"])).fetchone()
             if hilo is None:
                 raise DatosInvalidos({"hilo": "El hilo no es de un cable de este nodo"})
-            otro = con.execute("SELECT o.nombre AS olt, e.olt_puerto FROM redes.nodo_enlaces e JOIN redes.nodo_olts o ON o.id = e.olt_id "
+            otro = con.execute("SELECT COALESCE(o.nombre, 'un ODF') AS olt, e.olt_puerto FROM redes.nodo_enlaces e LEFT JOIN redes.nodo_olts o ON o.id = e.olt_id "
                                "WHERE e.hilo_id = %s AND e.borrado_en IS NULL AND e.id IS DISTINCT FROM %s", (hilo["id"], previo["id"] if previo else None)).fetchone()
             if otro is not None:
                 raise DatosInvalidos({"hilo": f"El hilo {hilo['numero']} de {hilo['nombre']} ya está asignado a {otro['olt']} (hilo {otro['olt_puerto']})"})
