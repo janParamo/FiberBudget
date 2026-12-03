@@ -31,3 +31,19 @@
 .rk-prop dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0; } .rk-prop dt { color: var(--texto-suave, #6b7280); } .rk-prop dd { margin: 0; }
 .rk-conex { margin: 0; padding: 0; list-style: none; font-size: 12px; } .rk-conex li { padding: 3px 0; border-bottom: 1px solid var(--borde); } .rk-conex b { display: inline-block; min-width: 22px; color: #3b82f6; }
 @media (max-width: 1000px) { .nd-rack { grid-template-columns: 200px minmax(0, 1fr); } .rk-prop { display: none; } }
+
+/* Fase 4: conexiones */
+.rk-cable[data-rk-cable] { cursor: pointer; border-radius: 6px; padding-left: 4px; } .rk-cable[data-rk-cable]:hover { background: rgba(59, 130, 246, .10); }
+.rk-cable.sel { background: rgba(59, 130, 246, .18); outline: 1.5px solid #3b82f6; }
+.rk-linea { cursor: pointer; } .rk-linea.hover .rk-hilo, .rk-linea.sel .rk-hilo { filter: drop-shadow(0 0 4px #fff); stroke-width: 4.6; }
+.rk-extremo > rect:first-of-type, .rk-extremo > circle:first-of-type { stroke: #fde047 !important; stroke-width: 3 !important; }
+.rk-diana.ok > rect:first-of-type, .rk-diana.ok > circle:first-of-type { stroke: #22c55e !important; stroke-width: 3.2 !important; }
+.rk-diana.mal > rect:first-of-type, .rk-diana.mal > circle:first-of-type { stroke: #ef4444 !important; stroke-width: 3.2 !important; }
+[data-rk-puerto], [data-rk-hilo] { cursor: crosshair; }
+.rk-centro { position: relative; }
+.rk-dialogo { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(8, 11, 18, .55); }
+.rk-dialogo form { width: min(520px, 94%); background: var(--fondo, #fff); color: var(--texto, #111); border: 1px solid var(--borde); border-radius: 12px; padding: 16px 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
+.rk-dialogo h3 { margin: 0 0 10px; } .rk-modo { display: flex; gap: 18px; margin-bottom: 8px; }
+.rk-lados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .rk-lados fieldset { border: 1px solid var(--borde); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rk-lados select, .rk-lados input { width: 100%; box-sizing: border-box; } .rk-cable-sel { display: block; margin-top: 8px; }
+.rk-error { color: #dc2626; min-height: 1.2em; margin: 4px 0; }

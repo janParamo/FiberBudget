@@ -46,7 +46,7 @@ async def _recorrido(zona_):
         await _abrir(p, ids)
         # ---- the rack opens empty with its 42 U, the catalogue is on the left and the cables too
         assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length") == 0
-        assert await p.evaluar("document.querySelectorAll('#rk-catalogo .rk-modelo').length") == 18 and await p.evaluar("document.querySelectorAll('#rk-cables .rk-cable').length") == 4
+        assert await p.evaluar("document.querySelectorAll('#rk-catalogo .rk-modelo').length") == 18 and await p.evaluar("document.querySelectorAll('#rk-cables .rk-cable').length") == 5
         assert "Patch cord SC/APC" in await p.evaluar("document.getElementById('rk-cables').textContent") and "Rack 1" in await p.evaluar("document.getElementById('rk-prop').textContent")
         assert await p.evaluar("document.getElementById('nd-vista-rack').classList.contains('activa')") is True
         await p.evaluar("window.Rack._ajustar(); true")
@@ -168,3 +168,81 @@ async def _lector(zona_):
 
 def test_a_person_who_can_only_look_sees_the_rack_but_cannot_change_it(zona):
     asyncio.run(_lector(zona))
+
+
+async def _conexiones(zona_):
+    con, admin, proy, ids = zona_
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF A", puertos=24)
+    nodo.guardar_olt(con, admin, nodo_id=ids["n"], nombre="OLT Granada", puertos=8)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+    datos = rack.leer(con, admin, nodo_id=ids["n"])
+    odf = next(e for e in datos["racks"][0]["equipos"] if e["tipo"] == "odf")
+    olt = next(e for e in datos["racks"][0]["equipos"] if e["tipo"] == "olt")
+    claves = {t["clave"]: t["id"] for t in datos["tipos_cable"]}
+    centro = """((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })"""
+    async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+        await _abrir(p, ids)
+        await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 2", 10)
+        await p.evaluar("window.Rack._enfocar('olt', %d); true" % olt["id"])                                       # close up: the ports are numbered and the ODF is just below
+        p_odf, p_olt = "[data-rk-equipo=\"odf:%d\"] [data-rk-puerto=\"3\"]" % odf["id"], "[data-rk-equipo=\"olt:%d\"] [data-rk-puerto=\"2\"]" % olt["id"]
+        # ---- drag from an OLT port onto an ODF port with the chosen cable (LC): a link with that cable type
+        await p.evaluar("document.querySelector('[data-rk-cable=\"%d\"]').click(); true" % claves["lc"])
+        a, b = await p.evaluar(centro + "(%r)" % p_olt), await p.evaluar(centro + "(%r)" % p_odf)
+        await _arrastrar(p, a["x"], a["y"], b["x"], b["y"])
+        await p.esperar("window.Rack._st.datos.enlaces.length === 1", 10)
+        fila = dict(con.execute("SELECT olt_puerto, odf_puerto, tipo_cable_id FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchone())
+        assert fila == {"olt_puerto": 2, "odf_puerto": 3, "tipo_cable_id": claves["lc"]}
+        # the line is drawn with the colour of the cable, it is chosen and the panel offers to remove it
+        assert await p.evaluar("document.querySelectorAll('#rk-lineas .rk-linea').length") == 1
+        assert (await p.evaluar("document.querySelector('#rk-lineas .rk-hilo').getAttribute('stroke')")).lower() == "#8e24aa"
+        assert "Conexión" in await p.evaluar("document.getElementById('rk-prop').textContent")
+        # ---- a port that is already connected is refused as a target (nothing changes)
+        a2 = await p.evaluar(centro + "(%r)" % ("[data-rk-equipo=\"olt:%d\"] [data-rk-puerto=\"4\"]" % olt["id"]))
+        await _arrastrar(p, a2["x"], a2["y"], b["x"], b["y"])
+        assert con.execute("SELECT count(*) AS n FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchone()["n"] == 1
+        # ---- hover lights the line
+        await p.enviar("Input.dispatchMouseEvent", type="mouseMoved", x=b["x"] + 30, y=b["y"] + 30)
+        await p.enviar("Input.dispatchMouseEvent", type="mouseMoved", x=b["x"], y=b["y"])
+        await p.esperar("document.querySelector('#rk-lineas .rk-linea.hover') !== null", 5)
+        # ---- the connection is removed from the panel
+        await p.evaluar("document.querySelector('[data-rk-accion=\"quitar-conexion\"]').click(); true")
+        await p.esperar("window.Rack._st.datos.enlaces.length === 0", 10)
+        assert con.execute("SELECT count(*) AS n FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchone()["n"] == 0
+        # ---- from an ODF port onto a fibre of the cable of the node (automatic cable: multihilo)
+        await p.evaluar("document.querySelector('[data-rk-cable=\"\"]').click(); window.Rack._enfocar('olt', %d); true" % olt["id"])
+        await p.evaluar("(() => { const c = window.Rack._st.datos.cables[0], z = document.getElementById('rk-lienzo').getBoundingClientRect(), v = window.Rack._st.vista; v.x = 10; v.k = 1.4; v.y = z.height - 9 * 40 * v.k - 120; window.Rack._zoom(1.0001); return true; })()")
+        hilo_clave = await p.evaluar("document.querySelector('[data-rk-hilo]').dataset.rkHilo")
+        enlace = await p.evaluar("window.Rack._conectar({tipo: 'odf', id: %d, numero: 9}, {tipo: 'hilos', cable_id: Number(%r.split(':')[0]), numero: 1}).then((r) => r && r.enlaces.length)" % (odf["id"], hilo_clave))
+        assert enlace == 1
+        fila = dict(con.execute("SELECT odf_puerto, tipo_cable_id, tipo_cable_hilo_id FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchone())
+        assert fila == {"odf_puerto": 9, "tipo_cable_id": None, "tipo_cable_hilo_id": claves["multihilo"]}
+        await p.esperar("document.querySelectorAll('#rk-lineas .rk-linea').length === 1", 5)                          # the line towards the cable on the right
+        await p.evaluar("window.Rack._quitarConexion(window.Rack._st.datos.enlaces[0].id); true")
+        await p.esperar("window.Rack._st.datos.enlaces.length === 0", 10)
+        # ---- several at once with ranges: 1-3 of the OLT with 5-7 of the ODF, and it can be undone
+        await p.evaluar("document.getElementById('rk-varios').click(); true")
+        await p.esperar("document.getElementById('rk-dialogo') !== null", 5)
+        await p.evaluar("""(() => { const d = document.getElementById('rk-dialogo'), set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', {bubbles: true})); };
+          set('rk-a', 'olt:%d'); set('rk-b', 'odf:%d'); set('rk-ar', '1-3'); set('rk-br', '5-7'); return true; })()""" % (olt["id"], odf["id"]))
+        assert "3 ↔ 3" in await p.evaluar("document.getElementById('rk-cuenta').textContent")
+        await p.evaluar("document.getElementById('rk-ok').click(); true")
+        await p.esperar("window.Rack._st.datos.enlaces.length === 3 && document.getElementById('rk-dialogo') === null", 10)
+        assert sorted((f["olt_puerto"], f["odf_puerto"]) for f in con.execute("SELECT olt_puerto, odf_puerto FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchall()) == [(1, 5), (2, 6), (3, 7)]
+        # a conflict is explained in the dialog and nothing is changed
+        await p.evaluar("document.getElementById('rk-varios').click(); true")
+        await p.evaluar("""(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', {bubbles: true})); };
+          set('rk-a', 'olt:%d'); set('rk-b', 'odf:%d'); set('rk-ar', '3-4'); set('rk-br', '10-11'); return true; })()""" % (olt["id"], odf["id"]))
+        await p.evaluar("document.getElementById('rk-ok').click(); true")
+        await p.esperar("document.getElementById('rk-error').textContent.includes('ya está conectado')", 10)
+        await p.evaluar("document.getElementById('rk-cancelar').click(); true")
+        # disconnect mode
+        await p.evaluar("document.getElementById('rk-varios').click(); true")
+        await p.evaluar("""(() => { const m = document.querySelector('input[name=rk-modo][value=desconectar]'); m.checked = true; m.dispatchEvent(new Event('change', {bubbles: true}));
+          const e = document.getElementById('rk-ar'); document.getElementById('rk-a').value = 'olt:%d'; e.value = '1-3'; e.dispatchEvent(new Event('input', {bubbles: true})); return true; })()""" % olt["id"])
+        await p.evaluar("document.getElementById('rk-ok').click(); true")
+        await p.esperar("window.Rack._st.datos.enlaces.length === 0", 10)
+        assert await p.errores() == []
+
+
+def test_ports_are_connected_by_dragging_with_the_chosen_cable_and_by_ranges(zona):
+    asyncio.run(_conexiones(zona))

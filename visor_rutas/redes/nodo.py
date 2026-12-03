@@ -67,7 +67,7 @@ def leer(con: Any, actor: dict[str, Any], *, nodo_id: int) -> dict[str, Any]:
         cables.append({"id": c["id"], "nombre": c["nombre"], "clase": c["clase"], "hilos": c["hilos"],
                        "otro": {"id": c["otro_id"], "nombre": c["otro_nombre"], "tipo": c["otro_tipo"]}, "fibras": fibras})
     enlaces = [dict(f) for f in con.execute(
-        "SELECT e.id, e.version, e.olt_id, e.olt_puerto, e.odf_id, e.odf_puerto, e.hilo_id, h.numero AS hilo_numero, h.cable_id, c.nombre AS cable_nombre, "
+        "SELECT e.id, e.version, e.olt_id, e.olt_puerto, e.odf_id, e.odf_puerto, e.hilo_id, e.tipo_cable_id, e.tipo_cable_hilo_id, h.numero AS hilo_numero, h.cable_id, c.nombre AS cable_nombre, "
         " o.id AS destino_id, o.nombre AS destino_nombre, o.tipo AS destino_tipo "
         "FROM redes.nodo_enlaces e LEFT JOIN redes.hilos h ON h.id = e.hilo_id LEFT JOIN redes.cables c ON c.id = h.cable_id "
         "LEFT JOIN redes.elementos o ON o.id = CASE WHEN c.origen_id = e.nodo_id THEN c.destino_id ELSE c.origen_id END "

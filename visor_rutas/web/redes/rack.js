@@ -16,7 +16,10 @@
   const UH = 40, ANCHO_EQ = 440, RIEL = 16, REGLA = 38, MARGEN = 34;            // px of the scene: height of one U, width of the equipment, rack rail, ruler, margin above / below
   const ANCHO_RACK = REGLA + RIEL + ANCHO_EQ + RIEL + 10;
   const K_MIN = 0.12, K_MAX = 6, K_BLOQUE = 0.5, K_NUMEROS = 1.35;               // zoom limits and the levels of detail (block / faceplate / numbered ports)
-  const rk = { datos: null, nodoId: null, rackId: null, sel: null, vista: { x: 20, y: 10, k: 0.55 }, arrastre: null, ocupado: false, panel: null };
+  const rk = { datos: null, nodoId: null, rackId: null, sel: null, vista: { x: 20, y: 10, k: 0.55 }, arrastre: null, ocupado: false, panel: null,
+               cable: null, cx: null, hoverCx: null };                                       // cable: the type of cable chosen for the next connections (null = automatic); cx: a connection being dragged
+  const TIA = ["#1f5fd1", "#f28c28", "#2e9d4a", "#8b5a2b", "#8c8c8c", "#ffffff", "#e53935", "#111111", "#f7d117", "#7e3fbf", "#f06ba8", "#2ec4d6"];
+  const COL_CABLES_X = ANCHO_RACK + 100, ANCHO_TARJETA = 200, PASO_HILO = 15, COLUMNAS_HILOS = 12;     // the cables that go to the mufas are drawn to the right of the rack
   const puedeEditar = () => !!(rk.datos && rk.datos.nodo && rk.datos.nodo.puede_editar);
   const rackActual = () => (rk.datos ? rk.datos.racks.find((r) => r.id === rk.rackId) || rk.datos.racks[0] || null : null);
   const estado = (t, tipo) => { const e = $("rk-estado"); if (e) { e.textContent = t || ""; e.className = `vp-estado${tipo === "error" ? " error" : ""}`; } };
@@ -43,7 +46,7 @@
   function aplicar(r, avisar = false) {
     rk.datos = r;
     if (!r.racks.some((x) => x.id === rk.rackId)) rk.rackId = r.racks[0] ? r.racks[0].id : null;
-    if (rk.sel && !equipoDe(rk.sel.tipo, rk.sel.id)) rk.sel = null;
+    if (rk.sel && (rk.sel.tipo === "conexion" ? !r.enlaces.some((x) => x.id === rk.sel.id) : !equipoDe(rk.sel.tipo, rk.sel.id))) rk.sel = null;
     pintar();
     if (avisar && window.Nodo && window.Nodo.recargar) { rk.ocupado = true; Promise.resolve(window.Nodo.recargar()).finally(() => { rk.ocupado = false; }); }       // the lists and the node drawing follow
   }
@@ -71,9 +74,20 @@
   const COL = { libre: "#35b36a", ocupado: "#3b82f6", ledOff: "#2a3340" };
 
   /** The faceplate of an ODF `ancho` × `alto` (scene units): a light panel with rack ears and a grid of SC adapters (blue = in use, green = free). */
+  /** Where the grid of ports of an equipment is on its faceplate: the same numbers draw the ports and place the ends of the cables. */
+  function rejilla(e, ancho, alto) {
+    const { columnas, filas } = disposicion(e), olt = e.tipo === "olt", x0 = olt ? 120 : 86, x1 = olt ? ancho - 112 : ancho - 26, y0 = 7, y1 = alto - 7;
+    return { columnas, filas, x0, y0, cw: (x1 - x0) / columnas, ch: (y1 - y0) / filas, hueco: olt ? 4 : 3 };
+  }
+  /** The centre of port `n` in the scene (the equipment must be in the rack). */
+  function centroPuerto(r, e, n) {
+    const alto = e.alto_u * UH - 2, g = rejilla(e, ANCHO_EQ, alto), i = n - 1, c = i % g.columnas, f = Math.floor(i / g.columnas);
+    return { x: REGLA + RIEL + g.x0 + c * g.cw + (g.cw - g.hueco) / 2, y: yDeU(r, e.rack_u, e.alto_u) + 1 + g.y0 + f * g.ch + (g.ch - 3) / 2 };
+  }
+
   function placaOdf(e, ancho, alto, op) {
     const { columnas, filas } = disposicion(e), usados = op.usados || new Map();
-    const x0 = 86, x1 = ancho - 26, y0 = 7, y1 = alto - 7, cw = (x1 - x0) / columnas, ch = (y1 - y0) / filas;
+    const { x0, y0, cw, ch } = rejilla(e, ancho, alto);
     let s = `<rect width="${ancho}" height="${alto}" rx="3" fill="url(#rk-odf)" stroke="#7b8797" stroke-width="1.2"/>
       <rect width="18" height="${alto}" rx="3" fill="#a9b2bf"/><rect x="${ancho - 18}" width="18" height="${alto}" rx="3" fill="#a9b2bf"/>
       ${[0.3, 0.7].map((f) => `<circle cx="9" cy="${alto * f}" r="3" fill="#6b7686"/><circle cx="${ancho - 9}" cy="${alto * f}" r="3" fill="#6b7686"/>`).join("")}
@@ -93,7 +107,7 @@
   /** The faceplate of an OLT: a dark chassis with status LEDs, management ports, the PON ports as SFP cages (LED blue = in use, green = free) and two power supplies. */
   function placaOlt(e, ancho, alto, op) {
     const { columnas, filas } = disposicion(e), usados = op.usados || new Map();
-    const x0 = 120, x1 = ancho - 112, y0 = 7, y1 = alto - 7, cw = (x1 - x0) / columnas, ch = (y1 - y0) / filas;
+    const { x0, y0, cw, ch } = rejilla(e, ancho, alto);
     let s = `<rect width="${ancho}" height="${alto}" rx="3" fill="url(#rk-olt)" stroke="#0a0c10" stroke-width="1.4"/>
       <rect width="18" height="${alto}" rx="3" fill="#10131a"/><rect x="${ancho - 18}" width="18" height="${alto}" rx="3" fill="#10131a"/>
       ${[0.3, 0.7].map((f) => `<circle cx="9" cy="${alto * f}" r="3" fill="#586174"/><circle cx="${ancho - 9}" cy="${alto * f}" r="3" fill="#586174"/>`).join("")}
@@ -161,11 +175,70 @@
       ${sel ? `<rect x="-3" y="-3" width="${ANCHO_EQ + 6}" height="${alto + 6}" rx="5" fill="none" stroke="#60a5fa" stroke-width="2.5" pointer-events="none"/>` : ""}</g>`;
   }
 
+  // ------------------------------------------------------------------ los cables del nodo hacia las mufas (a la derecha del rack) y las conexiones
+  function tarjetasDeCables() {
+    const d = rk.datos;
+    let y = MARGEN;
+    return (d ? d.cables : []).map((c) => {
+      const filas = Math.max(1, Math.ceil(c.fibras.length / COLUMNAS_HILOS)), alto = 40 + filas * PASO_HILO + 12, caja = { cable: c, x: COL_CABLES_X, y, w: ANCHO_TARJETA, h: alto };
+      y += alto + 26;
+      return caja;
+    });
+  }
+  const centroHilo = (caja, numero) => {
+    const i = caja.cable.fibras.findIndex((f) => f.numero === numero);
+    return i < 0 ? null : { x: caja.x + 16 + (i % COLUMNAS_HILOS) * PASO_HILO + 6, y: caja.y + 40 + Math.floor(i / COLUMNAS_HILOS) * PASO_HILO + 6 };
+  };
+  const anchoEscena = () => (rk.datos && rk.datos.cables.length ? COL_CABLES_X + ANCHO_TARJETA + 30 : ANCHO_RACK);
+  const colorCable = (id, porOmision) => { const c = rk.datos && rk.datos.tipos_cable.find((x) => x.id === id); return c ? c.color : porOmision; };
+
+  function dibujarCables(cajas) {
+    const usados = new Set((rk.datos ? rk.datos.enlaces : []).filter((x) => x.hilo_id).map((x) => `${x.cable_id}:${x.hilo_numero}`)), numeros = rk.vista.k >= K_NUMEROS;
+    return cajas.map((c) => `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}">
+      <rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="9" fill="#182033" stroke="#38445e" stroke-width="1.4"/>
+      <text x="${c.x + 12}" y="${c.y + 17}" font-size="12" font-weight="700" fill="#e2e8f0">${esc(c.cable.nombre.length > 24 ? c.cable.nombre.slice(0, 23) + "…" : c.cable.nombre)}</text>
+      <text x="${c.x + 12}" y="${c.y + 32}" font-size="10.5" fill="#94a3b8">→ ${esc(c.cable.otro.nombre)} · ${c.cable.fibras.length} hilos</text>
+      ${c.cable.fibras.map((f) => { const p = centroHilo(c, f.numero), clave = `${c.cable.id}:${f.numero}`, uso = usados.has(clave), col = TIA[(f.numero - 1) % 12];
+        return `<g data-rk-hilo="${clave}"><title>Hilo ${f.numero} de ${esc(c.cable.nombre)} · ${uso ? "conectado" : "libre"}</title><circle cx="${p.x}" cy="${p.y}" r="6" fill="${col}" stroke="${uso ? "#60a5fa" : "#0b0f18"}" stroke-width="${uso ? 2 : 1}"/>
+          ${numeros ? `<text x="${p.x}" y="${p.y + 2.6}" text-anchor="middle" font-size="7" font-weight="700" fill="${["#ffffff", "#f7d117"].includes(col) ? "#111" : "#fff"}" pointer-events="none">${f.numero}</text>` : ""}</g>`; }).join("")}</g>`).join("");
+  }
+
+  /** The two ends a link row joins in this rack, as [{id, a, b, color, parte}] (the OLT↔ODF patch and the ODF/OLT↔fibre one), with their positions in the scene. */
+  function segmentos(r, cajas) {
+    const porCable = new Map(cajas.map((c) => [c.cable.id, c])), enRack = (tipo, id) => r.equipos.find((e) => e.tipo === tipo && e.id === id);
+    const salida = [];
+    (rk.datos ? rk.datos.enlaces : []).forEach((x) => {
+      const eo = x.olt_id ? enRack("olt", x.olt_id) : null, ed = x.odf_id ? enRack("odf", x.odf_id) : null, caja = x.hilo_id ? porCable.get(x.cable_id) : null;
+      const po = eo ? centroPuerto(r, eo, x.olt_puerto) : null, pd = ed ? centroPuerto(r, ed, x.odf_puerto) : null, ph = caja ? centroHilo(caja, x.hilo_numero) : null;
+      if (po && pd) salida.push({ id: x.id, a: po, b: pd, color: colorCable(x.tipo_cable_id, "#94a3b8"), parte: "patch" });
+      const interior = pd || po;
+      if (interior && ph) salida.push({ id: x.id, a: interior, b: ph, color: colorCable(x.tipo_cable_hilo_id, "#f5a623"), parte: "hilo" });
+    });
+    return salida;
+  }
+
+  /** A cable between two points: an S-curve to the cables of the mufas; a loop out to the right when both ends are in the rack. */
+  function curva(a, b) {
+    if (b.x - a.x > 160) { const dx = (b.x - a.x) * 0.5; return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; }
+    const fuera = 60 + Math.min(150, Math.abs(a.y - b.y) * 0.22), x = Math.max(a.x, b.x);
+    return `M${a.x},${a.y} C${x + fuera},${a.y} ${x + fuera},${b.y} ${b.x},${b.y}`;
+  }
+
+  function dibujarLineas(r, cajas) {
+    if (rk.vista.k < K_BLOQUE) return "";                                                          // far away the cables would only be noise
+    return `<g id="rk-lineas">` + segmentos(r, cajas).map((sg) => {
+      const sel = rk.sel && rk.sel.tipo === "conexion" && rk.sel.id === sg.id, d = curva(sg.a, sg.b);
+      return `<g class="rk-linea${sel ? " sel" : ""}" data-rk-conexion="${sg.id}"><path d="${d}" fill="none" stroke="#05070b" stroke-width="${sel ? 7 : 5.4}" stroke-opacity=".5" stroke-linecap="round"/>
+        <path class="rk-hilo" d="${d}" fill="none" stroke="${sg.color}" stroke-width="${sel ? 4.2 : 2.8}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"/></g>`;
+    }).join("") + `</g>`;
+  }
+
   function pintar() {
     const lienzo = $("rk-lienzo");
     if (!lienzo) return;
-    const r = rackActual();
-    lienzo.querySelector("#rk-mundo").innerHTML = r ? dibujarRack(r) : "";
+    const r = rackActual(), cajas = tarjetasDeCables();
+    lienzo.querySelector("#rk-mundo").innerHTML = r ? dibujarRack(r) + dibujarCables(cajas) + dibujarLineas(r, cajas) : "";
+    marcarHover();
     $("rk-vacio").hidden = !!r;
     $("rk-zoom").textContent = `${Math.round(rk.vista.k * 100)} %`;
     aplicarVista();
@@ -194,8 +267,8 @@
     const r = rackActual(), caja = $("rk-lienzo").getBoundingClientRect();
     if (!r || !caja.width) return;
     const ocupadas = r.equipos.map((e) => e.rack_u + e.alto_u - 1), arriba = Math.min(r.unidades, Math.max(8, ...ocupadas, 6) + 3);
-    const alto = (arriba * UH + MARGEN * 2), k = Math.max(K_MIN, Math.min(1.2, (caja.height - 20) / alto, (caja.width - 20) / ANCHO_RACK));
-    rk.vista = { k, x: (caja.width - ANCHO_RACK * k) / 2, y: 10 - (r.unidades - arriba) * UH * k };
+    const alto = (arriba * UH + MARGEN * 2), k = Math.max(K_MIN, Math.min(1.2, (caja.height - 20) / alto, (caja.width - 20) / anchoEscena()));
+    rk.vista = { k, x: (caja.width - anchoEscena() * k) / 2, y: 10 - (r.unidades - arriba) * UH * k };
     nivel = nivelDe(k);
     pintar();
   }
@@ -279,7 +352,8 @@
     const a = rk.arrastre;
     limpiarArrastre();
     if (!a || !a.activo) {                                                                           // a click, not a drag: it is chosen
-      if (a && a.info.equipo_en_rack) elegir(a.info.tipo, a.info.equipo_id);
+      if (a && a.info.conexion_id) elegirConexion(a.info.conexion_id);
+      else if (a && a.info.equipo_en_rack) elegir(a.info.tipo, a.info.equipo_id);
       return;
     }
     if (a.fuera) { await quitar(a.info.tipo, a.info.equipo_id); return; }
@@ -301,6 +375,116 @@
     if (r) aplicar(r, true);
   }
 
+  // ------------------------------------------------------------------ conectar: arrastrar de un puerto (o un hilo) a otro
+  const BASE = { clave: (k) => (rk.datos ? rk.datos.tipos_cable.find((c) => c.clave === k) : null) };
+  /** The cable the next connection uses: the chosen one, or by default multihilo when a fibre is involved and SC/APC otherwise. */
+  function cableParaConectar(conHilo) {
+    if (rk.cable) return rk.cable;
+    const c = BASE.clave(conHilo ? "multihilo" : "sc_apc");
+    return c ? c.id : null;
+  }
+
+  /** The end an element of the scene is: {tipo: "olt"|"odf", id, numero} or {tipo: "hilos", cable_id, numero}, with the element and its centre in the scene. */
+  function extremoDe(el) {
+    if (!el || !el.closest) return null;
+    const h = el.closest("[data-rk-hilo]");
+    if (h) { const [c, n] = h.dataset.rkHilo.split(":").map(Number); return { tipo: "hilos", cable_id: c, numero: n, el: h }; }
+    const p = el.closest("[data-rk-puerto]"), eq = p && p.closest("[data-rk-equipo]");
+    if (!p || !eq) return null;
+    const [tipo, id] = eq.dataset.rkEquipo.split(":");
+    return { tipo, id: Number(id), numero: Number(p.dataset.rkPuerto), el: p };
+  }
+  const lado = (x, que = "puertos") => (x.tipo === "hilos" ? { tipo: "hilos", cable_id: x.cable_id, hilos: que === "uno" ? String(x.numero) : x.numero } : { tipo: x.tipo, id: x.id, puertos: String(x.numero) });
+  const enlaceDe = (x) => (rk.datos ? rk.datos.enlaces.find((e) => (x.tipo === "hilos" ? e.cable_id === x.cable_id && e.hilo_numero === x.numero : x.tipo === "olt" ? e.olt_id === x.id && e.olt_puerto === x.numero : e.odf_id === x.id && e.odf_puerto === x.numero)) || null : null);
+  const centroEn = (el) => { const b = el.getBoundingClientRect(); return aEscena(b.left + b.width / 2, b.top + b.height / 2); };
+
+  function iniciarConexion(origen, ev) {
+    ev.preventDefault();
+    rk.cx = { origen, activo: false, x0: ev.clientX, y0: ev.clientY, desde: centroEn(origen.el), diana: null };
+    document.addEventListener("pointermove", moverConexion);
+    document.addEventListener("pointerup", soltarConexion, { once: true });
+    document.addEventListener("pointercancel", limpiarConexion, { once: true });
+  }
+
+  function quitarDiana() { document.querySelectorAll(".rk-diana").forEach((n) => n.classList.remove("rk-diana", "ok", "mal")); }
+
+  function moverConexion(ev) {
+    const c = rk.cx;
+    if (!c) return;
+    if (!c.activo && Math.hypot(ev.clientX - c.x0, ev.clientY - c.y0) < 5) return;
+    c.activo = true;
+    let previa = $("rk-previa");
+    if (!previa) { previa = document.createElementNS("http://www.w3.org/2000/svg", "path"); previa.id = "rk-previa"; previa.setAttribute("fill", "none"); previa.setAttribute("stroke-width", 3); previa.setAttribute("stroke-dasharray", "7 5"); previa.setAttribute("pointer-events", "none"); $("rk-mundo").appendChild(previa); }
+    const p = aEscena(ev.clientX, ev.clientY), fin = extremoDe(document.elementFromPoint(ev.clientX, ev.clientY));
+    quitarDiana();
+    let bien = false, texto = "";
+    if (fin && fin.el !== c.origen.el) {
+      const distintos = fin.tipo !== c.origen.tipo, previo = enlaceDe(fin);
+      bien = distintos && !previo;
+      texto = !distintos ? "Una conexión une cosas distintas (OLT, ODF o hilo)" : previo ? "Ese extremo ya está conectado" : "";
+      fin.el.classList.add("rk-diana", bien ? "ok" : "mal");
+    }
+    c.destino = bien ? fin : null;
+    const col = colorCable(cableParaConectar(c.origen.tipo === "hilos" || (fin && fin.tipo === "hilos")), "#94a3b8");
+    previa.setAttribute("stroke", col);
+    previa.setAttribute("d", `M${c.desde.x},${c.desde.y} L${p.x},${p.y}`);
+    estado(texto, texto ? "error" : "");
+  }
+
+  function limpiarConexion() {
+    document.removeEventListener("pointermove", moverConexion);
+    document.removeEventListener("pointerup", soltarConexion);
+    const previa = $("rk-previa"); if (previa) previa.remove();
+    quitarDiana();
+    rk.cx = null;
+  }
+
+  async function soltarConexion() {
+    const c = rk.cx;
+    limpiarConexion();
+    if (!c || !c.activo) return;
+    if (c.destino) await conectarExtremos(c.origen, c.destino);
+  }
+
+  async function conectarExtremos(a, b) {
+    const conHilo = a.tipo === "hilos" || b.tipo === "hilos", r = await llamar("conectar_rango", { nodo_id: rk.nodoId, a: lado(a), b: lado(b), tipo_cable_id: cableParaConectar(conHilo) });
+    if (!r) return null;
+    const nuevo = enlaceNuevo(r.enlaces, a, b);
+    aplicar(r, true);
+    if (nuevo) elegirConexion(nuevo.id);
+    return r;
+  }
+  const enlaceNuevo = (lista, a, b) => lista.find((e) => [a, b].every((x) => (x.tipo === "hilos" ? e.cable_id === x.cable_id && e.hilo_numero === x.numero : x.tipo === "olt" ? e.olt_id === x.id && e.olt_puerto === x.numero : e.odf_id === x.id && e.odf_puerto === x.numero))) || null;
+
+  function elegirConexion(id) { rk.sel = id ? { tipo: "conexion", id } : null; pintar(); }
+
+  async function quitarConexion(id) {
+    const e = rk.datos.enlaces.find((x) => x.id === id);
+    if (!e) return;
+    const l = e.odf_id ? { tipo: "odf", id: e.odf_id, puertos: String(e.odf_puerto) } : e.olt_id ? { tipo: "olt", id: e.olt_id, puertos: String(e.olt_puerto) } : { tipo: "hilos", cable_id: e.cable_id, hilos: String(e.hilo_numero) };
+    const r = await llamar("desconectar_rango", { nodo_id: rk.nodoId, lado: l });
+    if (r) { rk.sel = null; aplicar(r, true); }
+  }
+
+  // The hover: the whole connection lights up (the line, and the ports / fibre it joins).
+  function marcarHover() {
+    document.querySelectorAll("#rk-mundo .rk-linea").forEach((g) => g.classList.toggle("hover", rk.hoverCx != null && Number(g.dataset.rkConexion) === rk.hoverCx));
+    document.querySelectorAll("#rk-mundo .rk-extremo").forEach((g) => g.classList.remove("rk-extremo"));
+    const e = rk.hoverCx != null && rk.datos ? rk.datos.enlaces.find((x) => x.id === rk.hoverCx) : null;
+    if (!e) return;
+    const q = [];
+    if (e.olt_id) q.push(`[data-rk-equipo="olt:${e.olt_id}"] [data-rk-puerto="${e.olt_puerto}"]`);
+    if (e.odf_id) q.push(`[data-rk-equipo="odf:${e.odf_id}"] [data-rk-puerto="${e.odf_puerto}"]`);
+    if (e.hilo_id) q.push(`[data-rk-hilo="${e.cable_id}:${e.hilo_numero}"]`);
+    q.forEach((s) => { const n = document.querySelector(`#rk-mundo ${s}`); if (n) n.classList.add("rk-extremo"); });
+  }
+  function hoverDe(target) {
+    const l = target && target.closest ? target.closest("[data-rk-conexion]") : null;
+    if (l) return Number(l.dataset.rkConexion);
+    const x = extremoDe(target), e = x ? enlaceDe(x) : null;
+    return e ? e.id : null;
+  }
+
   // ------------------------------------------------------------------ lo elegido
   function elegir(tipo, id) {
     rk.sel = tipo ? { tipo, id } : null;
@@ -317,13 +501,23 @@
     $("rk-sin").hidden = !sin.length;
     $("rk-sin-n").textContent = sin.length;
     $("rk-sin-lista").innerHTML = sin.map((e) => `<div class="rk-sin-eq" data-rk-sin="${e.tipo}:${e.id}" title="Arrástrelo al rack"><b>${esc(e.nombre)}</b><small>${e.tipo.toUpperCase()} · ${e.puertos} puertos · ${e.ocupados} en uso</small></div>`).join("");
-    $("rk-cables").innerHTML = d.tipos_cable.map((c) => `<div class="rk-cable" title="${esc(c.nombre)}"><i style="background:${esc(c.color)}"></i><span><b>${esc(c.nombre)}</b><small>${esc(c.conector_a)}${c.conector_b && c.conector_b !== c.conector_a ? ` ↔ ${esc(c.conector_b)}` : ""}${c.hilos > 1 ? ` · ${c.hilos} hilos` : ""}</small></span></div>`).join("");
+    $("rk-cables").innerHTML = `<div class="rk-cable rk-cable-auto${rk.cable == null ? " sel" : ""}" data-rk-cable="" title="Multihilo si va a un hilo; SC/APC en lo demás"><i style="background:linear-gradient(90deg,#2e9d4a,#f5a623)"></i><span><b>Automático</b><small>según lo que se conecta</small></span></div>` + d.tipos_cable.map((c) => `<div class="rk-cable${rk.cable === c.id ? " sel" : ""}" data-rk-cable="${c.id}" title="Elegir para conectar: ${esc(c.nombre)}"><i style="background:${esc(c.color)}"></i><span><b>${esc(c.nombre)}</b><small>${esc(c.conector_a)}${c.conector_b && c.conector_b !== c.conector_a ? ` ↔ ${esc(c.conector_b)}` : ""}${c.hilos > 1 ? ` · ${c.hilos} hilos` : ""}</small></span></div>`).join("");
   }
 
   // ------------------------------------------------------------------ lado derecho: el equipo o el rack elegido
   function pintarPanel() {
     const caja = $("rk-prop"), r = rackActual();
     if (!rk.datos) { caja.innerHTML = ""; return; }
+    const cx = rk.sel && rk.sel.tipo === "conexion" ? rk.datos.enlaces.find((x) => x.id === rk.sel.id) : null;
+    if (cx) {
+      const tc = (id) => { const c = rk.datos.tipos_cable.find((x) => x.id === id); return c ? c.nombre : "sin indicar"; };
+      const lineas = [cx.olt_id ? ["OLT", `${cx.olt_nombre || ""} · puerto ${cx.olt_puerto}`] : null, cx.odf_id ? ["ODF", `${cx.odf_nombre || ""} · puerto ${cx.odf_puerto}`] : null,
+                      cx.hilo_id ? ["Hilo", `${cx.cable_nombre} · hilo ${cx.hilo_numero}${cx.destino_nombre ? ` → ${cx.destino_nombre}` : ""}`] : null].filter(Boolean);
+      caja.innerHTML = `<h3>Conexión</h3><dl>${lineas.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}
+        ${cx.olt_id && cx.odf_id ? `<dt>Cable OLT↔ODF</dt><dd>${esc(tc(cx.tipo_cable_id))}</dd>` : ""}${cx.hilo_id ? `<dt>Cable al hilo</dt><dd>${esc(tc(cx.tipo_cable_hilo_id))}</dd>` : ""}</dl>
+        ${puedeEditar() ? '<div class="rk-acciones"><button type="button" class="btn btn-chico peligro" data-rk-accion="quitar-conexion">Quitar conexión</button></div>' : ""}`;
+      return;
+    }
     const e = rk.sel ? equipoDe(rk.sel.tipo, rk.sel.id) : null;
     if (e) {
       const usados = [...conexiones(e).entries()].sort((a, b) => a[0] - b[0]);
@@ -339,12 +533,13 @@
       ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="rack-editar">Nombre y U…</button><button type="button" class="btn btn-chico" data-rk-accion="rack-nuevo">＋ Rack</button>
         ${rk.datos.sin_colocar.length ? '<button type="button" class="btn btn-chico btn-primario" data-rk-accion="acomodar">Acomodar lo que falta</button>' : ""}
         <button type="button" class="btn btn-chico peligro" data-rk-accion="rack-eliminar">Eliminar rack</button></div>` : ""}
-      <p class="nota">Arrastre un modelo del catálogo a una U del rack. Doble clic en un equipo para acercarse a sus puertos; rueda del mouse para acercar o alejar.</p>` : "";
+      <p class="nota">Arrastre un modelo del catálogo a una U del rack. Para conectar, arrastre de un puerto a otro (o a un hilo de los cables de la derecha) con el cable elegido a la izquierda. Doble clic en un equipo para acercarse a sus puertos; rueda del mouse para acercar o alejar.</p>` : "";
   }
 
   async function accion(nombre) {
     const e = rk.sel ? equipoDe(rk.sel.tipo, rk.sel.id) : null, r = rackActual();
-    if (nombre === "quitar" && e) await quitar(e.tipo, e.id);
+    if (nombre === "quitar-conexion" && rk.sel && rk.sel.tipo === "conexion") await quitarConexion(rk.sel.id);
+    else if (nombre === "quitar" && e) await quitar(e.tipo, e.id);
     else if (nombre === "editar" && e && window.Nodo && window.Nodo.editarElemento) window.Nodo.editarElemento(e.tipo, e.id);
     else if (nombre === "eliminar" && e) {
       if (!(await Redes.confirmar(`¿Eliminar ${e.nombre}? Sus conexiones se quitan.`, "Eliminar"))) return;
@@ -369,6 +564,68 @@
     }
   }
 
+
+  // ------------------------------------------------------------------ «Conectar varios…»: rangos como «1-12» o «1,3,5-8»
+  /** How many numbers a range expression names (the same rules as the server: «1-12», «1,3,5-8», «12-9»); null if it is not valid. */
+  function contarRango(texto) {
+    const t = String(texto || "").trim().replace(/\s+a\s+/g, "-");
+    if (!t) return 0;
+    let n = 0;
+    for (const parte of t.split(/[,;\s]+/).filter(Boolean)) {
+      const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(parte);
+      if (!m) return null;
+      n += m[2] ? Math.abs(Number(m[2]) - Number(m[1])) + 1 : 1;
+    }
+    return n;
+  }
+  const opcionesLado = () => {
+    const d = rk.datos, eq = todosLosEquipos().map((e) => `<option value="${e.tipo}:${e.id}">${e.tipo.toUpperCase()} · ${esc(e.nombre)} (${e.puertos})</option>`);
+    return eq.join("") + d.cables.map((c) => `<option value="hilos:${c.id}">Cable · ${esc(c.nombre)} (${c.fibras.length} hilos)</option>`).join("");
+  };
+  const ladoDe = (valor, rango) => { const [tipo, id] = valor.split(":"); return tipo === "hilos" ? { tipo, cable_id: Number(id), hilos: rango } : { tipo, id: Number(id), puertos: rango }; };
+
+  function abrirVarios() {
+    if (!rk.datos || !puedeEditar()) return;
+    cerrarVarios();
+    const d = document.createElement("div");
+    d.id = "rk-dialogo"; d.className = "rk-dialogo"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Conectar varios");
+    d.innerHTML = `<form><h3>Conectar o desconectar varios</h3>
+      <div class="rk-modo"><label><input type="radio" name="rk-modo" value="conectar" checked> Conectar</label><label><input type="radio" name="rk-modo" value="desconectar"> Desconectar</label></div>
+      <div class="rk-lados"><fieldset><legend>Lado A</legend><select id="rk-a" aria-label="Lado A">${opcionesLado()}</select><input id="rk-ar" type="text" placeholder="1-12" aria-label="Puertos o hilos del lado A" autocomplete="off"></fieldset>
+        <fieldset id="rk-lado-b"><legend>Lado B</legend><select id="rk-b" aria-label="Lado B">${opcionesLado()}</select><input id="rk-br" type="text" placeholder="1-12" aria-label="Puertos o hilos del lado B" autocomplete="off"></fieldset></div>
+      <label class="rk-cable-sel" id="rk-lado-cable">Cable <select id="rk-tc"><option value="">Automático</option>${rk.datos.tipos_cable.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}</select></label>
+      <p id="rk-cuenta" class="nota"></p><p id="rk-error" class="rk-error" role="alert"></p>
+      <div class="rk-acciones"><button type="submit" class="btn btn-primario" id="rk-ok">Conectar</button><button type="button" class="btn" id="rk-cancelar">Cancelar</button></div></form>`;
+    $("rk-lienzo").parentNode.appendChild(d);
+    const a = $("rk-a"), b = $("rk-b");
+    if (b.options.length > 1) b.selectedIndex = b.options.length - 1;
+    if (rk.sel && rk.sel.tipo !== "conexion") a.value = `${rk.sel.tipo}:${rk.sel.id}`;
+    const modo = () => d.querySelector('input[name="rk-modo"]:checked').value;
+    const actualizar = () => {
+      const desc = modo() === "desconectar", na = contarRango($("rk-ar").value), nb = contarRango($("rk-br").value);
+      $("rk-lado-b").hidden = desc; $("rk-lado-cable").hidden = desc; $("rk-ok").textContent = desc ? "Desconectar" : "Conectar";
+      $("rk-cuenta").textContent = na === null || (!desc && nb === null) ? "" : desc ? (na ? `${na} por desconectar` : "") : na || nb ? `${na} ↔ ${nb}${na === nb ? "" : " (tienen que ser los mismos)"}` : "";
+      $("rk-ok").disabled = na === null || na === 0 || (!desc && (nb === null || nb !== na));
+      $("rk-error").textContent = na === null || (!desc && nb === null) ? "Use números, rangos «1-12» o listas «1,3,5-8»" : "";
+    };
+    d.addEventListener("input", actualizar); d.addEventListener("change", actualizar);
+    $("rk-cancelar").addEventListener("click", cerrarVarios);
+    d.querySelector("form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const desc = modo() === "desconectar";
+      $("rk-error").textContent = "";
+      const r = desc ? await Redes.llamar("desconectar_rango", { nodo_id: rk.nodoId, lado: ladoDe(a.value, $("rk-ar").value) })
+        : await Redes.llamar("conectar_rango", { nodo_id: rk.nodoId, a: ladoDe(a.value, $("rk-ar").value), b: ladoDe(b.value, $("rk-br").value), tipo_cable_id: $("rk-tc").value ? Number($("rk-tc").value) : cableParaConectar(a.value.startsWith("hilos") || b.value.startsWith("hilos")) });
+      if (!r.ok) { $("rk-error").textContent = errores(r); return; }
+      aplicar(r, true);
+      cerrarVarios();
+      estado(desc ? `${r.resumen.quitados} conexiones quitadas` : `${r.resumen.creados + r.resumen.actualizados} conexiones hechas`);
+    });
+    actualizar();
+    $("rk-ar").focus();
+  }
+  function cerrarVarios() { const d = $("rk-dialogo"); if (d) d.remove(); }
+
   // ------------------------------------------------------------------ eventos
   let conectado = false;
   function conectar() {
@@ -378,11 +635,20 @@
     const lienzo = $("rk-lienzo");
     lienzo.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - lienzo.getBoundingClientRect().left, e.clientY - lienzo.getBoundingClientRect().top); }, { passive: false });
     lienzo.addEventListener("pointerdown", (e) => {
+      if (e.button > 0) return;
+      const linea = e.target.closest("[data-rk-conexion]");
+      if (linea) { elegirConexion(Number(linea.dataset.rkConexion)); return; }
+      const fin = extremoDe(e.target), previo = fin ? enlaceDe(fin) : null;
+      if (fin && fin.tipo === "hilos") {                                                           // a fibre: free = starts a connection; connected = selects it
+        if (previo) elegirConexion(previo.id); else if (puedeEditar()) iniciarConexion(fin, e);
+        return;
+      }
+      if (fin && !previo && puedeEditar() && rk.vista.k >= K_NUMEROS) { iniciarConexion(fin, e); return; }               // close up the ports are for connecting; far away the pointer moves the equipment
       const eq = e.target.closest("[data-rk-equipo]");
       if (eq) {
         const [tipo, id] = eq.dataset.rkEquipo.split(":"), eqq = equipoDe(tipo, Number(id));
-        if (eqq) iniciarArrastre({ tipo, equipo_id: eqq.id, alto: eqq.alto_u, nombre: eqq.nombre, equipo_en_rack: true }, e);
-        if (!puedeEditar() && eqq) elegir(tipo, eqq.id);
+        if (eqq) iniciarArrastre({ tipo, equipo_id: eqq.id, alto: eqq.alto_u, nombre: eqq.nombre, equipo_en_rack: true, conexion_id: previo ? previo.id : null }, e);
+        if (!puedeEditar() && eqq) { if (previo) elegirConexion(previo.id); else elegir(tipo, eqq.id); }
         return;
       }
       if (e.button > 0) return;                                                                     // the background: it moves the view
@@ -393,6 +659,8 @@
       document.addEventListener("pointermove", mover);
       document.addEventListener("pointerup", soltar, { once: true });
     });
+    lienzo.addEventListener("pointerover", (e) => { if (rk.cx) return; const h = hoverDe(e.target); if (h !== rk.hoverCx) { rk.hoverCx = h; marcarHover(); } });
+    lienzo.addEventListener("pointerleave", () => { if (rk.hoverCx != null) { rk.hoverCx = null; marcarHover(); } });
     lienzo.addEventListener("dblclick", (e) => { const eq = e.target.closest("[data-rk-equipo]"); if (eq) { const [tipo, id] = eq.dataset.rkEquipo.split(":"); enfocar(tipo, Number(id)); } else ajustar(); });
     $("rk-lado").addEventListener("pointerdown", (e) => {
       const m = e.target.closest("[data-rk-modelo]"), s = e.target.closest("[data-rk-sin]");
@@ -404,7 +672,13 @@
     $("rk-menos").addEventListener("click", () => zoom(1 / 1.25));
     $("rk-ajustar").addEventListener("click", ajustar);
     $("rk-racks").addEventListener("change", (e) => { rk.rackId = Number(e.target.value); rk.sel = null; pintar(); ajustar(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rk.arrastre) { limpiarArrastre(); e.stopPropagation(); } }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && rk.cx) { limpiarConexion(); e.stopPropagation(); return; }
+      if (e.key === "Escape" && rk.arrastre) { limpiarArrastre(); e.stopPropagation(); return; }
+      if (e.key === "Delete" && rk.sel && rk.sel.tipo === "conexion" && puedeEditar() && !$("modal-nodo").hidden && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) quitarConexion(rk.sel.id);
+    }, true);
+    $("rk-cables").addEventListener("click", (e) => { const c = e.target.closest("[data-rk-cable]"); if (c) { rk.cable = c.dataset.rkCable ? Number(c.dataset.rkCable) : null; pintarLado(); } });
+    $("rk-varios").addEventListener("click", () => abrirVarios());
     document.addEventListener("nodo-datos", () => { if (!rk.ocupado && rk.nodoId != null && !$("modal-nodo").hidden) cargar(); });          // the lists changed an ODF or an OLT
   }
 
@@ -419,5 +693,5 @@
     }
   }
 
-  window.Rack = { abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar };
+  window.Rack = { abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
 })();

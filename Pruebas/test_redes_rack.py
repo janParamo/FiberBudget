@@ -162,6 +162,7 @@ def test_several_ports_are_joined_at_once_by_ranges_and_the_cable_type_is_kept(z
     assert [(f["olt_puerto"], f["odf_puerto"]) for f in filas] == [(i, i) for i in range(1, 13)] and {f["tipo_cable_id"] for f in filas} == {apc["id"]}
     eq = {e["nombre"]: e for e in r["racks"][0]["equipos"]}
     assert (eq["ODF A"]["ocupados"], eq["ODF A"]["libres"], eq["OLT Granada"]["ocupados"], eq["OLT Granada"]["libres"]) == (12, 36, 12, 4)
+    assert {e["tipo_cable_id"] for e in r["enlaces"]} == {apc["id"]} and {e["tipo_cable_hilo_id"] for e in r["enlaces"]} == {None}          # the screen draws each link with the colour of its cable
     assert len(r["enlaces"]) == 12 and r["enlaces"][0]["odf_nombre"] == "ODF A"
     # the fibres of the cable are added to the same links (an ODF port that already goes to an OLT also gets its fibre): the rows do not multiply
     fibras = len(troncal["fibras"])
