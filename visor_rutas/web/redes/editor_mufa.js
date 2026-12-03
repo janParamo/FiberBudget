@@ -24,7 +24,7 @@
   const OSCUROS = new Set([0, 3, 6, 7, 9]);                   // white number on these colours
   const ESTADO = { activo: "Activo", oscura: "Fibra oscura", baja: "Cliente de baja", reservado: "Reservado", danado: "Dañado" };
   const FILA = 20, CABECERA = 78, SEPARA_BUFFER = 8, ANCHO_ETIQUETA = 200;
-  const FILA_PLEGADA = 26, EXTRA_SUELTOS = 48;                // height of a closed buffer; width the loose fibres need to fan out
+  const FILA_PLEGADA = 26;                                    // height of a closed buffer (and of the header row of an open one)
   const COLOR_HOVER = "#ffe14d";
   function leerPref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function guardarPref(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* not remembered */ } }
@@ -37,7 +37,7 @@
     sucios: new Set(), temporal: 0, pilas: { deshacer: [], rehacer: [] },
     seleccion: [], stage: null, capa: null, capaLineas: null, puertos: new Map(), arrastre: null, quill: null,
     formulario: null, notaEditando: null, maximizado: false, colorPor: "hilo",
-    vistaHilos: leerPref("mufa-hilos") === "sueltos" ? "sueltos" : "rectos",        // «rectos»: the fibre is a straight stem; «sueltos»: loose cables that fan out of the buffer like real ones
+    vistaHilos: leerPref("mufa-hilos") === "sueltos" ? "sueltos" : "rectos",        // how the connections are drawn: «rectos» (right-angled lines) or «sueltos» (flowing waves, like loose cables)
     plegados: new Set(),                                                              // buffers drawn closed («cableId:número de buffer»); remembered for each mufa
     hoverHilo: null,                                                                  // the fibre under the mouse: it and where it goes light up
   };
@@ -180,7 +180,6 @@
   const claveBuffer = (c, b) => `${c.id}:${b}`;
   const estaPlegado = (c, b) => st.plegados.has(claveBuffer(c, b));
   const bufferDe = (c, numero) => Math.floor((numero - 1) / (c.hilos_por_buffer || 1));
-  const extraSueltos = (c) => (st.vistaHilos === "sueltos" && c.clase !== "acometida" ? EXTRA_SUELTOS : 0);
   const textoHilos = (c) => (c.hilos == null ? "hilos desconocidos" : `${c.hilos} hilos`);
   const altoSplitter = (s) => Math.max(36, s.salidas * 16 + 4);
   // label under the splitter: name (~17 characters per line), 01xNN, OLT and "depende de" (same estimate as migrar_visio_contenido.py)
@@ -292,7 +291,7 @@
   const izqDe = (c) => (c.lado === "entrada") !== !!c.espejo;
   const ANCHO_ACO = 150;
   const esAco = (c) => c.clase === "acometida";
-  const anchoMarco = (c) => (esAco(c) ? ANCHO_ACO : ANCHO_ETIQUETA + 74 + extraSueltos(c));
+  const anchoMarco = (c) => (esAco(c) ? ANCHO_ACO : ANCHO_ETIQUETA + 74);
 
   /** The button of a cable box that passes its connection points to the other side. */
   function botonEspejo(g, c, derecha) {
@@ -334,11 +333,9 @@
     g.setAttr("obj", { tipo: "cable", id: c.id });
     const alto = altoCable(c);
     const aco = esAco(c);                                               // an acometida: a small card with its fibres, like a client with several fibres
-    const ex = extraSueltos(c);                                         // loose fibres: more room between the bar and the circles
-    g.setAttr("extra", ex);
-    const barraX = aco ? (izq ? 70 : 46) : (izq ? ANCHO_ETIQUETA : 46 + ex);
-    const circuloX = aco ? (izq ? 110 : 8) : (izq ? ANCHO_ETIQUETA + 10 + 30 + ex : 8);
-    const etiquetaX = izq ? 0 : 60 + ex;
+    const barraX = aco ? (izq ? 70 : 46) : (izq ? ANCHO_ETIQUETA : 46);
+    const circuloX = aco ? (izq ? 110 : 8) : (izq ? ANCHO_ETIQUETA + 10 + 30 : 8);
+    const etiquetaX = izq ? 0 : 60;
     g.add(new Konva.Rect({ x: izq ? -6 : -14, y: -6, width: anchoMarco(c), height: alto + 6, fill: aco ? "#f3fbf5" : "#fff", stroke: aco ? "#2e9d4a" : "#cfd6e0",
                            strokeWidth: aco ? 1.6 : 1, cornerRadius: 6, shadowColor: "#000", shadowOpacity: 0.08, shadowBlur: 6, name: "marco" }));
     if (aco) cabeceraAcometida(g, c, izq);
@@ -395,8 +392,7 @@
       if (plegado) {
         dibujarBufferPlegado(g, c, b, n, fibrasDelBuffer.map(([f]) => f), y, barraX, circuloX, izq);
       } else {
-        const centro = y - 6 + alto / 2;
-        fibrasDelBuffer.forEach(([f, i]) => dibujarFibra(g, c, f, barraX, circuloX, y + FILA_PLEGADA + i * FILA + 4, izq, centro));
+        fibrasDelBuffer.forEach(([f, i]) => dibujarFibra(g, c, f, barraX, circuloX, y + FILA_PLEGADA + i * FILA + 4, izq));
       }
       y += alto + SEPARA_BUFFER;
     }
@@ -460,10 +456,8 @@
     const largo = ANCHO_ETIQUETA - 22, px = izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaX, py = y - 6 + 3;
     const pastilla = new Konva.Group({ x: px, y: py, name: "cabecera-buffer" });
     pastilla.add(new Konva.Rect({ width: largo, height: FILA_PLEGADA - 6, cornerRadius: 10, fill: plegado ? "#e9f0ff" : "#f4f7fc", stroke: plegado ? "#6f9be0" : "#c5d0e2", strokeWidth: 1 }));
-    const bx = izq ? largo - 12 : 12, by = (FILA_PLEGADA - 6) / 2;
-    pastilla.add(new Konva.Circle({ x: bx, y: by, radius: 8.5, fill: color, stroke: CONTORNO, strokeWidth: 1.2 }));                     // how many fibres of this buffer are joined here
-    pastilla.add(new Konva.Text({ x: bx - 9, y: by - 5.5, width: 18, align: "center", text: String(conectados), fontSize: 10, fontStyle: "bold", listening: false, fill: esClaro(color) ? "#111" : "#fff" }));
-    pastilla.add(new Konva.Text({ x: izq ? 6 : 26, y: 4.5, width: largo - 34, align: izq ? "right" : "left", fontSize: 11, fontStyle: "bold", fill: "#1e429f", wrap: "none", ellipsis: true,
+    pastilla.add(new Konva.Circle({ x: izq ? largo - 11 : 11, y: (FILA_PLEGADA - 6) / 2, radius: 4.5, fill: color, stroke: CONTORNO, strokeWidth: 1.1, listening: false }));          // the colour of the buffer
+    pastilla.add(new Konva.Text({ x: izq ? 8 : 22, y: 4.5, width: largo - 32, align: izq ? "right" : "left", fontSize: 11, fontStyle: "bold", fill: "#1e429f", wrap: "none", ellipsis: true,
                                   text: `${plegado ? "▸" : "▾"} Buffer ${b + 1} · ${n} hilos` }));
     pastilla.on("mouseenter", () => tooltip(`<div class="mu-tt-titulo">Buffer ${b + 1}</div><div>${n} hilos · ${conectados} conectados</div><div class="mu-tt-sec">Clic: ${plegado ? "abrir" : "cerrar"} el buffer</div>`));
     pastilla.on("mouseleave", () => tooltip(null));
@@ -480,12 +474,12 @@
     const conectados = fibras.filter((f) => ocupado(`h:${f.id}`)).length;
     const idx = b % 12;
     const desde = izq ? barraX + 13 : barraX - 3, hasta = izq ? circuloX - 11 : circuloX + 11;
-    const visibles = fibras.slice(0, 12), paso = Math.min(3.2, 12 / Math.max(1, visibles.length));
-    visibles.forEach((f, i) => {                                         // a thin bundle: each fibre, with its contour, fanning from the tube to the anchor
-      const dy = (i - (visibles.length - 1) / 2) * paso, color = TIA[colorHilo(c, f.numero)];
-      const puntos = [desde, cy + dy, desde + (hasta - desde) * 0.4, cy + dy, hasta, cy];
-      g.add(new Konva.Line({ points: puntos, stroke: CONTORNO, strokeWidth: 3.6, opacity: 0.55, lineCap: "round", tension: 0.4, listening: false }));
-      g.add(new Konva.Line({ points: puntos, stroke: color, strokeWidth: 2, lineCap: "round", tension: 0.4, listening: false }));
+    const visibles = fibras.slice(0, 12), paso = visibles.length > 1 ? Math.min(3, 16 / (visibles.length - 1)) : 0;
+    const alto = (visibles.length - 1) * paso + 4;                       // a flat ribbon: the fibres side by side, straight, each with its colour and a contour
+    g.add(new Konva.Rect({ x: Math.min(desde, hasta), y: cy - alto / 2 - 1.5, width: Math.abs(hasta - desde), height: alto + 3, cornerRadius: 2, fill: "#fff", stroke: CONTORNO, strokeWidth: 1, opacity: 0.9, listening: false }));
+    visibles.forEach((f, i) => {
+      const dy = (i - (visibles.length - 1) / 2) * paso;
+      g.add(new Konva.Line({ points: [desde, cy + dy, hasta, cy + dy], stroke: TIA[colorHilo(c, f.numero)], strokeWidth: Math.max(1.4, paso - 0.6), listening: false }));
     });
     const ancla = new Konva.Group({ x: circuloX, y: cy, name: "ancla-buffer" });
     ancla.add(new Konva.Circle({ radius: 11, fill: conectados ? "#fff7cc" : "#fff", stroke: TIA[idx] === "#ffffff" ? CONTORNO : TIA[idx], strokeWidth: 3,
@@ -544,24 +538,13 @@
     if (!hoverPendiente) hoverPendiente = requestAnimationFrame(() => { hoverPendiente = 0; resaltar(); });
   }
 
-  function dibujarFibra(g, c, f, barraX, cx, cy, izq, centroBuffer = cy) {
+  function dibujarFibra(g, c, f, barraX, cx, cy, izq) {
     const idx = colorHilo(c, f.numero);
     const estado = estadoHilo(f.id);
     const desde = izq ? barraX + 10 : barraX, hasta = izq ? cx - 8 : cx + 8;
-    const suelto = extraSueltos(c) > 0;
     const opacidad = estado === "oscura" ? 0.5 : 1;
-    const contorno = (puntos, bezier) => g.add(new Konva.Line({ points: puntos, bezier, stroke: CONTORNO, strokeWidth: 5.2, opacity: 0.4 * opacidad, lineCap: "round", listening: false, name: "fibra-borde" }));
-    let tallo;
-    if (suelto) {                                                        // a loose cable: it leaves the buffer from one point and curves to its circle, like a real fibre
-      const dir = izq ? 1 : -1, largo = Math.abs(hasta - desde);
-      const puntos = [desde, centroBuffer, desde + dir * largo * 0.55, centroBuffer, hasta - dir * largo * 0.55, cy, hasta, cy];
-      contorno(puntos, true);
-      tallo = new Konva.Line({ points: puntos, bezier: true, stroke: TIA[idx], strokeWidth: 3, lineCap: "round", dash: estado === "oscura" ? [4, 3] : null, opacity: opacidad,
-                               hitStrokeWidth: 8, name: "fibra" });
-    } else {
-      contorno([desde, cy, hasta, cy], false);
-      tallo = new Konva.Line({ points: [desde, cy, hasta, cy], stroke: TIA[idx], strokeWidth: 3, dash: estado === "oscura" ? [4, 3] : null, opacity: opacidad, hitStrokeWidth: 8, name: "fibra" });
-    }
+    g.add(new Konva.Line({ points: [desde, cy, hasta, cy], stroke: CONTORNO, strokeWidth: 5.2, opacity: 0.4 * opacidad, lineCap: "round", listening: false, name: "fibra-borde" }));      // a white fibre is seen
+    const tallo = new Konva.Line({ points: [desde, cy, hasta, cy], stroke: TIA[idx], strokeWidth: 3, dash: estado === "oscura" ? [4, 3] : null, opacity: opacidad, hitStrokeWidth: 8, name: "fibra" });
     tallo.setAttr("hilo", f.id);
     tallo.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; pasarSobreHilo(f.id); tooltip(htmlFibra(c, f)); });
     tallo.on("mouseleave", () => { st.stage.container().style.cursor = ""; pasarSobreHilo(null); tooltip(null); });
@@ -577,7 +560,7 @@
     const clave = `h:${f.id}`;
     circulo.setAttr("puerto", clave);
     g.add(circulo);
-    marcaDeSegmento(g, f, (desde + hasta) / 2, suelto ? (centroBuffer + cy) / 2 : cy);
+    marcaDeSegmento(g, f, (desde + hasta) / 2, cy);
     g.add(new Konva.Text({ x: cx - 8, y: cy - 5, width: 16, align: "center", text: String(f.numero), fontSize: 9, listening: false,
                            fill: OSCUROS.has(idx) && estado !== "oscura" ? "#fff" : "#111" }));
     if (estado === "danado") g.add(new Konva.Line({ points: [cx - 5, cy - 5, cx + 5, cy + 5, cx, cy, cx + 5, cy - 5, cx - 5, cy + 5],
@@ -586,7 +569,7 @@
     eventosPuerto(circulo, clave);
     if (st.conexiones.size && [...st.conexiones.values()].filter((x) => x.a.hilo === f.id || x.b.hilo === f.id).length >= 2) {
       // a tapped fibre (sangría): the same fibre has its second end on the other side of the cable box, with its own circle and number
-      const ox = izq ? -6 : ANCHO_ETIQUETA + 60 + extraSueltos(c), clave2 = `${clave}:2`;
+      const ox = izq ? -6 : ANCHO_ETIQUETA + 60, clave2 = `${clave}:2`;
       circulo.stroke("#e11d1d"); circulo.strokeWidth(3);
       g.add(new Konva.Line({ points: izq ? [ox, cy, desde - 4, cy] : [ox, cy, desde + 4, cy], stroke: "#e11d1d", strokeWidth: 1.5, dash: [3, 3], listening: false }));
       const segundo = new Konva.Circle({ x: ox, y: cy, radius: 8, fill: TIA[idx], stroke: "#e11d1d", strokeWidth: 3, name: "puerto" });
@@ -827,7 +810,7 @@
     const alla = navegable ? (f.lejos || "sin conectar allá") : c.otro.tipo === "cliente" ? "cliente" : c.otro.tipo;
     const texto = `${izq ? "←" : "→"} ${c.otro.nombre} · ${alla}`;
     const ancho = ANCHO_ETIQUETA - 14;
-    const caja = new Konva.Group({ x: izq ? 0 : 60 + extraSueltos(c), y: cy - 8, name: "destino-hilo" });
+    const caja = new Konva.Group({ x: izq ? 0 : 60, y: cy - 8, name: "destino-hilo" });
     caja.add(new Konva.Rect({ width: ancho, height: 16, fill: aqui ? "#f3f7ff" : "#f6f7f9", stroke: navegable ? "#9db8ea" : "#cfd6e0",
                               cornerRadius: 3 }));
     caja.add(new Konva.Rect({ x: izq ? ancho - 5 : 0, width: 5, height: 16, fill: TIA[idx], stroke: "#333", strokeWidth: 0.5 }));
@@ -936,6 +919,13 @@
 
   /** Orthogonal path; `carril` shifts the vertical segment so parallel connections do not overlap. The vertical segment is kept out of the frames of the cables:
    *  when the middle falls inside one it goes round, at the side of the frame that is nearer. */
+  /** «Sueltos»: the connection as a flowing wave (a Bézier curve that leaves each port in the direction it faces), like a loose cable, instead of the right-angled path. */
+  function rutaOla(p1, p2, carril = 0) {
+    const alcance = Math.max(70, Math.min(280, Math.abs(p2.x - p1.x) * 0.55)) + Math.abs(carril) * 5;
+    return [p1.x, p1.y, p1.x + p1.salida * alcance, p1.y, p2.x + p2.salida * alcance, p2.y, p2.x, p2.y];
+  }
+  const enOla = () => st.vistaHilos === "sueltos";
+
   function ruta(p1, p2, carril = 0) {
     const a = { x: p1.x + p1.salida * 22, y: p1.y }, b = { x: p2.x + p2.salida * 22, y: p2.y };
     // ports facing the same side: go around on the outside; otherwise turn halfway
@@ -956,7 +946,7 @@
     const p = st.puertos.get(clave);
     if (!p) return null;
     const izq = p.salida === 1;                                  // cable that arrives: its port faces right; the frame ends at -6 on the left
-    return { x: p.grupo.x() + (izq ? -6 : ANCHO_ETIQUETA + 60 + (p.grupo.getAttr("extra") || 0)), y: p.grupo.y() + p.dy, salida: izq ? -1 : 1 };
+    return { x: p.grupo.x() + (izq ? -6 : ANCHO_ETIQUETA + 60), y: p.grupo.y() + p.dy, salida: izq ? -1 : 1 };
   }
 
   function dibujarConexiones() {
@@ -982,12 +972,12 @@
       const brillo = sel ? "#1f6feb" : traza ? "#ffd400" : delHover ? COLOR_HOVER : null;
       const porFuente = st.colorPor === "fuente", fuente = x.fuente || "usuario";      // no source: drawn in the editor before the migration
       const clase = !x.sangria && !porFuente ? claseSplitter(x) : null;                // purple dashed: a secondary splitter; gold: a primary one (red: a tap)
-      const linea = new Konva.Line({ points: ruta(p1, p2, carril), stroke: x.sangria ? COLOR_SANGRIA : clase === "secundario" ? COLOR_SECUNDARIO : clase === "primario" ? COLOR_PRIMARIO : porFuente ? COLOR_FUENTE[fuente] || COLOR_FUENTE.estimado : colorConexion(x),
+      const linea = new Konva.Line({ points: enOla() ? rutaOla(p1, p2, carril) : ruta(p1, p2, carril), bezier: enOla(), stroke: x.sangria ? COLOR_SANGRIA : clase === "secundario" ? COLOR_SECUNDARIO : clase === "primario" ? COLOR_PRIMARIO : porFuente ? COLOR_FUENTE[fuente] || COLOR_FUENTE.estimado : colorConexion(x),
                                      strokeWidth: sel || traza || delHover ? 5 : x.sangria ? 4 : 3, lineJoin: "round", hitStrokeWidth: 12,
                                      dash: oscura || clase === "secundario" ? [8, 5] : porFuente && fuente === "estimado" ? [5, 4] : null, shadowColor: brillo, shadowBlur: brillo ? 10 : 0,
                                      shadowOpacity: brillo ? 1 : 0, opacity: (trazado() && !traza && !sel) || (st.hoverHilo != null && !delHover && !sel) ? 0.25 : 1 });
       if (String(linea.stroke()).toLowerCase() === "#ffffff") {          // a white fibre: a dark contour under its line so it is seen on the white canvas
-        st.capaLineas.add(new Konva.Line({ points: linea.points(), stroke: CONTORNO, strokeWidth: linea.strokeWidth() + 3, opacity: 0.55 * linea.opacity(), lineJoin: "round", listening: false }));
+        st.capaLineas.add(new Konva.Line({ points: linea.points(), bezier: enOla(), stroke: CONTORNO, strokeWidth: linea.strokeWidth() + 3, opacity: 0.55 * linea.opacity(), lineJoin: "round", listening: false }));
       }
       linea.on("click", (e) => { e.cancelBubble = true; seleccionar({ tipo: "conexion", id: x.id }, e.evt.ctrlKey); });
       const origen = (FUENTE[x.fuente] ? `<div class="nota">Dato: ${FUENTE[x.fuente]}${x.confianza ? ` · confianza ${esc(x.confianza)}` : ""}</div>` : "")
@@ -1020,7 +1010,7 @@
       e.cancelBubble = true;                                   // the block / stage must not start dragging
       if (!st.puedeEditar || e.evt.button === 2 || st.arrastre) return;
       const p = posicion(clave);
-      st.arrastre = { desde: clave, linea: new Konva.Line({ points: [p.x, p.y, p.x, p.y], stroke: st.puertos.get(clave).color || "#1f6feb",
+      st.arrastre = { desde: clave, linea: new Konva.Line({ points: [p.x, p.y, p.x, p.y, p.x, p.y, p.x, p.y], bezier: enOla(), stroke: st.puertos.get(clave).color || "#1f6feb",
                                                            strokeWidth: 3, dash: [6, 4], listening: false }) };
       st.capaLineas.add(st.arrastre.linea);
       st.stage.draggable(false);
@@ -1035,7 +1025,8 @@
   function alMover() {
     if (!st.arrastre) return;
     const p1 = posicion(st.arrastre.desde), p = puntoLienzo();
-    st.arrastre.linea.points(ruta(p1, { ...p, salida: p.x < p1.x ? 1 : -1 }));
+    const destino = { ...p, salida: p.x < p1.x ? 1 : -1 };
+    st.arrastre.linea.points(enOla() ? rutaOla(p1, destino) : ruta(p1, destino));
     st.capaLineas.batchDraw();
   }
 

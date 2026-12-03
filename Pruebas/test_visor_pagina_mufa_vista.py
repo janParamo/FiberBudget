@@ -60,13 +60,16 @@ async def _recorrido(mundo_):
         await p.evaluar("window.EditorMufa._seleccionar({tipo: 'hilo', id: %d}); true" % h3)
         assert await p.evaluar("window.EditorMufa._st.capa.find('.ancla-buffer').length") == totalBuffers - 1
         await p.evaluar("document.getElementById('mu-desplegar').click(); true")
-        # ---- loose cables: the fibres are curves that fan out of the buffer, and the card is wider
+        # ---- «sueltos»: the CONNECTIONS flow as waves (Bézier curves) instead of right-angled lines; the stems and the cards do not change
         ancho = await p.evaluar("window.EditorMufa._st.capa.find('.marco')[0].width()")
-        assert await p.evaluar("window.EditorMufa._st.capa.find('.fibra')[0].bezier()") is False
+        trazos = "window.EditorMufa._st.capaLineas.children.filter((l) => l.getClassName() === 'Line' && l.points().length >= 4 && l.listening())"
+        assert await p.evaluar(trazos + ".every((l) => !l.bezier())") is True and await p.evaluar(trazos + ".some((l) => l.points().length === 12)") is True       # right-angled paths
         await p.evaluar("(() => { const s = document.getElementById('mu-hilos-vista'); s.value = 'sueltos'; s.dispatchEvent(new Event('change')); return true; })()")
-        assert await p.evaluar("window.EditorMufa._st.capa.find('.fibra').every((l) => l.bezier())") is True
-        assert await p.evaluar("window.EditorMufa._st.capa.find('.marco')[0].width()") == ancho + 48
-        assert await p.evaluar("window.EditorMufa._st.capaLineas.children.length") >= 2                              # the connections still reach their fibres
+        assert await p.evaluar(trazos + ".length") >= 2 and await p.evaluar(trazos + ".every((l) => l.bezier() && l.points().length === 8)") is True            # waves
+        assert await p.evaluar("window.EditorMufa._st.capa.find('.fibra').every((l) => !l.bezier())") is True and await p.evaluar("window.EditorMufa._st.capa.find('.marco')[0].width()") == ancho
+        # a wave leaves each port in the direction it faces and ends on the other one
+        punta = await p.evaluar("(() => { const l = %s[0], q = l.points(); return {x0: q[0], x1: q[2], x2: q[4], x3: q[6]}; })()" % trazos)
+        assert punta["x1"] != punta["x0"] and punta["x2"] != punta["x3"]
         # ---- the fibre under the mouse lights up with its connection and the fibre it goes to; the other connections fade
         await p.evaluar("window.EditorMufa._st.capa.find('.fibra').find((l) => l.getAttr('hilo') === %d).fire('mouseenter'); true" % h11)
         await p.esperar("window.EditorMufa._st.hoverHilo === %d && window.EditorMufa._st.capaLineas.children.some((l) => l.shadowColor() === '#ffe14d')" % h11, 5)
