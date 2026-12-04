@@ -604,7 +604,7 @@
       return;
     }
     caja.innerHTML = r ? `<h3>${esc(r.nombre)}</h3><p class="nota">${r.unidades} U · ${r.equipos.length} equipos · ${r.libres_u} U libres</p>
-      ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="rack-editar">Nombre y U…</button><button type="button" class="btn btn-chico" data-rk-accion="rack-nuevo">＋ Rack</button>
+      ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="rack-editar">Nombre y U…</button><button type="button" class="btn btn-chico" data-rk-accion="rack-mas" title="Agrega 6 U al rack">＋ 6 U</button><button type="button" class="btn btn-chico" data-rk-accion="rack-menos" title="Quita 6 U vacías de arriba">− 6 U</button><button type="button" class="btn btn-chico" data-rk-accion="rack-nuevo">＋ Rack</button>
         ${rk.datos.sin_colocar.length ? '<button type="button" class="btn btn-chico btn-primario" data-rk-accion="acomodar">Acomodar lo que falta</button>' : ""}
         <button type="button" class="btn btn-chico peligro" data-rk-accion="rack-eliminar">Eliminar rack</button></div>` : ""}
       <p class="nota">Arrastre un modelo del catálogo a una U del rack. Para conectar, arrastre de un puerto a otro (o a un hilo de los cables de la derecha) con el cable elegido a la izquierda. Doble clic en un equipo para acercarse a sus puertos; rueda del mouse para acercar o alejar.</p>` : "";
@@ -661,6 +661,9 @@
       if (!nuevo) return;
       const [n, u] = nuevo.split(",").map((t) => t.trim());
       const x = await llamar("guardar_rack", { nodo_id: rk.nodoId, rack_id: r.id, nombre: n || undefined, unidades: u || undefined });
+      if (x) { aplicar(x); ajustar(); }
+    } else if ((nombre === "rack-mas" || nombre === "rack-menos") && r) {
+      const x = await llamar("guardar_rack", { nodo_id: rk.nodoId, rack_id: r.id, unidades: Math.max(1, r.unidades + (nombre === "rack-mas" ? 6 : -6)) });
       if (x) { aplicar(x); ajustar(); }
     } else if (nombre === "rack-eliminar" && r) {
       if (!(await Redes.confirmar(`¿Eliminar ${r.nombre}? Sus equipos quedan «sin colocar».`, "Eliminar"))) return;

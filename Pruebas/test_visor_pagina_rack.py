@@ -422,3 +422,22 @@ async def _leds(zona_):
 
 def test_connected_ports_blink_green_when_the_link_works_and_red_when_it_fails_or_is_incomplete(zona):
     asyncio.run(_leds(zona))
+
+
+def test_the_cabinet_grows_and_shrinks_by_6_u_and_never_below_its_equipment(zona):
+    con, admin, proy, ids = zona
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF 1", puertos=24)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+
+    async def ir():
+        async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+            await _abrir(p, ids)
+            await p.evaluar("document.querySelector('[data-rk-accion=rack-mas]').click(); true")
+            await p.esperar("window.Rack._st.datos.racks[0].unidades === 48", 10)
+            for _ in range(2):
+                await p.evaluar("document.querySelector('[data-rk-accion=rack-menos]').click(); true")
+                await asyncio.sleep(0.6)
+            await p.esperar("window.Rack._st.datos.racks[0].unidades === 36", 10)
+            assert await p.errores() == []
+    asyncio.run(ir())
+    assert con.execute("SELECT unidades FROM redes.nodo_racks WHERE borrado_en IS NULL").fetchone()["unidades"] == 36
