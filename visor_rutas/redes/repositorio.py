@@ -39,7 +39,7 @@ COLUMNAS = {
                   "modelo_id", "rack_id", "rack_u", "alto_u", "disp_manual", "borrado_en"},
     "nodo_olts": {"nodo_id", "nombre", "puertos", "fuente", "estimado", "modelo_id", "rack_id", "rack_u", "alto_u", "columnas", "filas", "disp_manual", "borrado_en"},
     "nodo_racks": {"nodo_id", "nombre", "unidades", "borrado_en"},
-    "nodo_enlaces": {"nodo_id", "olt_id", "olt_puerto", "odf_id", "odf_puerto", "hilo_id", "tipo_cable_id", "tipo_cable_hilo_id", "borrado_en"},
+    "nodo_enlaces": {"nodo_id", "olt_id", "olt_puerto", "odf_id", "odf_puerto", "hilo_id", "tipo_cable_id", "tipo_cable_hilo_id", "en_falla", "borrado_en"},
     "hilo_servicios": {"hilo_id", "codigo_cliente", "nombre", "id_servicio", "elemento_id", "hilo_cliente", "segmento", "fuente", "confianza", "borrado_en"},
     "mufa_clientes": {"mufa_id", "codigo_cliente", "nombre", "id_servicio", "elemento_id", "hilos", "x", "y", "largo", "baja", "fuente", "confianza", "borrado_en"},
     "diagramas_logicos": {"proyecto_id", "titulo", "elemento_id", "splitter_id", "direccion", "incluir_clientes", "borrado_en"},

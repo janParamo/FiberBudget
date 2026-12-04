@@ -50,3 +50,12 @@
 
 .rk-etq { cursor: text; }
 .rk-renombrar { position: absolute; z-index: 15; height: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 6px; border: 2px solid #3b82f6; background: #fff; color: #111; font-weight: 700; font-size: 13px; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+
+/* Parpadeo de los puertos con conexión: verde = completa y sin falla, rojo = en falla o incompleta */
+.rk-led.ok { fill: #22e06b; filter: drop-shadow(0 0 2.5px #22e06b); animation: rk-parpadeo-ok 1.3s ease-in-out infinite; }
+.rk-led.mal { fill: #ff3b3b; filter: drop-shadow(0 0 2.5px #ff3b3b); animation: rk-parpadeo-mal 0.8s steps(1, end) infinite; }
+@keyframes rk-parpadeo-ok { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes rk-parpadeo-mal { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .rk-led.ok, .rk-led.mal { animation: none; } }
+.rk-estado-ok { color: #16a34a; font-weight: 700; } .rk-estado-mal { color: #dc2626; font-weight: 700; }
+.rk-leyenda { font-size: 11px; color: var(--texto-suave, #6b7280); line-height: 1.7; margin: 8px 2px 0; } .rk-punto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; } .rk-punto.ok { background: #22e06b; } .rk-punto.mal { background: #ff3b3b; }

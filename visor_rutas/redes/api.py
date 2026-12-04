@@ -70,6 +70,7 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "colocar_todo_rack": rack.colocar_todo,
     "colocar_panel": rack.colocar_panel,
     "ajustar_equipo": rack.ajustar_equipo,
+    "marcar_enlace": rack.marcar_enlace,
     "conectar_rango": rack.conectar_rango,
     "desconectar_rango": rack.desconectar_rango,
     "crear_acometida": acometidas.crear,                      # a new cable (2…96 fibres) from the mufa, drawn as a small card

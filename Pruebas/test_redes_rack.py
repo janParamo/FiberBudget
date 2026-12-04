@@ -331,3 +331,20 @@ def test_an_odf_is_created_with_12_columns_and_can_be_edited_afterwards(zona):
     assert (e["columnas"], e["filas"], e["disp_manual"]) == (12, 4, False)
     rr = rack.colocar_equipo(con, admin, nodo_id=nid, rack_id=rr["racks"][0]["id"], u=1, tipo="odf", modelo_id=_modelo(rr, "odf", 72, 2)["id"])   # from the catalogue: 12 columns too
     assert next(e for e in rr["racks"][0]["equipos"] if e["puertos"] == 72)["columnas"] == 12
+
+
+def test_a_connection_can_be_marked_as_failing_and_back(zona):
+    con, admin, p, ids = zona
+    r, odf, olt, troncal, cat = _montar(con, admin, ids, odf=24, olt=16)
+    nid = ids["n"]
+    rack.conectar_rango(con, admin, nodo_id=nid, a={"tipo": "olt", "id": olt["id"], "puertos": "1"}, b={"tipo": "odf", "id": odf["id"], "puertos": "1"})
+    r = rack.leer(con, admin, nodo_id=nid)
+    (e,) = r["enlaces"]
+    assert e["en_falla"] is False
+    r = rack.marcar_enlace(con, admin, nodo_id=nid, enlace_id=e["id"], en_falla=True)
+    assert r["enlaces"][0]["en_falla"] is True
+    r = rack.marcar_enlace(con, admin, nodo_id=nid, enlace_id=e["id"], en_falla=False)
+    assert r["enlaces"][0]["en_falla"] is False
+    with pytest.raises(NoEncontrado):
+        rack.marcar_enlace(con, admin, nodo_id=nid, enlace_id=999999, en_falla=True)
+    assert "marcar_enlace" in api.METODOS

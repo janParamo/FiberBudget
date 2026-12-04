@@ -10,6 +10,7 @@ sus U y las conexiones. Reutiliza los ODF, las OLT y los enlaces de `nodo.py` (n
   quitar_equipo       lo saca del rack (queda «sin colocar», con sus conexiones)
   colocar_todo        acomoda de abajo hacia arriba todos los que están sin colocar
   ajustar_equipo      cambia el alto en U de un ODF / OLT y cómo se acomodan sus puertos (columnas × filas, o automática)
+  marcar_enlace       marca una conexión «en falla» (parpadeo rojo en el rack) o que funciona (parpadeo verde)
   colocar_panel       pone el panel de hilos de un cable del nodo en una U (sin U: vuelve al lugar automático)
   conectar_rango      une varios puertos / hilos de un lado con otros tantos del otro indicando los números («1-12», «1,3,5-8»), como en continuidad
   desconectar_rango   quita esas conexiones
@@ -383,6 +384,20 @@ def ajustar_equipo(con: Any, actor: dict[str, Any], *, nodo_id: int, tipo: str, 
         if valores:
             repositorio.actualizar(con, tabla, actual["id"], actual["version"], valores, actor["id"])
             repositorio.registrar(con, actor["id"], tabla[:-1], actual["id"], "editar", cambio, proyecto_id=n["proyecto_id"])
+    return leer(con, actor, nodo_id=n["id"])
+
+
+def marcar_enlace(con: Any, actor: dict[str, Any], *, nodo_id: int, enlace_id: int, en_falla: Any = True) -> dict[str, Any]:
+    """Marks a connection of the node as «en falla» (red blinking in the rack) or as working (green blinking, when it reaches from the OLT to a fibre of a cable)."""
+    n = nodo_._nodo(con, actor, nodo_id, editar=True)
+    marca = en_falla in (True, 1, "1", "true", "True", "si", "sí")
+    with con.transaction():
+        fila = con.execute("SELECT * FROM redes.nodo_enlaces WHERE id = %s AND nodo_id = %s AND borrado_en IS NULL FOR UPDATE", (int(enlace_id or 0), n["id"])).fetchone()
+        if fila is None:
+            raise NoEncontrado("La conexión ya no existe")
+        if bool(fila["en_falla"]) != marca:
+            repositorio.actualizar(con, "nodo_enlaces", fila["id"], fila["version"], {"en_falla": marca}, actor["id"])
+            repositorio.registrar(con, actor["id"], "nodo_enlace", fila["id"], "editar", {"estado": ["en falla" if fila["en_falla"] else "funciona", "en falla" if marca else "funciona"]}, proyecto_id=n["proyecto_id"])
     return leer(con, actor, nodo_id=n["id"])
 
 

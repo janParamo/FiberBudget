@@ -59,6 +59,18 @@
     return { columnas, filas: e.filas || (m && m.filas && m.columnas === columnas ? m.filas : Math.ceil(e.puertos / columnas)) };
   };
 
+  /** The state of a connection: «ok» when it reaches from the OLT through the ODF to a fibre of a cable and is not marked as failing; «mal» otherwise (green / red blinking in the rack). */
+  const estadoEnlace = (x) => (!x.en_falla && x.olt_id && x.odf_id && x.hilo_id ? "ok" : "mal");
+  /** Map(port → "ok" | "mal") of the connected ports of an equipment. */
+  function estadosPuertos(e) {
+    const mapa = new Map();
+    (rk.datos ? rk.datos.enlaces : []).forEach((x) => {
+      if (e.tipo === "odf" && x.odf_id === e.id) mapa.set(x.odf_puerto, estadoEnlace(x));
+      if (e.tipo === "olt" && x.olt_id === e.id) mapa.set(x.olt_puerto, estadoEnlace(x));
+    });
+    return mapa;
+  }
+
   /** What is connected to each port of an equipment: Map(port → text). */
   function conexiones(e) {
     const mapa = new Map();
@@ -100,6 +112,7 @@
       s += `<g data-rk-puerto="${n}"><title>Puerto ${n} · ${ocupado ? esc(usados.get(n)) : "libre"}</title>
         <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${ocupado ? "#dbe7ff" : "#f8fafc"}" stroke="${ocupado ? COL.ocupado : "#8a96a6"}" stroke-width="${ocupado ? 1.6 : 1}"/>
         <rect x="${x + w * 0.22}" y="${y + h * 0.2}" width="${w * 0.56}" height="${h * 0.6}" rx="1.5" fill="${ocupado ? COL.ocupado : "#2b6cb0"}" opacity="${ocupado ? 1 : 0.55}"/>
+        ${op.estados && op.estados.has(n) ? `<circle class="rk-led ${op.estados.get(n)}" cx="${x + w - Math.min(4, w * 0.16) - 1}" cy="${y + Math.min(4, h * 0.16) + 1}" r="${Math.max(1.4, Math.min(3.4, Math.min(w, h) * 0.13))}"/>` : ""}
         ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.5 + Math.min(22, h * 0.5, w * 0.5) * 0.36}" text-anchor="middle" font-size="${Math.min(22, h * 0.5, w * 0.5)}" font-weight="700" fill="${ocupado ? "#fff" : "#1e3a5f"}">${n}</text>` : ""}</g>`;
     }
     return s;
@@ -121,7 +134,7 @@
       s += `<g data-rk-puerto="${n}"><title>Puerto PON ${n} · ${ocupado ? esc(usados.get(n)) : "libre"}</title>
         <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#0b0e14" stroke="${ocupado ? COL.ocupado : "#5b6678"}" stroke-width="${ocupado ? 1.5 : 1}"/>
         <rect x="${x + w * 0.12}" y="${y + h * 0.45}" width="${w * 0.76}" height="${h * 0.42}" rx="1" fill="#1a2230"/>
-        <circle cx="${x + w / 2}" cy="${y + h * 0.24}" r="${Math.max(1.4, Math.min(3, h * 0.12))}" fill="${ocupado ? COL.ocupado : COL.libre}"/>
+        <circle ${op.estados && op.estados.has(n) ? `class="rk-led ${op.estados.get(n)}"` : `fill="${COL.ledOff}"`} cx="${x + w / 2}" cy="${y + h * 0.24}" r="${Math.max(1.6, Math.min(3.6, h * 0.14))}"/>
         ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.78}" text-anchor="middle" font-size="${Math.min(16, w * 0.38, h * 0.3)}" font-weight="700" fill="#cbd5e1">${n}</text>` : ""}</g>`;
     }
     for (let i = 0; i < 2; i++) {                                                                   // the two power supplies
@@ -170,7 +183,7 @@
 
   function dibujarEquipo(r, e) {
     const k = rk.vista.k, y = yDeU(r, e.rack_u, e.alto_u), alto = e.alto_u * UH - 2, sel = rk.sel && rk.sel.tipo === e.tipo && rk.sel.id === e.id;
-    const op = { etiqueta: e.nombre.length > 16 ? e.nombre.slice(0, 15) + "…" : e.nombre, bloque: k < K_BLOQUE, numeros: k >= K_NUMEROS, usados: conexiones(e) };
+    const op = { etiqueta: e.nombre.length > 16 ? e.nombre.slice(0, 15) + "…" : e.nombre, bloque: k < K_BLOQUE, numeros: k >= K_NUMEROS, usados: conexiones(e), estados: estadosPuertos(e) };
     return `<g class="rk-equipo${sel ? " sel" : ""}" data-rk-equipo="${e.tipo}:${e.id}" transform="translate(${REGLA + RIEL},${y + 1})">
       <title>${esc(e.nombre)} · ${esc(e.modelo || e.tipo.toUpperCase())} · U${e.rack_u}${e.alto_u > 1 ? `-U${e.rack_u + e.alto_u - 1}` : ""} · ${e.ocupados}/${e.puertos} puertos en uso</title>
       ${placa(e, ANCHO_EQ, alto, op)}
@@ -531,7 +544,7 @@
     $("rk-sin").hidden = !sin.length;
     $("rk-sin-n").textContent = sin.length;
     $("rk-sin-lista").innerHTML = sin.map((e) => `<div class="rk-sin-eq" data-rk-sin="${e.tipo}:${e.id}" title="Arrástrelo al rack"><b>${esc(e.nombre)}</b><small>${e.tipo.toUpperCase()} · ${e.puertos} puertos · ${e.ocupados} en uso</small></div>`).join("");
-    $("rk-cables").innerHTML = `<div class="rk-cable rk-cable-auto${rk.cable == null ? " sel" : ""}" data-rk-cable="" title="Multihilo si va a un hilo; SC/APC en lo demás"><i style="background:linear-gradient(90deg,#2e9d4a,#f5a623)"></i><span><b>Automático</b><small>según lo que se conecta</small></span></div>` + d.tipos_cable.map((c) => `<div class="rk-cable${rk.cable === c.id ? " sel" : ""}" data-rk-cable="${c.id}" title="Elegir para conectar: ${esc(c.nombre)}"><i style="background:${esc(c.color)}"></i><span><b>${esc(c.nombre)}</b><small>${esc(c.conector_a)}${c.conector_b && c.conector_b !== c.conector_a ? ` ↔ ${esc(c.conector_b)}` : ""}${c.hilos > 1 ? ` · ${c.hilos} hilos` : ""}</small></span></div>`).join("");
+    $("rk-cables").innerHTML = `<div class="rk-cable rk-cable-auto${rk.cable == null ? " sel" : ""}" data-rk-cable="" title="Multihilo si va a un hilo; SC/APC en lo demás"><i style="background:linear-gradient(90deg,#2e9d4a,#f5a623)"></i><span><b>Automático</b><small>según lo que se conecta</small></span></div>` + d.tipos_cable.map((c) => `<div class="rk-cable${rk.cable === c.id ? " sel" : ""}" data-rk-cable="${c.id}" title="Elegir para conectar: ${esc(c.nombre)}"><i style="background:${esc(c.color)}"></i><span><b>${esc(c.nombre)}</b><small>${esc(c.conector_a)}${c.conector_b && c.conector_b !== c.conector_a ? ` ↔ ${esc(c.conector_b)}` : ""}${c.hilos > 1 ? ` · ${c.hilos} hilos` : ""}</small></span></div>`).join("") + `<p class="rk-leyenda"><i class="rk-punto ok"></i> parpadeo verde: la conexión llega de la OLT al hilo y funciona<br><i class="rk-punto mal"></i> parpadeo rojo: en falla o incompleta</p>`;
   }
 
   // ------------------------------------------------------------------ lado derecho: el equipo o el rack elegido
@@ -544,8 +557,9 @@
       const lineas = [cx.olt_id ? ["OLT", `${cx.olt_nombre || ""} · puerto ${cx.olt_puerto}`] : null, cx.odf_id ? ["ODF", `${cx.odf_nombre || ""} · puerto ${cx.odf_puerto}`] : null,
                       cx.hilo_id ? ["Hilo", `${cx.cable_nombre} · hilo ${cx.hilo_numero}${cx.destino_nombre ? ` → ${cx.destino_nombre}` : ""}`] : null].filter(Boolean);
       caja.innerHTML = `<h3>Conexión</h3><dl>${lineas.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}
-        ${cx.olt_id && cx.odf_id ? `<dt>Cable OLT↔ODF</dt><dd>${esc(tc(cx.tipo_cable_id))}</dd>` : ""}${cx.hilo_id ? `<dt>Cable al hilo</dt><dd>${esc(tc(cx.tipo_cable_hilo_id))}</dd>` : ""}</dl>
-        ${puedeEditar() ? '<div class="rk-acciones"><button type="button" class="btn btn-chico peligro" data-rk-accion="quitar-conexion">Quitar conexión</button></div>' : ""}`;
+        ${cx.olt_id && cx.odf_id ? `<dt>Estado</dt><dd><span class="rk-estado-${estadoEnlace(cx)}">${cx.en_falla ? "En falla (marcada)" : estadoEnlace(cx) === "ok" ? "Funciona" : "Incompleta: no llega de la OLT al hilo"}</span></dd>
+        <dt>Cable OLT↔ODF</dt><dd>${esc(tc(cx.tipo_cable_id))}</dd>` : ""}${cx.hilo_id ? `<dt>Cable al hilo</dt><dd>${esc(tc(cx.tipo_cable_hilo_id))}</dd>` : ""}</dl>
+        ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="${cx.en_falla ? "funciona" : "falla"}">${cx.en_falla ? "Marcar que funciona" : "Marcar en falla"}</button><button type="button" class="btn btn-chico peligro" data-rk-accion="quitar-conexion">Quitar conexión</button></div>` : ""}`;
       return;
     }
     const e = rk.sel ? equipoDe(rk.sel.tipo, rk.sel.id) : null;
@@ -594,7 +608,10 @@
 
   async function accion(nombre) {
     const e = rk.sel ? equipoDe(rk.sel.tipo, rk.sel.id) : null, r = rackActual();
-    if (nombre === "renombrar" && e) { const g = document.querySelector(`#rk-mundo [data-rk-equipo="${e.tipo}:${e.id}"] .rk-etq`); if (g) renombrar(e.tipo, e.id, g); else estado("Ponga el equipo en el rack para renombrarlo desde su etiqueta, o use «Tamaño y puertos…»"); }
+    if ((nombre === "falla" || nombre === "funciona") && rk.sel && rk.sel.tipo === "conexion") {
+      const x = await llamar("marcar_enlace", { nodo_id: rk.nodoId, enlace_id: rk.sel.id, en_falla: nombre === "falla" });
+      if (x) { await cargar(); if (window.Nodo && window.Nodo.recargar) window.Nodo.recargar(); }
+    } else if (nombre === "renombrar" && e) { const g = document.querySelector(`#rk-mundo [data-rk-equipo="${e.tipo}:${e.id}"] .rk-etq`); if (g) renombrar(e.tipo, e.id, g); else estado("Ponga el equipo en el rack para renombrarlo desde su etiqueta, o use «Tamaño y puertos…»"); }
     else if ((nombre === "mas-alto" || nombre === "menos-alto") && e) {
       const x = await llamar("ajustar_equipo", { nodo_id: rk.nodoId, tipo: e.tipo, equipo_id: e.id, alto_u: e.alto_u + (nombre === "mas-alto" ? 1 : -1) });
       if (x) aplicar(x, true);
@@ -697,7 +714,7 @@
     // A double click is detected here (two presses close in time and place) because the press of a drag cancels the browser's own click / dblclick events.
     let ultimo = { t: 0, x: 0, y: 0 };
     const dobleClic = (e) => {
-      const ahora = performance.now(), doble = ahora - ultimo.t < 450 && Math.hypot(e.clientX - ultimo.x, e.clientY - ultimo.y) < 6;
+      const ahora = performance.now(), doble = ahora - ultimo.t < 350 && Math.hypot(e.clientX - ultimo.x, e.clientY - ultimo.y) < 6;
       ultimo = doble ? { t: 0, x: 0, y: 0 } : { t: ahora, x: e.clientX, y: e.clientY };
       return doble;
     };

@@ -80,6 +80,7 @@ async def _recorrido(zona_):
         c = await p.evaluar(POSICION_U + "(30, 1)")
         await _arrastrar(p, c["x"], c["y"] + 3, c["x"] + 1, c["y"] + 3)                                                         # not a drag: a click
         await p.esperar("document.getElementById('rk-prop').textContent.includes('OLT 1') && document.getElementById('rk-prop').textContent.includes('U30')", 5)
+        await asyncio.sleep(0.5)                                                                                                    # (two presses close together are a double click)
         lado = await p.evaluar("(() => { const b = document.getElementById('rk-lado').getBoundingClientRect(); return {x: b.left + 100, y: b.top + 300}; })()")
         await p.evaluar("window.Rack._ajustar(); true")
         c = await p.evaluar(POSICION_U + "(30, 1)")
@@ -381,3 +382,43 @@ async def _renombrar(zona_):
 
 def test_the_odf_and_the_olt_are_renamed_from_their_label_and_the_node_is_a_place_not_a_piece_of_equipment(zona):
     asyncio.run(_renombrar(zona))
+
+
+async def _leds(zona_):
+    con, admin, proy, ids = zona_
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF 1", puertos=24)
+    nodo.guardar_olt(con, admin, nodo_id=ids["n"], nombre="OLT 1", puertos=8)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+    d = rack.leer(con, admin, nodo_id=ids["n"])
+    eq = {e["nombre"]: e for e in d["racks"][0]["equipos"]}
+    h = d["cables"][0]["id"]
+    # OLT 1 ↔ ODF 1 ↔ fibre 1 of the cable (complete: green); OLT 2 ↔ ODF 2 without fibre (incomplete: red); ODF 3 ↔ OLT 3 ↔ fibre 3 marked as failing (red)
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "olt", "id": eq["OLT 1"]["id"], "puertos": "1-3"}, b={"tipo": "odf", "id": eq["ODF 1"]["id"], "puertos": "1-3"})
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": eq["ODF 1"]["id"], "puertos": "1,3"}, b={"tipo": "hilos", "cable_id": h, "hilos": "1,3"})
+    en_falla = next(x for x in rack.leer(con, admin, nodo_id=ids["n"])["enlaces"] if x["odf_puerto"] == 3)
+    rack.marcar_enlace(con, admin, nodo_id=ids["n"], enlace_id=en_falla["id"], en_falla=True)
+    async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+        await _abrir(p, ids)
+        await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 2", 10)
+        await p.evaluar("window.Rack._enfocar('olt', %d); true" % eq["OLT 1"]["id"])
+        olt = await p.evaluar("[...document.querySelectorAll('#rk-mundo [data-rk-equipo^=olt] [data-rk-puerto]')].map((g) => g.querySelector('circle').getAttribute('class') || 'off')")
+        assert olt[:4] == ["rk-led ok", "rk-led mal", "rk-led mal", "off"]            # port 1 complete (green), 2 without fibre (red), 3 failing (red), 4 free (off)
+        odf = await p.evaluar("[...document.querySelectorAll('#rk-mundo [data-rk-equipo^=odf] [data-rk-puerto]')].slice(0, 4).map((g) => (g.querySelector('circle.rk-led') || {getAttribute: () => 'off'}).getAttribute('class') || 'off')")
+        assert odf == ["rk-led ok", "rk-led mal", "rk-led mal", "off"]
+        # they blink (CSS animation) and the legend explains the colours
+        assert await p.evaluar("getComputedStyle(document.querySelector('#rk-mundo .rk-led.ok')).animationName") == "rk-parpadeo-ok"
+        assert await p.evaluar("getComputedStyle(document.querySelector('#rk-mundo .rk-led.mal')).animationName") == "rk-parpadeo-mal"
+        assert "parpadeo verde" in await p.evaluar("document.getElementById('rk-cables').textContent")
+        # the failing one is chosen: its panel says so and offers to mark it as working (green again)
+        await p.evaluar("window.Rack._elegirConexion(%d); true" % en_falla["id"])
+        assert "En falla" in await p.evaluar("document.getElementById('rk-prop').textContent")
+        await p.evaluar("document.querySelector('[data-rk-accion=\"funciona\"]').click(); true")
+        await p.esperar("window.Rack._st.datos.enlaces.find((x) => x.odf_puerto === 3).en_falla === false", 10)
+        assert con.execute("SELECT en_falla FROM redes.nodo_enlaces WHERE odf_puerto = 3 AND borrado_en IS NULL").fetchone()["en_falla"] is False
+        olt = await p.evaluar("[...document.querySelectorAll('#rk-mundo [data-rk-equipo^=olt] [data-rk-puerto]')].map((g) => g.querySelector('circle').getAttribute('class') || 'off')")
+        assert olt[:3] == ["rk-led ok", "rk-led mal", "rk-led ok"]
+        assert await p.errores() == []
+
+
+def test_connected_ports_blink_green_when_the_link_works_and_red_when_it_fails_or_is_incomplete(zona):
+    asyncio.run(_leds(zona))
