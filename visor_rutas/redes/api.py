@@ -68,7 +68,6 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "colocar_equipo": rack.colocar_equipo,
     "quitar_equipo": rack.quitar_equipo,
     "colocar_todo_rack": rack.colocar_todo,
-    "colocar_panel": rack.colocar_panel,
     "ajustar_equipo": rack.ajustar_equipo,
     "marcar_enlace": rack.marcar_enlace,
     "conectar_rango": rack.conectar_rango,

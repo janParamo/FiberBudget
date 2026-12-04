@@ -251,24 +251,16 @@ async def _panel_de_hilos(zona_):
     async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
         await _abrir(p, ids)
         await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
-        # the cable of the node is a panel INSIDE the rack (never outside it), just above the equipment, with all its fibres
+        # the cable of the node is not equipment: its fibres are a block in the duct at the right of the rack, take no U and the whole rack stays free for equipment
         info = await p.evaluar("""(() => { const c = window.Rack._st.datos.cables[0], t = document.querySelector('#rk-mundo [data-rk-tarjeta]'), m = t.getAttribute('transform').match(/translate\(([\d.]+),([\d.]+)\)/);
-          return {x: Number(m[1]), y: Number(m[2]), hilos: t.querySelectorAll('[data-rk-hilo]').length, fibras: c.fibras.length, id: c.id}; })()""")
-        assert info["x"] == 54 and info["hilos"] == info["fibras"] and 34 <= info["y"] < 34 + 42 * 40            # x = ruler + rail: the same column as the equipment
-        # it takes its U: an equipment cannot be dropped on it, and it can be moved (the place is saved in the database)
-        r = await p.evaluar("window.Rack._st.datos.racks[0]")
-        assert await p.evaluar("window.Rack._destino(window.Rack._st.datos.racks[0], 1, null, ...(() => { const t = document.querySelector('#rk-mundo [data-rk-tarjeta]').getBoundingClientRect(); return [t.left + t.width / 2, t.top + t.height / 2]; })()).libre") is False
-        await p.evaluar("window.Rack._ajustar(); true")
-        t = await p.evaluar("(() => { const b = document.querySelector('#rk-mundo [data-rk-tarjeta] rect').getBoundingClientRect(); return {x: b.left + 30, y: b.top + b.height / 2}; })()")
-        d = await p.evaluar(POSICION_U + "(25, 1)")
-        await _arrastrar(p, t["x"], t["y"], d["x"], d["y"])
-        await p.esperar("window.Rack._st.datos.paneles[0].rack_u >= 24", 10)
-        fila = dict(con.execute("SELECT rack_u, alto_u FROM redes.nodo_paneles WHERE borrado_en IS NULL").fetchone())
-        assert fila["rack_u"] >= 24 and fila["rack_u"] == await p.evaluar("window.Rack._st.datos.paneles[0].rack_u")            # the place is in the database
+          return {x: Number(m[1]), y: Number(m[2]), hilos: t.querySelectorAll('[data-rk-hilo]').length, fibras: c.fibras.length}; })()""")
+        assert info["hilos"] == info["fibras"] and info["x"] > 54 + 440 and 34 <= info["y"] < 34 + 42 * 40            # at the right of the equipment column, inside the rack
+        assert "paneles" not in await p.evaluar("window.Rack._st.datos")
+        assert await p.evaluar("window.Rack._st.datos.racks[0].libres_u") == 41
         assert await p.errores() == []
 
 
-def test_the_cable_of_the_node_is_a_panel_of_fibres_inside_the_rack(zona):
+def test_the_cable_of_the_node_is_a_block_of_fibres_in_the_duct_not_a_piece_of_equipment(zona):
     asyncio.run(_panel_de_hilos(zona))
 
 
@@ -443,7 +435,7 @@ def test_the_cabinet_grows_and_shrinks_by_6_u_and_never_below_its_equipment(zona
     assert con.execute("SELECT unidades FROM redes.nodo_racks WHERE borrado_en IS NULL").fetchone()["unidades"] == 36
 
 
-def test_the_3d_preview_turns_the_cabinet_with_the_mouse_and_goes_back_to_flat(zona):
+def test_the_3d_view_is_a_box_with_depth_that_turns_with_the_mouse_and_goes_back_to_flat(zona):
     con, admin, proy, ids = zona
     nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF 1", puertos=24)
     rack.colocar_todo(con, admin, nodo_id=ids["n"])
@@ -452,12 +444,14 @@ def test_the_3d_preview_turns_the_cabinet_with_the_mouse_and_goes_back_to_flat(z
         async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
             await _abrir(p, ids)
             await p.evaluar("document.getElementById('rk-3d').click(); true")
-            assert "perspective" in await p.evaluar("document.getElementById('rk-svg').style.transform")
-            antes = await p.evaluar("document.getElementById('rk-svg').style.transform")
+            # the walls, back and floor of the cabinet, the five faces of the block of the equipment and the planes of the front and the cords: all with a depth (translateZ)
+            assert await p.evaluar("document.querySelectorAll('#rk-3d-escena > .rk3-cara').length") >= 14
+            assert await p.evaluar("document.querySelectorAll('#rk-3d-escena > .rk3-cara[style*=\"translateZ(-\"]').length") >= 8
+            antes = await p.evaluar("document.getElementById('rk-3d-escena').style.transform")
+            assert "rotateY" in antes
             await _arrastrar(p, 800, 500, 900, 470)
-            despues = await p.evaluar("document.getElementById('rk-svg').style.transform")
-            assert despues != antes
+            assert await p.evaluar("document.getElementById('rk-3d-escena').style.transform") != antes
             await p.evaluar("document.getElementById('rk-3d').click(); true")
-            assert await p.evaluar("document.getElementById('rk-svg').style.transform") == ""
+            assert await p.evaluar("document.getElementById('rk-3d-escena').innerHTML") == ""
             assert await p.errores() == []
     asyncio.run(ir())

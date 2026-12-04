@@ -60,5 +60,10 @@
 .rk-estado-ok { color: #16a34a; font-weight: 700; } .rk-estado-mal { color: #dc2626; font-weight: 700; }
 .rk-leyenda { font-size: 11px; color: var(--texto-suave, #6b7280); line-height: 1.7; margin: 8px 2px 0; } .rk-punto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; } .rk-punto.ok { background: #22e06b; } .rk-punto.mal { background: #ff3b3b; }
 
-.rk-lienzo.rk-3d { cursor: move; }
-.rk-lienzo.rk-3d svg { transform-origin: 50% 50%; filter: drop-shadow(18px 22px 22px rgba(0,0,0,.55)); transition: transform .08s linear; }
+/* 3D view: the scene is a real box (CSS 3D); the flat svg stays in place (its gradients are used) but hidden */
+.rk3-escena { display: none; position: absolute; transform-style: preserve-3d; pointer-events: none; }
+.rk-lienzo.rk-3d { cursor: move; perspective: 1700px; perspective-origin: 50% 40%; }
+.rk-lienzo.rk-3d > svg { visibility: hidden; }
+.rk-lienzo.rk-3d .rk3-escena { display: block; }
+.rk3-cara { position: absolute; transform-style: preserve-3d; backface-visibility: visible; overflow: visible; }
+.rk3-cara > svg { display: block; }

@@ -14,7 +14,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const UH = 40, ANCHO_EQ = 440, RIEL = 16, REGLA = 38, MARGEN = 34;            // px of the scene: height of one U, width of the equipment, rack rail, ruler, margin above / below
-  const DUCTO = 58, X_DUCTO = REGLA + RIEL + ANCHO_EQ + RIEL + 8;                // the vertical cable manager (duct) at the right of the rails: the patch cords run in it
+  const DUCTO = 204, CARRILES = 44, X_DUCTO = REGLA + RIEL + ANCHO_EQ + RIEL + 8;                // the vertical cable manager (duct) at the right of the rails: the patch cords run in it
+  const X_BLOQUES = X_DUCTO + CARRILES + 4;                                                          // the fibres of the cables of the node: in the duct, at the right of the lanes of the cords
   const ANCHO_RACK = X_DUCTO + DUCTO + 6;
   const K_MIN = 0.12, K_MAX = 6, K_BLOQUE = 0.5, K_NUMEROS = 1.35;               // zoom limits and the levels of detail (block / faceplate / numbered ports)
   const rk = { datos: null, nodoId: null, rackId: null, sel: null, vista: { x: 20, y: 10, k: 0.55 }, arrastre: null, ocupado: false, panel: null,
@@ -214,20 +215,20 @@
   }
 
   // ------------------------------------------------------------------ los cables del nodo hacia las mufas: un panel de hilos DENTRO del rack, y las conexiones
-  /** The fibres of each cable of the node, each cable as a panel of the rack: the server says in which U (`datos.paneles`: saved, or just above the highest equipment). */
+  /** The cables of the node are not equipment: their fibres are lined up in the duct at the right of the rack, one block per cable (12 per row, like the buffers), from the top. */
   function tarjetasDeCables(r) {
     const d = rk.datos;
     if (!d || !r) return [];
-    return (d.paneles || []).filter((p) => p.rack_id === r.id).map((p) => {
-      const c = d.cables.find((x) => x.id === p.cable_id);
-      if (!c) return null;
-      const n = c.fibras.length, caja = { cable: c, rack_u: p.rack_u, alto_u: p.alto_u, x: REGLA + RIEL, y: yDeU(r, p.rack_u, p.alto_u) + 1, w: ANCHO_EQ, h: p.alto_u * UH - 2 };
-      const x0 = 130, x1 = caja.w - 26, y0 = 7, y1 = caja.h - 7;
-      let filas = 1, columnas = n, mejor = 0;
-      for (let f = 1; f <= Math.min(n, 12); f++) { const cs = Math.ceil(n / f), lado = Math.min((x1 - x0) / cs, (y1 - y0) / f); if (lado > mejor + 0.01) { mejor = lado; filas = f; columnas = cs; } }
-      caja.g = { x0, y0, columnas, filas, cw: (x1 - x0) / columnas, ch: (y1 - y0) / filas };
+    const COLS = 12, cab = 22, sep = 8, filas = d.cables.map((c) => Math.max(1, Math.ceil(c.fibras.length / COLS))), total = filas.reduce((s, n) => s + n, 0);
+    const P = Math.max(5, Math.min(11, (r.unidades * UH - 8 - d.cables.length * (cab + sep)) / Math.max(1, total)));
+    const altos = d.cables.map((c, i) => cab + filas[i] * P + 4 + sep), suma = altos.reduce((s, n) => s + n, 0), alto = r.unidades * UH;
+    const tope = Math.max(0, ...r.equipos.map((e) => e.rack_u + e.alto_u - 1));                         // the blocks start at the height of the highest equipment (the cords stay short) and never leave the rack
+    let y = Math.max(MARGEN + 4, Math.min(tope ? yDeU(r, tope, 1) : MARGEN + alto - suma, MARGEN + alto - suma));
+    return d.cables.map((c, i) => {
+      const h = cab + filas[i] * P + 4, caja = { cable: c, x: X_BLOQUES, y, w: COLS * P + 16, h, g: { x0: 8, y0: cab, columnas: COLS, cw: P, ch: P } };
+      y += h + sep;
       return caja;
-    }).filter(Boolean);
+    });
   }
   const centroHilo = (caja, numero) => {
     const i = caja.cable.fibras.findIndex((f) => f.numero === numero), g = caja.g;
@@ -240,19 +241,18 @@
   function dibujarCables(cajas) {
     const usados = new Set((rk.datos ? rk.datos.enlaces : []).filter((x) => x.hilo_id).map((x) => `${x.cable_id}:${x.hilo_numero}`)), k = rk.vista.k;
     return cajas.map((c) => {
-      const r = Math.max(1.6, Math.min(c.g.cw, c.g.ch) / 2 - 1.2);
-      return `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}" transform="translate(${c.x},${c.y})"><title>${esc(c.cable.nombre)} → ${esc(c.cable.otro.nombre)} · ${c.cable.fibras.length} hilos · U${c.rack_u}${c.alto_u > 1 ? `-U${c.rack_u + c.alto_u - 1}` : ""}</title>
-      <rect width="${c.w}" height="${c.h}" rx="3" fill="url(#rk-olt)" stroke="#0a0c10" stroke-width="1.4"/>
-      <rect width="18" height="${c.h}" rx="3" fill="#10131a"/><rect x="${c.w - 18}" width="18" height="${c.h}" rx="3" fill="#10131a"/>
-      ${[0.3, 0.7].map((fr) => `<circle cx="9" cy="${c.h * fr}" r="3" fill="#586174"/><circle cx="${c.w - 9}" cy="${c.h * fr}" r="3" fill="#586174"/>`).join("")}
-      <rect x="24" y="5" width="98" height="${c.h - 10}" rx="3" fill="#0f141c" stroke="#3a4558"/>
-      <text x="29" y="${c.h / 2 - 2}" font-size="9.5" font-weight="700" fill="#93c5fd">${esc(recortar(c.cable.nombre, 17))}</text>
-      <text x="29" y="${c.h / 2 + 9}" font-size="8.5" fill="#94a3b8">→ ${esc(recortar(c.cable.otro.nombre, 14))}</text>
-      ${c.cable.fibras.map((f, i) => { const p = centroHilo({ ...c, x: 0, y: 0 }, f.numero), clave = `${c.cable.id}:${f.numero}`, uso = usados.has(clave), col = TIA[(f.numero - 1) % 12];
+      const r = Math.max(1.6, c.g.cw / 2 - 1.2);
+      return `<g class="rk-tarjeta" data-rk-tarjeta="${c.cable.id}" transform="translate(${c.x},${c.y})"><title>${esc(c.cable.nombre)} → ${esc(c.cable.otro.nombre)} · ${c.cable.fibras.length} hilos</title>
+      <rect width="${c.w}" height="${c.h}" rx="6" fill="#0d3b46" stroke="#14b8a6" stroke-opacity=".55" stroke-width="1.6"/>
+      <text x="8" y="10" font-size="9.5" font-weight="700" fill="#99f6e4">${esc(recortar(c.cable.nombre, 20))}</text>
+      <text x="8" y="19" font-size="8" fill="#7dd3c8">→ ${esc(recortar(c.cable.otro.nombre, 22))} · ${c.cable.fibras.length}</text>
+      ${c.cable.fibras.map((f) => { const p = centroHilo({ ...c, x: 0, y: 0 }, f.numero), clave = `${c.cable.id}:${f.numero}`, uso = usados.has(clave), col = TIA[(f.numero - 1) % 12];
         return `<g data-rk-hilo="${clave}"><title>Hilo ${f.numero} de ${esc(c.cable.nombre)} · ${uso ? "conectado" : "libre"}</title><circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${col}" stroke="${uso ? "#60a5fa" : "#0b0f18"}" stroke-width="${uso ? 1.6 : 0.8}"/>
           ${k >= K_NUMEROS && r * k >= 5 ? `<text x="${p.x}" y="${p.y + r * 0.36}" text-anchor="middle" font-size="${Math.min(8, r * 1.1)}" font-weight="700" fill="${["#ffffff", "#f7d117"].includes(col) ? "#111" : "#fff"}" pointer-events="none">${f.numero}</text>` : ""}</g>`; }).join("")}</g>`;
     }).join("");
   }
+
+  const caja_de = (r, e) => { const y0 = yDeU(r, e.rack_u, e.alto_u); return { y0, y1: y0 + e.alto_u * UH }; };
 
   /** The two ends a link row joins in this rack, as [{id, a, b, color, parte}] (the OLT↔ODF patch and the ODF/OLT↔fibre one), with their positions in the scene. */
   function segmentos(r, cajas) {
@@ -261,32 +261,108 @@
     (rk.datos ? rk.datos.enlaces : []).forEach((x) => {
       const eo = x.olt_id ? enRack("olt", x.olt_id) : null, ed = x.odf_id ? enRack("odf", x.odf_id) : null, caja = x.hilo_id ? porCable.get(x.cable_id) : null;
       const po = eo ? centroPuerto(r, eo, x.olt_puerto) : null, pd = ed ? centroPuerto(r, ed, x.odf_puerto) : null, ph = caja ? centroHilo(caja, x.hilo_numero) : null;
-      if (po && pd) salida.push({ id: x.id, a: po, b: pd, color: colorCable(x.tipo_cable_id, "#94a3b8"), parte: "patch" });
+      if (po && pd) salida.push({ id: x.id, a: po, b: pd, ea: caja_de(r, eo), eb: caja_de(r, ed), color: colorCable(x.tipo_cable_id, "#94a3b8"), parte: "patch" });
       const interior = pd || po;
-      if (interior && ph) salida.push({ id: x.id, a: interior, b: ph, color: colorCable(x.tipo_cable_hilo_id, "#f5a623"), parte: "hilo" });
+      if (interior && ph) salida.push({ id: x.id, a: interior, b: ph, ea: caja_de(r, pd ? ed : eo), color: colorCable(x.tipo_cable_hilo_id, "#f5a623"), parte: "hilo" });
     });
     return salida;
   }
 
-  /** A cable between two points, with a soft short curve: nearly straight towards the cables of the right; when both ends are in the rack it bulges a little to the right (never a big loop). */
-  function curva(a, b, carril = 0) {
-    if (b.x - a.x <= 160) {                                                                          // both ends in the rack: the cord goes out to the duct and runs in its own lane
-      const lx = X_DUCTO + 12 + (carril % 7) * 6, c = Math.max(Math.max(a.x, b.x) + 8, (lx - 0.125 * (a.x + b.x)) / 0.75);
-      return `M${a.x},${a.y} C${c},${a.y + (b.y - a.y) * 0.1} ${c},${a.y + (b.y - a.y) * 0.9} ${b.x},${b.y}`;
+  /** A polyline with its corners rounded (a short radius): the cords look like cables laid in a manager, not like loose loops. */
+  function redondeada(pts, radio = 9) {
+    let d = `M${pts[0].x},${pts[0].y}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i - 1], c = pts[i], n = pts[i + 1], l1 = Math.hypot(c.x - p.x, c.y - p.y), l2 = Math.hypot(n.x - c.x, n.y - c.y), q = Math.min(radio, l1 / 2, l2 / 2);
+      if (q < 0.5) { d += ` L${c.x},${c.y}`; continue; }
+      d += ` L${c.x + ((p.x - c.x) / l1) * q},${c.y + ((p.y - c.y) / l1) * q} Q${c.x},${c.y} ${c.x + ((n.x - c.x) / l2) * q},${c.y + ((n.y - c.y) / l2) * q}`;
     }
-    if (b.x - a.x > 160) { const dx = Math.min(140, (b.x - a.x) * 0.45); return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; }
-    const dy = Math.abs(a.y - b.y), dx = Math.abs(a.x - b.x), fuera = Math.min(46, 10 + dy * 0.12 + dx * 0.1), mx = Math.max(a.x, b.x) + fuera;
-    return `M${a.x},${a.y} C${mx},${a.y + (b.y - a.y) * 0.18} ${mx},${a.y + (b.y - a.y) * 0.82} ${b.x},${b.y}`;
+    return d + ` L${pts[pts.length - 1].x},${pts[pts.length - 1].y}`;
   }
 
-  function dibujarLineas(r, cajas) {
-    if (rk.vista.k < K_BLOQUE) return "";                                                          // far away the cables would only be noise
+  /** The route of a cord: out of the port to the edge of its equipment (up for the top half, down for the rest), along that edge to its own lane of the duct, down the lane, and into the other port or the fibre. */
+  function ruta(sg) {
+    const carril = sg.id % 7, lx = X_DUCTO + 10 + carril * 5, margen = (id) => 3 + (id % 3) * 3;
+    const salida = (p, caja, id) => { const sube = p.y < (caja.y0 + caja.y1) / 2, y = sube ? caja.y0 + margen(id) : caja.y1 - margen(id); return { y, sube }; };
+    const a = sg.a, sa = salida(a, sg.ea, sg.id), pts = [a, { x: a.x, y: sa.y }, { x: lx, y: sa.y }];
+    if (sg.eb) {
+      const sb = salida(sg.b, sg.eb, sg.id + 1);
+      pts.push({ x: lx, y: sb.y }, { x: sg.b.x, y: sb.y }, sg.b);
+    } else pts.push({ x: lx, y: sg.b.y }, sg.b);
+    return redondeada(pts);
+  }
+
+  function dibujarLineas(r, cajas, forzar = false) {
+    if (rk.vista.k < K_BLOQUE && !forzar) return "";                                                          // far away the cables would only be noise
     return `<g id="rk-lineas">` + segmentos(r, cajas).map((sg) => {
-      const sel = rk.sel && rk.sel.tipo === "conexion" && rk.sel.id === sg.id, d = curva(sg.a, sg.b, sg.id);
+      const sel = rk.sel && rk.sel.tipo === "conexion" && rk.sel.id === sg.id, d = ruta(sg);
       return `<g class="rk-linea${sel ? " sel" : ""}" data-rk-conexion="${sg.id}"><path d="${d}" fill="none" stroke="#05070b" stroke-width="${sel ? 7 : 5.4}" stroke-opacity=".5" stroke-linecap="round"/>
         <path class="rk-hilo" d="${d}" fill="none" stroke="${sg.color}" stroke-width="${sel ? 4.2 : 2.8}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"/>
         ${[sg.a, sg.b].map((p) => `<circle cx="${p.x}" cy="${p.y}" r="3.4" fill="${sg.color}" stroke="#05070b" stroke-width="1"/>`).join("")}</g>`;
     }).join("") + `</g>`;
+  }
+
+  // ------------------------------------------------------------------ vista 3D: el rack como una caja de verdad (paredes, fondo, piso) y cada equipo como un bloque con fondo; se gira con el mouse
+  const v3 = { on: false, ay: -32, ax: 9, z: 1 }, PROF = 440, PROF_EQ = 330;
+  const cara = (x, y, w, h, tr, css, html = "") => `<div class="rk3-cara" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;transform:${tr};${css}">${html}</div>`;
+  const svg3 = (w, h, dentro, y0 = 0) => `<svg width="${w}" height="${h}" viewBox="0 ${y0} ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${dentro}</svg>`;
+
+  /** The rails, the numbers of the U and the cable duct seen from the front (the plane z = 0 of the 3D scene). */
+  function frente3d(r, W, H, n3) {
+    const alto = n3 * UH, xEq = REGLA + RIEL, y3 = MARGEN + (r.unidades - n3) * UH;
+    let s = `<rect x="${REGLA - 6}" y="${y3 - 8}" width="${RIEL + 6}" height="${alto + 16}" rx="4" fill="url(#rk-metal)" stroke="#0e121a" stroke-width="2"/>
+      <rect x="${xEq + ANCHO_EQ}" y="${y3 - 8}" width="${RIEL + 6}" height="${alto + 16}" rx="4" fill="url(#rk-metal)" stroke="#0e121a" stroke-width="2"/>
+      <rect x="${X_DUCTO}" y="${y3 - 8}" width="${DUCTO - 4}" height="${alto + 16}" rx="5" fill="#0f131b" fill-opacity=".72" stroke="#2a3242" stroke-width="1.5"/>
+      <text x="${ANCHO_RACK / 2}" y="${y3 - 22}" text-anchor="middle" font-size="15" font-weight="700" fill="#cbd5e1">${esc(r.nombre)} · ${r.unidades} U (se ve hasta la U${n3})</text>`;
+    for (let u = 1; u <= n3; u++) {
+      const y = yDeU(r, u, 1);
+      s += `<text x="${REGLA - 12}" y="${y + UH / 2 + 4}" text-anchor="end" font-size="11" fill="#64748b">${u}</text>
+        <rect x="${REGLA + 3}" y="${y + UH / 2 - 3}" width="10" height="6" rx="2" fill="#0d111a"/><rect x="${xEq + ANCHO_EQ + 3}" y="${y + UH / 2 - 3}" width="10" height="6" rx="2" fill="#0d111a"/>`;
+      if (u % 2 === 0) s += `<path d="M${X_DUCTO - 1},${y + 8} h7 v12 h-7" fill="none" stroke="#3a4558" stroke-width="2.2" stroke-linecap="round"/><path d="M${X_DUCTO + DUCTO - 3},${y + 8} h-7 v12 h7" fill="none" stroke="#3a4558" stroke-width="2.2" stroke-linecap="round"/>`;
+    }
+    return s;
+  }
+
+  function escena3d() {
+    const cont = $("rk-3d-escena"), r = rackActual(), lienzo = $("rk-lienzo");
+    if (!cont) return;
+    if (!r) { cont.innerHTML = ""; return; }
+    const W = ANCHO_RACK, H = MARGEN * 2 + r.unidades * UH, xEq = REGLA + RIEL, alza = Math.max(8, ...r.equipos.map((e) => e.rack_u + e.alto_u - 1), 6) + 3, n3 = Math.min(r.unidades, alza);   // (the cabinet is shown up to a little above the highest equipment)
+    const alto = n3 * UH, y3 = MARGEN + (r.unidades - n3) * UH, cx0 = REGLA - 16, cw = X_DUCTO + DUCTO - REGLA + 24, cy0 = y3 - 16, ch = alto + 32, cajas = tarjetasDeCables(r);
+    const op = (e) => ({ etiqueta: e.nombre.length > 16 ? e.nombre.slice(0, 15) + "…" : e.nombre, bloque: false, numeros: true, usados: conexiones(e), estados: estadosPuertos(e), colores: coloresPuertos(e) });
+    const mitad = PROF / 2, vis = alto;
+    const yc = y3 + alto / 2, cw0 = lienzo.clientWidth || 900, ch0 = lienzo.clientHeight || 600;
+    const s = Math.min((ch0 - 30) / (vis + 150), (cw0 - 30) / (W + PROF * 0.55)) * v3.z;
+    let h = "";
+    h += cara(cx0 - 260, cy0 + ch - PROF / 2 - 140, cw + 520, PROF + 280, `translateZ(-${mitad}px) rotateX(90deg)`, "background:radial-gradient(ellipse at 50% 50%,#1e2638 0%,#0c1019 70%,transparent 100%);");        // the floor
+    h += cara(cx0, cy0, cw, ch, `translateZ(-${PROF}px)`, "background:linear-gradient(180deg,rgba(15,19,28,.96),rgba(8,10,16,.96));");                                                                              // the back
+    h += cara(cx0 - mitad, cy0, PROF, ch, `translateZ(-${mitad}px) rotateY(90deg)`, "background:linear-gradient(90deg,rgba(16,21,31,.5),rgba(52,64,88,.5));");                                                     // the sides
+    h += cara(cx0 + cw - mitad, cy0, PROF, ch, `translateZ(-${mitad}px) rotateY(90deg)`, "background:linear-gradient(90deg,rgba(52,64,88,.5),rgba(16,21,31,.5));");
+    h += cara(cx0, cy0 - mitad, cw, PROF, `translateZ(-${mitad}px) rotateX(90deg)`, "background:linear-gradient(180deg,rgba(43,52,70,.75),rgba(23,28,39,.75));");                                                    // the top
+    h += cara(cx0, cy0 + ch - mitad, cw, PROF, `translateZ(-${mitad}px) rotateX(90deg)`, "background:rgba(10,13,19,.9);");                                                                               // the bottom
+    r.equipos.forEach((e) => {                                                                                                                                                               // each equipment: a block with depth
+      const y = yDeU(r, e.rack_u, e.alto_u) + 1, a = e.alto_u * UH - 2, d = PROF_EQ, m = d / 2, claro = e.tipo === "odf";
+      const lado = claro ? "linear-gradient(90deg,#aab3c2,#d9dfe8)" : "linear-gradient(90deg,#171b23,#2b323f)", tapa = claro ? "#cfd6e1" : "#2a313e";
+      h += cara(xEq, y, ANCHO_EQ, a, `translateZ(-${d}px)`, "background:#0b0e14;");
+      h += cara(xEq - m, y, d, a, `translateZ(-${m}px) rotateY(90deg)`, `background:${lado};`);
+      h += cara(xEq + ANCHO_EQ - m, y, d, a, `translateZ(-${m}px) rotateY(90deg)`, `background:${lado};`);
+      h += cara(xEq, y - m, ANCHO_EQ, d, `translateZ(-${m}px) rotateX(90deg)`, `background:${tapa};`);
+      h += cara(xEq, y + a - m, ANCHO_EQ, d, `translateZ(-${m}px) rotateX(90deg)`, "background:#0a0d13;");
+      h += cara(xEq, y, ANCHO_EQ, a, "translateZ(0)", "", svg3(ANCHO_EQ, a, placa(e, ANCHO_EQ, a, op(e))));
+    });
+    const hv = alto + 70, yv = y3 - 35;                                                                                                                                                     // (only the part that is shown: a huge plane does not get drawn)
+    h += cara(0, yv, W, hv, "translateZ(-1px)", "", svg3(W, hv, frente3d(r, W, H, n3), yv));
+    h += cara(0, yv, W, hv, "translateZ(14px)", "pointer-events:none;", svg3(W, hv, dibujarCables(cajas) + dibujarLineas(r, cajas, true), yv));                                                          // the cords and the fibres, in front of everything
+    cont.style.cssText = `width:${W}px;height:${H}px;left:${cw0 / 2 - W / 2}px;top:${ch0 / 2 - yc}px;transform-origin:${W / 2}px ${yc}px;`;
+    cont.dataset.escala = String(s);
+    cont.innerHTML = h;
+    girar3d();
+  }
+
+  function girar3d() {
+    const cont = $("rk-3d-escena");
+    if (!cont) return;
+    const s = Number(cont.dataset.escala || 1);
+    cont.style.transform = `scale(${s}) rotateX(${v3.ax}deg) rotateY(${v3.ay}deg) translateZ(${PROF / 2}px)`;
   }
 
   function pintar() {
@@ -295,6 +371,7 @@
     const r = rackActual(), cajas = tarjetasDeCables(r);
     lienzo.querySelector("#rk-mundo").innerHTML = r ? dibujarRack(r) + dibujarCables(cajas) + dibujarLineas(r, cajas) : "";
     marcarHover();
+    if (v3.on) escena3d();
     $("rk-vacio").hidden = !!r;
     $("rk-zoom").textContent = `${Math.round(rk.vista.k * 100)} %`;
     aplicarVista();
@@ -326,8 +403,7 @@
       const ocupadas = items.map((e) => e.rack_u + e.alto_u - 1), arriba = Math.min(r.unidades, Math.max(8, ...ocupadas, 6) + 3);
       return { arriba, k: Math.max(K_MIN, Math.min(1.2, (caja.height - 20) / (arriba * UH + MARGEN * 2), (caja.width - 20) / anchoEscena())) };
     };
-    let { arriba, k } = calcular([...r.equipos, ...tarjetasDeCables(r)]);
-    if (k < K_BLOQUE) ({ arriba, k } = calcular(r.equipos));                            // a panel far from the equipment would leave everything too small to see the ports: the view fits the equipment
+    const { arriba, k } = calcular(r.equipos);
     rk.vista = { k, x: (caja.width - anchoEscena() * k) / 2, y: 10 - (r.unidades - arriba) * UH * k };
     nivel = nivelDe(k);
     pintar();
@@ -357,8 +433,7 @@
     const p = aEscena(clientX, clientY), fila = Math.floor((p.y - MARGEN) / UH);
     const dentro = p.x >= REGLA - 6 && p.x <= ANCHO_RACK && p.y >= MARGEN - 20 && p.y <= MARGEN + r.unidades * UH + 20;
     const filaTope = Math.max(0, Math.min(r.unidades - alto, fila)), u = r.unidades - (filaTope + alto - 1);
-    const choca = r.equipos.find((e) => !(excepto && e.tipo === excepto.tipo && e.id === excepto.id) && u <= e.rack_u + e.alto_u - 1 && e.rack_u <= u + alto - 1)
-      || tarjetasDeCables(r).filter((c) => !(excepto && excepto.tipo === "cable" && excepto.id === c.cable.id)).map((c) => ({ nombre: c.cable.nombre, rack_u: c.rack_u, alto_u: c.alto_u })).find((e) => u <= e.rack_u + e.alto_u - 1 && e.rack_u <= u + alto - 1);       // the panel of a cable of the node is in the rack too
+    const choca = r.equipos.find((e) => !(excepto && e.tipo === excepto.tipo && e.id === excepto.id) && u <= e.rack_u + e.alto_u - 1 && e.rack_u <= u + alto - 1);
     return { u, dentro, libre: dentro && !choca, choca: choca ? choca.nombre : null };
   }
 
@@ -416,15 +491,7 @@
     limpiarArrastre();
     if (!a || !a.activo) {                                                                           // a click, not a drag: it is chosen
       if (a && a.info.conexion_id) elegirConexion(a.info.conexion_id);
-      else if (a && a.info.equipo_en_rack && a.info.tipo !== "cable") elegir(a.info.tipo, a.info.equipo_id);
-      return;
-    }
-    if (a.info.tipo === "cable") {                                                                  // a panel of fibres: its place is saved by the server; dropped on the left list it goes back to the automatic one
-      const d = destino(a.r, a.info.alto, { tipo: "cable", id: a.info.equipo_id }, ev.clientX, ev.clientY);
-      if (!a.fuera && !d.dentro) return;
-      if (!a.fuera && !d.libre) { estado(d.choca ? `La U${d.u} ya la ocupa «${d.choca}»` : "No cabe ahí", "error"); return; }
-      const x = await llamar("colocar_panel", { nodo_id: rk.nodoId, cable_id: a.info.equipo_id, ...(a.fuera ? {} : { rack_id: a.r.id, u: d.u }) });
-      if (x) aplicar(x);
+      else if (a && a.info.equipo_en_rack) elegir(a.info.tipo, a.info.equipo_id);
       return;
     }
     if (a.fuera) { await quitar(a.info.tipo, a.info.equipo_id); return; }
@@ -767,12 +834,7 @@
         return;
       }
       if (fin && !previo && puedeEditar() && rk.vista.k >= K_NUMEROS) { iniciarConexion(fin, e); return; }               // close up the ports are for connecting; far away the pointer moves the equipment
-      const panel = e.target.closest("[data-rk-tarjeta]");
-      if (panel) {
-        const c = rk.datos.cables.find((x) => x.id === Number(panel.dataset.rkTarjeta)), caja = tarjetasDeCables(rackActual()).find((x) => c && x.cable.id === c.id);
-        if (caja) iniciarArrastre({ tipo: "cable", equipo_id: c.id, alto: caja.alto_u, nombre: c.nombre, equipo_en_rack: true }, e);
-        return;
-      }
+      if (e.target.closest("[data-rk-tarjeta]")) return;                                              // the fibres of the cables are not moved: they live in the duct
       const eq = e.target.closest("[data-rk-equipo]");
       if (eq) {
         const [tipo, id] = eq.dataset.rkEquipo.split(":"), eqq = equipoDe(tipo, Number(id));
@@ -799,18 +861,18 @@
     $("rk-mas").addEventListener("click", () => zoom(1.25));
     $("rk-menos").addEventListener("click", () => zoom(1 / 1.25));
     $("rk-ajustar").addEventListener("click", ajustar);
-    // 3D preview (CSS perspective over the flat scene): drag turns the cabinet; the editing is off while it is on.
-    const v3 = { on: false, ay: -28, ax: 10 };
-    const girar = () => { $("rk-svg").style.transform = v3.on ? `perspective(1600px) rotateY(${v3.ay}deg) rotateX(${v3.ax}deg)` : ""; };
+    // 3D view: the rack as a real box with depth; drag turns it, the wheel zooms; the editing is off while it is on.
     $("rk-3d").addEventListener("click", () => {
-      v3.on = !v3.on; if (!v3.on) { v3.ay = -28; v3.ax = 10; }
-      $("rk-3d").setAttribute("aria-pressed", String(v3.on)); $("rk-lienzo").classList.toggle("rk-3d", v3.on); girar();
+      v3.on = !v3.on; if (!v3.on) { v3.ay = -32; v3.ax = 9; v3.z = 1; $("rk-3d-escena").innerHTML = ""; }
+      $("rk-3d").setAttribute("aria-pressed", String(v3.on)); $("rk-lienzo").classList.toggle("rk-3d", v3.on);
+      if (v3.on) escena3d();
     });
+    lienzo.addEventListener("wheel", (e) => { if (!v3.on) return; e.preventDefault(); e.stopImmediatePropagation(); v3.z = Math.max(0.4, Math.min(3, v3.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); escena3d(); }, { capture: true, passive: false });
     lienzo.addEventListener("pointerdown", (e) => {
       if (!v3.on || e.button > 0) return;
       e.stopImmediatePropagation(); e.preventDefault();
       const x0 = e.clientX, y0 = e.clientY, ay = v3.ay, ax = v3.ax;
-      const mover = (m) => { v3.ay = Math.max(-80, Math.min(80, ay + (m.clientX - x0) * 0.3)); v3.ax = Math.max(-40, Math.min(40, ax - (m.clientY - y0) * 0.3)); girar(); };
+      const mover = (m) => { v3.ay = Math.max(-85, Math.min(85, ay + (m.clientX - x0) * 0.35)); v3.ax = Math.max(-35, Math.min(45, ax - (m.clientY - y0) * 0.35)); girar3d(); };
       const soltar = () => { window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", soltar); };
       window.addEventListener("pointermove", mover); window.addEventListener("pointerup", soltar);
     }, true);
@@ -836,5 +898,5 @@
     }
   }
 
-  window.Rack = { _v3: () => ({ ...{}, on: $("rk-3d").getAttribute("aria-pressed") === "true" }), abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, detalle: (tipo, id) => { const e = equipoDe(tipo, id); return e ? { ...e, ...(({ columnas, filas }) => ({ columnas_ef: columnas, filas_ef: filas }))(rejillaDe(e)) } : null; }, aplicar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
+  window.Rack = { _v3: v3, abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, detalle: (tipo, id) => { const e = equipoDe(tipo, id); return e ? { ...e, ...(({ columnas, filas }) => ({ columnas_ef: columnas, filas_ef: filas }))(rejillaDe(e)) } : null; }, aplicar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
 })();
