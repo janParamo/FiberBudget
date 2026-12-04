@@ -14,7 +14,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const UH = 40, ANCHO_EQ = 440, RIEL = 16, REGLA = 38, MARGEN = 34;            // px of the scene: height of one U, width of the equipment, rack rail, ruler, margin above / below
-  const ANCHO_RACK = REGLA + RIEL + ANCHO_EQ + RIEL + 10;
+  const DUCTO = 58, X_DUCTO = REGLA + RIEL + ANCHO_EQ + RIEL + 8;                // the vertical cable manager (duct) at the right of the rails: the patch cords run in it
+  const ANCHO_RACK = X_DUCTO + DUCTO + 6;
   const K_MIN = 0.12, K_MAX = 6, K_BLOQUE = 0.5, K_NUMEROS = 1.35;               // zoom limits and the levels of detail (block / faceplate / numbered ports)
   const rk = { datos: null, nodoId: null, rackId: null, sel: null, vista: { x: 20, y: 10, k: 0.55 }, arrastre: null, ocupado: false, panel: null,
                cable: null, cx: null, hoverCx: null };                                       // cable: the type of cable chosen for the next connections (null = automatic); cx: a connection being dragged
@@ -71,6 +72,17 @@
     return mapa;
   }
 
+  /** Map(port → colour of the cord plugged in it): the cable type of the patch (OLT↔ODF) or, with no OLT, the one to the fibre. */
+  function coloresPuertos(e) {
+    const mapa = new Map();
+    (rk.datos ? rk.datos.enlaces : []).forEach((x) => {
+      const color = colorCable(x.olt_id && x.odf_id ? x.tipo_cable_id : x.tipo_cable_hilo_id || x.tipo_cable_id, "#9ca3af");
+      if (e.tipo === "odf" && x.odf_id === e.id) mapa.set(x.odf_puerto, color);
+      if (e.tipo === "olt" && x.olt_id === e.id) mapa.set(x.olt_puerto, color);
+    });
+    return mapa;
+  }
+
   /** What is connected to each port of an equipment: Map(port → text). */
   function conexiones(e) {
     const mapa = new Map();
@@ -110,8 +122,9 @@
     for (let i = 0; i < e.puertos; i++) {
       const c = i % columnas, f = Math.floor(i / columnas), x = x0 + c * cw, y = y0 + f * ch, w = Math.max(3, cw - 3), h = Math.max(3, ch - 3), n = i + 1, ocupado = usados.has(n);
       s += `<g data-rk-puerto="${n}"><title>Puerto ${n} · ${ocupado ? esc(usados.get(n)) : "libre"}</title>
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${ocupado ? "#dbe7ff" : "#f8fafc"}" stroke="${ocupado ? COL.ocupado : "#8a96a6"}" stroke-width="${ocupado ? 1.6 : 1}"/>
-        <rect x="${x + w * 0.22}" y="${y + h * 0.2}" width="${w * 0.56}" height="${h * 0.6}" rx="1.5" fill="${ocupado ? COL.ocupado : "#2b6cb0"}" opacity="${ocupado ? 1 : 0.55}"/>
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="url(#rk-sc)" stroke="${ocupado ? "#93c5fd" : "#0f2a5e"}" stroke-width="${ocupado ? 1.8 : 1}"/>
+        <rect x="${x + w * 0.2}" y="${y + h * 0.22}" width="${w * 0.6}" height="${h * 0.56}" rx="1.4" fill="${ocupado ? "#e8f0ff" : "#07142e"}"/>
+        ${ocupado ? `<rect x="${x + w * 0.3}" y="${y + h * 0.3}" width="${w * 0.4}" height="${h * 0.4}" rx="1" fill="${(op.colores && op.colores.get(n)) || "#9ca3af"}" stroke="#05070b" stroke-width=".6"/>` : `<rect x="${x + w * 0.34}" y="${y + h * 0.42}" width="${w * 0.32}" height="${h * 0.16}" rx=".8" fill="#274a8f"/>`}
         ${op.estados && op.estados.has(n) ? `<circle class="rk-led ${op.estados.get(n)}" cx="${x + w - Math.min(4, w * 0.16) - 1}" cy="${y + Math.min(4, h * 0.16) + 1}" r="${Math.max(1.4, Math.min(3.4, Math.min(w, h) * 0.13))}"/>` : ""}
         ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.5 + Math.min(22, h * 0.5, w * 0.5) * 0.36}" text-anchor="middle" font-size="${Math.min(22, h * 0.5, w * 0.5)}" font-weight="700" fill="${ocupado ? "#fff" : "#1e3a5f"}">${n}</text>` : ""}</g>`;
     }
@@ -147,10 +160,12 @@
   }
 
   const rejillaDe = (e) => rejilla(e, ANCHO_EQ, e.alto_u * UH - 2);
-  const placa = (e, ancho, alto, op) => (e.tipo === "olt" ? placaOlt(e, ancho, alto, op) : placaOdf(e, ancho, alto, op));
+  const placa = (e, ancho, alto, op) => (e.tipo === "olt" ? placaOlt(e, ancho, alto, op) : placaOdf(e, ancho, alto, op)) + `<rect width="${ancho}" height="${alto}" rx="3" fill="url(#rk-brillo)" pointer-events="none"/>`;       // (a soft light on the top edge: the metal)
   const defs = `<defs>
     <linearGradient id="rk-odf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6ebf1"/><stop offset="1" stop-color="#c3cad5"/></linearGradient>
     <linearGradient id="rk-olt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b323f"/><stop offset="1" stop-color="#171b23"/></linearGradient>
+    <linearGradient id="rk-sc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>
+    <linearGradient id="rk-brillo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".18" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
     <linearGradient id="rk-metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a4357"/><stop offset="0.5" stop-color="#2a3142"/><stop offset="1" stop-color="#3a4357"/></linearGradient>
   </defs>`;
 
@@ -167,9 +182,17 @@
   function dibujarRack(r) {
     const alto = r.unidades * UH, xEq = REGLA + RIEL;
     let s = `<g class="rk-rack" data-rk-rack="${r.id}">
-      <text x="${ANCHO_RACK / 2}" y="${MARGEN - 12}" text-anchor="middle" font-size="15" font-weight="700" fill="#cbd5e1">${esc(r.nombre)} · ${r.unidades} U</text>
+      <text x="${ANCHO_RACK / 2}" y="${MARGEN - 20}" text-anchor="middle" font-size="15" font-weight="700" fill="#cbd5e1">${esc(r.nombre)} · ${r.unidades} U</text>
+      <rect x="${REGLA - 16}" y="${MARGEN - 16}" width="${X_DUCTO + DUCTO - REGLA + 24}" height="${alto + 32}" rx="9" fill="#171c27" stroke="#05070b" stroke-width="2.5"/>
+      <rect x="${REGLA - 16}" y="${MARGEN - 16}" width="${X_DUCTO + DUCTO - REGLA + 24}" height="7" rx="3" fill="#2a3242"/><rect x="${REGLA - 8}" y="${MARGEN + alto + 20}" width="26" height="8" rx="2" fill="#0a0d13"/><rect x="${X_DUCTO + DUCTO - 12}" y="${MARGEN + alto + 20}" width="26" height="8" rx="2" fill="#0a0d13"/>
       <rect x="${REGLA - 6}" y="${MARGEN - 8}" width="${RIEL * 2 + ANCHO_EQ + 12}" height="${alto + 16}" rx="6" fill="url(#rk-metal)" stroke="#0e121a" stroke-width="2"/>
-      <rect x="${xEq}" y="${MARGEN}" width="${ANCHO_EQ}" height="${alto}" fill="#0d111a"/>`;
+      <rect x="${xEq}" y="${MARGEN}" width="${ANCHO_EQ}" height="${alto}" fill="#0d111a"/>
+      <rect x="${X_DUCTO}" y="${MARGEN - 8}" width="${DUCTO - 4}" height="${alto + 16}" rx="5" fill="#0f131b" stroke="#2a3242" stroke-width="1.5"/>`;
+    for (let u = 1; u <= r.unidades; u++) {                                                         // the duct: ribs and a D-ring every 2 U
+      const y = yDeU(r, u, 1);
+      s += `<line x1="${X_DUCTO + 3}" x2="${X_DUCTO + DUCTO - 7}" y1="${y + UH - 1}" y2="${y + UH - 1}" stroke="#1a2130"/>`;
+      if (u % 2 === 0) s += `<path d="M${X_DUCTO - 1},${y + 8} h7 v12 h-7" fill="none" stroke="#3a4558" stroke-width="2.2" stroke-linecap="round"/><path d="M${X_DUCTO + DUCTO - 3},${y + 8} h-7 v12 h7" fill="none" stroke="#3a4558" stroke-width="2.2" stroke-linecap="round"/>`;
+    }
     for (let u = 1; u <= r.unidades; u++) {                                                         // the U: ruler, rail holes and the slot (hit area, lit while dragging)
       const y = yDeU(r, u, 1);
       s += `<text x="${REGLA - 12}" y="${y + UH / 2 + 4}" text-anchor="end" font-size="11" fill="#64748b">${u}</text>
@@ -183,7 +206,7 @@
 
   function dibujarEquipo(r, e) {
     const k = rk.vista.k, y = yDeU(r, e.rack_u, e.alto_u), alto = e.alto_u * UH - 2, sel = rk.sel && rk.sel.tipo === e.tipo && rk.sel.id === e.id;
-    const op = { etiqueta: e.nombre.length > 16 ? e.nombre.slice(0, 15) + "…" : e.nombre, bloque: k < K_BLOQUE, numeros: k >= K_NUMEROS, usados: conexiones(e), estados: estadosPuertos(e) };
+    const op = { etiqueta: e.nombre.length > 16 ? e.nombre.slice(0, 15) + "…" : e.nombre, bloque: k < K_BLOQUE, numeros: k >= K_NUMEROS, usados: conexiones(e), estados: estadosPuertos(e), colores: coloresPuertos(e) };
     return `<g class="rk-equipo${sel ? " sel" : ""}" data-rk-equipo="${e.tipo}:${e.id}" transform="translate(${REGLA + RIEL},${y + 1})">
       <title>${esc(e.nombre)} · ${esc(e.modelo || e.tipo.toUpperCase())} · U${e.rack_u}${e.alto_u > 1 ? `-U${e.rack_u + e.alto_u - 1}` : ""} · ${e.ocupados}/${e.puertos} puertos en uso</title>
       ${placa(e, ANCHO_EQ, alto, op)}
@@ -246,7 +269,11 @@
   }
 
   /** A cable between two points, with a soft short curve: nearly straight towards the cables of the right; when both ends are in the rack it bulges a little to the right (never a big loop). */
-  function curva(a, b) {
+  function curva(a, b, carril = 0) {
+    if (b.x - a.x <= 160) {                                                                          // both ends in the rack: the cord goes out to the duct and runs in its own lane
+      const lx = X_DUCTO + 12 + (carril % 7) * 6, c = Math.max(Math.max(a.x, b.x) + 8, (lx - 0.125 * (a.x + b.x)) / 0.75);
+      return `M${a.x},${a.y} C${c},${a.y + (b.y - a.y) * 0.1} ${c},${a.y + (b.y - a.y) * 0.9} ${b.x},${b.y}`;
+    }
     if (b.x - a.x > 160) { const dx = Math.min(140, (b.x - a.x) * 0.45); return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; }
     const dy = Math.abs(a.y - b.y), dx = Math.abs(a.x - b.x), fuera = Math.min(46, 10 + dy * 0.12 + dx * 0.1), mx = Math.max(a.x, b.x) + fuera;
     return `M${a.x},${a.y} C${mx},${a.y + (b.y - a.y) * 0.18} ${mx},${a.y + (b.y - a.y) * 0.82} ${b.x},${b.y}`;
@@ -255,9 +282,10 @@
   function dibujarLineas(r, cajas) {
     if (rk.vista.k < K_BLOQUE) return "";                                                          // far away the cables would only be noise
     return `<g id="rk-lineas">` + segmentos(r, cajas).map((sg) => {
-      const sel = rk.sel && rk.sel.tipo === "conexion" && rk.sel.id === sg.id, d = curva(sg.a, sg.b);
+      const sel = rk.sel && rk.sel.tipo === "conexion" && rk.sel.id === sg.id, d = curva(sg.a, sg.b, sg.id);
       return `<g class="rk-linea${sel ? " sel" : ""}" data-rk-conexion="${sg.id}"><path d="${d}" fill="none" stroke="#05070b" stroke-width="${sel ? 7 : 5.4}" stroke-opacity=".5" stroke-linecap="round"/>
-        <path class="rk-hilo" d="${d}" fill="none" stroke="${sg.color}" stroke-width="${sel ? 4.2 : 2.8}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"/></g>`;
+        <path class="rk-hilo" d="${d}" fill="none" stroke="${sg.color}" stroke-width="${sel ? 4.2 : 2.8}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"/>
+        ${[sg.a, sg.b].map((p) => `<circle cx="${p.x}" cy="${p.y}" r="3.4" fill="${sg.color}" stroke="#05070b" stroke-width="1"/>`).join("")}</g>`;
     }).join("") + `</g>`;
   }
 
