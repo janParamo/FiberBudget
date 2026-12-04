@@ -308,3 +308,43 @@ async def _mas_grande(zona_):
 
 def test_an_equipment_is_made_taller_and_its_ports_are_laid_out_from_the_window(zona):
     asyncio.run(_mas_grande(zona))
+
+
+async def _odf_existentes(zona_):
+    con, admin, proy, ids = zona_
+    # two ODFs that were there before the rack: one with a layout set by hand, one from the Visio (estimated ports); both «sin colocar»
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF viejo", puertos=48, columnas=8, filas=6)
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF Visio", puertos=72)
+    con.execute("UPDATE redes.nodo_odfs SET fuente = 'visio', estimado = true WHERE nombre = 'ODF Visio'")
+    async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+        await _abrir(p, ids)
+        await p.esperar("document.querySelectorAll('#rk-sin-lista .rk-sin-eq').length === 2", 10)
+        for nombre, filas, columnas in (("ODF viejo", 4, 12), ("ODF Visio", 3, 24)):
+            # chosen from the list «sin colocar»: bigger with «+ U» and then the columns × rows from the window
+            await p.evaluar("(() => { const e = [...document.querySelectorAll('#rk-sin-lista .rk-sin-eq')].find((x) => x.textContent.includes(%r)); e.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, clientX: 5, clientY: 5})); document.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})); return true; })()" % nombre)
+            await p.esperar("document.getElementById('rk-prop').textContent.includes(%r)" % nombre, 5)
+            await p.evaluar("document.querySelector('[data-rk-accion=\"mas-alto\"]').click(); true")
+            await p.esperar("window.Rack._st.datos.sin_colocar.find((e) => e.nombre === %r).alto_u === 2" % nombre, 10)
+            await p.evaluar("document.querySelector('[data-rk-accion=\"editar\"]').click(); true")
+            await p.esperar("!document.getElementById('modal-nd-elem').hidden", 5)
+            assert await p.evaluar("document.getElementById('nd-elem-form').elements.alto.value") == "2"
+            await p.evaluar("(() => { const f = document.getElementById('nd-elem-form'); f.elements.alto.value = '3'; f.elements.filas.value = '%d'; f.elements.filas.dispatchEvent(new Event('input')); return true; })()" % filas)
+            assert await p.evaluar("document.getElementById('nd-elem-form').elements.columnas.value") == str(columnas)
+            await p.evaluar("document.getElementById('nd-elem-form').requestSubmit(); true")
+            await p.esperar("document.getElementById('modal-nd-elem').hidden", 10)
+            await p.esperar("window.Rack._st.datos.sin_colocar.find((e) => e.nombre === %r).filas === %d" % (nombre, filas), 10)
+        fila = {f["nombre"]: dict(f) for f in con.execute("SELECT nombre, alto_u, columnas, filas, disp_manual FROM redes.nodo_odfs WHERE borrado_en IS NULL").fetchall()}
+        assert (fila["ODF viejo"]["alto_u"], fila["ODF viejo"]["columnas"], fila["ODF viejo"]["filas"], fila["ODF viejo"]["disp_manual"]) == (3, 12, 4, True)
+        assert (fila["ODF Visio"]["alto_u"], fila["ODF Visio"]["columnas"], fila["ODF Visio"]["filas"], fila["ODF Visio"]["disp_manual"]) == (3, 24, 3, True)
+        # placed in the rack they keep their size and layout (3 U, the ports as chosen)
+        await p.evaluar("document.querySelector('[data-rk-accion=\"acomodar\"]') || window.Rack._elegir(null); true")
+        await p.evaluar("window.Rack._elegir(null); true")
+        await p.evaluar("document.querySelector('[data-rk-accion=\"acomodar\"]').click(); true")
+        await p.esperar("window.Rack._st.datos.sin_colocar.length === 0", 10)
+        eq = await p.evaluar("window.Rack._st.datos.racks[0].equipos.map((e) => [e.nombre, e.alto_u, e.columnas, e.filas])")
+        assert sorted(eq) == [["ODF Visio", 3, 24, 3], ["ODF viejo", 3, 12, 4]]
+        assert await p.errores() == []
+
+
+def test_the_odfs_that_already_existed_are_made_taller_and_their_columns_and_rows_are_edited(zona):
+    asyncio.run(_odf_existentes(zona))

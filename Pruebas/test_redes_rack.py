@@ -313,3 +313,21 @@ def test_an_equipment_gets_taller_and_its_ports_are_laid_out_in_the_columns_and_
     e = next(x for x in rack.leer(con, admin, nodo_id=nid)["racks"][0]["equipos"] if x["tipo"] == "odf")
     assert e["puertos"] == 96 and e["disp_manual"] is False and e["columnas"] is None
     assert "ajustar_equipo" in api.METODOS
+
+
+def test_an_odf_is_created_with_12_columns_and_can_be_edited_afterwards(zona):
+    con, admin, p, ids = zona
+    nid = ids["n"]
+    r = nodo.guardar_odf(con, admin, nodo_id=nid, nombre="ODF 48", puertos=48)
+    nodo.guardar_odf(con, admin, nodo_id=nid, nombre="ODF 8", puertos=8)
+    filas = {o["nombre"]: (o["columnas"], o["filas"]) for o in nodo.leer(con, admin, nodo_id=nid)["odfs"]}
+    assert filas == {"ODF 48": (12, 4), "ODF 8": (8, 1)}                                                       # the rule at creation: 12 columns (fewer ports, fewer columns)
+    rr = rack.leer(con, admin, nodo_id=nid)
+    odf = next(e for e in rr["sin_colocar"] if e["nombre"] == "ODF 48")
+    rr = rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="odf", equipo_id=odf["id"], columnas=16, filas=3)           # edited
+    assert next(e for e in rr["sin_colocar"] if e["nombre"] == "ODF 48")["columnas"] == 16
+    rr = rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="odf", equipo_id=odf["id"], automatica=True)               # «por omisión»: 12 columns again
+    e = next(e for e in rr["sin_colocar"] if e["nombre"] == "ODF 48")
+    assert (e["columnas"], e["filas"], e["disp_manual"]) == (12, 4, False)
+    rr = rack.colocar_equipo(con, admin, nodo_id=nid, rack_id=rr["racks"][0]["id"], u=1, tipo="odf", modelo_id=_modelo(rr, "odf", 72, 2)["id"])   # from the catalogue: 12 columns too
+    assert next(e for e in rr["racks"][0]["equipos"] if e["puertos"] == 72)["columnas"] == 12

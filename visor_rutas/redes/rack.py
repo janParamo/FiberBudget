@@ -365,9 +365,13 @@ def ajustar_equipo(con: Any, actor: dict[str, Any], *, nodo_id: int, tipo: str, 
                     _verificar_lugar(con, n, _rack_de(con, n, actual["rack_id"]), actual["rack_u"], alto, excepto=(tipo, actual["id"]))
                 valores["alto_u"] = alto
                 cambio["alto"] = [f"{actual['alto_u']} U", f"{alto} U"]
-        if automatica:
-            valores.update(columnas=None, filas=None, disp_manual=False)
-            cambio["puertos"] = ["a mano", "automático"]
+        if automatica:                                                                                   # the rule: an ODF has 12 columns (fewer if it has fewer ports); an OLT goes back to its model
+            if tipo == "odf":
+                c = min(actual["puertos"], nodo_.COLUMNAS_POR_OMISION)
+                valores.update(columnas=c, filas=-(-actual["puertos"] // c), disp_manual=False)
+            else:
+                valores.update(columnas=None, filas=None, disp_manual=False)
+            cambio["puertos"] = ["a mano", "por omisión"]
         elif columnas not in (None, "", 0, "0") or filas not in (None, "", 0, "0"):
             d = nodo_._disposicion(columnas, filas, actual["puertos"])
             if not nodo_._disposicion_cubre(d["columnas"], d["filas"], actual["puertos"]):

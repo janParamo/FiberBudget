@@ -77,11 +77,7 @@
   /** Where the grid of ports of an equipment is on its faceplate: the same numbers draw the ports and place the ends of the cables. */
   function rejilla(e, ancho, alto) {
     const olt = e.tipo === "olt", x0 = olt ? 120 : 86, x1 = olt ? ancho - 112 : ancho - 26, y0 = 7, y1 = alto - 7;
-    let { columnas, filas } = disposicion(e);
-    if (!olt && !e.disp_manual) {                                                                    // an ODF laid out by the rack: the rows that make the biggest square-ish cell (a 72-port panel of 2 U is 18 × 4, not 12 × 8), so the numbers can be read
-      let mejor = 0;
-      for (let r = 1; r <= Math.min(e.puertos, 12); r++) { const c = Math.ceil(e.puertos / r), lado = Math.min((x1 - x0) / c, (y1 - y0) / r); if (lado > mejor + 0.01) { mejor = lado; filas = r; columnas = c; } }
-    }
+    const { columnas, filas } = disposicion(e);                                                      // as set (an ODF is created with 12 columns); the ports fill the faceplate, so more U or fewer rows / columns make them bigger
     return { columnas, filas, x0, y0, cw: (x1 - x0) / columnas, ch: (y1 - y0) / filas, hueco: olt ? 4 : 3 };
   }
   /** The centre of port `n` in the scene (the equipment must be in the rack). */
@@ -104,7 +100,7 @@
       s += `<g data-rk-puerto="${n}"><title>Puerto ${n} · ${ocupado ? esc(usados.get(n)) : "libre"}</title>
         <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${ocupado ? "#dbe7ff" : "#f8fafc"}" stroke="${ocupado ? COL.ocupado : "#8a96a6"}" stroke-width="${ocupado ? 1.6 : 1}"/>
         <rect x="${x + w * 0.22}" y="${y + h * 0.2}" width="${w * 0.56}" height="${h * 0.6}" rx="1.5" fill="${ocupado ? COL.ocupado : "#2b6cb0"}" opacity="${ocupado ? 1 : 0.55}"/>
-        ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.5 + Math.min(9, h * 0.5, w * 0.5) * 0.36}" text-anchor="middle" font-size="${Math.min(9, h * 0.5, w * 0.5)}" font-weight="700" fill="${ocupado ? "#fff" : "#1e3a5f"}">${n}</text>` : ""}</g>`;
+        ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.5 + Math.min(22, h * 0.5, w * 0.5) * 0.36}" text-anchor="middle" font-size="${Math.min(22, h * 0.5, w * 0.5)}" font-weight="700" fill="${ocupado ? "#fff" : "#1e3a5f"}">${n}</text>` : ""}</g>`;
     }
     return s;
   }
@@ -126,7 +122,7 @@
         <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#0b0e14" stroke="${ocupado ? COL.ocupado : "#5b6678"}" stroke-width="${ocupado ? 1.5 : 1}"/>
         <rect x="${x + w * 0.12}" y="${y + h * 0.45}" width="${w * 0.76}" height="${h * 0.42}" rx="1" fill="#1a2230"/>
         <circle cx="${x + w / 2}" cy="${y + h * 0.24}" r="${Math.max(1.4, Math.min(3, h * 0.12))}" fill="${ocupado ? COL.ocupado : COL.libre}"/>
-        ${op.numeros && w >= 15 ? `<text x="${x + w / 2}" y="${y + h * 0.78}" text-anchor="middle" font-size="${Math.min(9, w * 0.38)}" font-weight="700" fill="#cbd5e1">${n}</text>` : ""}</g>`;
+        ${op.numeros && w * rk.vista.k >= 9 ? `<text x="${x + w / 2}" y="${y + h * 0.78}" text-anchor="middle" font-size="${Math.min(16, w * 0.38, h * 0.3)}" font-weight="700" fill="#cbd5e1">${n}</text>` : ""}</g>`;
     }
     for (let i = 0; i < 2; i++) {                                                                   // the two power supplies
       const px = ancho - 104 + i * 42;
@@ -558,7 +554,7 @@
       caja.innerHTML = `<h3>${esc(e.nombre)}</h3><p class="nota">${e.tipo.toUpperCase()} · ${esc(e.modelo || "sin modelo")}</p>
         <dl><dt>Lugar</dt><dd>${e.rack_id ? `${esc((rk.datos.racks.find((x) => x.id === e.rack_id) || {}).nombre || "")} · U${e.rack_u}${e.alto_u > 1 ? `-U${e.rack_u + e.alto_u - 1}` : ""}` : "Sin colocar"}</dd>
           <dt>Puertos</dt><dd>${e.puertos} · ${e.ocupados} en uso · ${e.libres} libres</dd>
-          <dt>Disposición</dt><dd>${rejillaDe(e).columnas} columnas × ${rejillaDe(e).filas} filas${e.disp_manual ? "" : " (automática)"} · ${e.alto_u} U</dd></dl>
+          <dt>Disposición</dt><dd>${rejillaDe(e).columnas} columnas × ${rejillaDe(e).filas} filas· ${e.alto_u} U</dd></dl>
         ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="editar">Nombre, tamaño y puertos…</button>
           <button type="button" class="btn btn-chico" data-rk-accion="mas-alto" title="Una U más alto: los puertos se separan">＋ U</button><button type="button" class="btn btn-chico" data-rk-accion="menos-alto" title="Una U menos">− U</button>${e.rack_id ? '<button type="button" class="btn btn-chico" data-rk-accion="quitar">Sacar del rack</button>' : ""}
           <button type="button" class="btn btn-chico peligro" data-rk-accion="eliminar">Eliminar equipo</button></div>` : ""}

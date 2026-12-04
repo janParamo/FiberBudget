@@ -50,7 +50,7 @@ def leer(con: Any, actor: dict[str, Any], *, nodo_id: int) -> dict[str, Any]:
     odfs = [dict(f) for f in con.execute("SELECT id, nombre, puertos, version, fuente, estimado, ref_elemento_id, columnas, filas, imagen IS NOT NULL AS tiene_imagen, imagen_version "
                                          "FROM redes.nodo_odfs WHERE nodo_id = %s AND borrado_en IS NULL ORDER BY lower(nombre), id", (n["id"],)).fetchall()]
     for o in odfs:                                    # how the ports are laid out: the one the person set, else 12 columns (or fewer ports)
-        o["disposicion_propia"] = bool(o["columnas"])
+        o["disposicion_propia"] = bool(o["columnas"]) and o["columnas"] != min(o["puertos"], COLUMNAS_POR_OMISION)        # (an ODF is created with 12 columns: that is the rule, not a choice)
         o["columnas"] = o["columnas"] or min(o["puertos"], COLUMNAS_POR_OMISION)
         o["filas"] = -(-o["puertos"] // o["columnas"]) if not o["disposicion_propia"] else o["filas"]
     olts = [dict(f) for f in con.execute("SELECT id, nombre, puertos, version, fuente, estimado FROM redes.nodo_olts WHERE nodo_id = %s AND borrado_en IS NULL ORDER BY lower(nombre), id", (n["id"],)).fetchall()]
@@ -128,7 +128,11 @@ def _guardar(con: Any, actor: dict[str, Any], tabla: str, etiqueta: str, columna
             limpio = _nombre(nombre, etiqueta, f"{etiqueta} {hay + 1}")
             if con.execute(f"SELECT 1 FROM redes.{tabla} WHERE nodo_id = %s AND borrado_en IS NULL AND lower(nombre) = lower(%s)", (n["id"], limpio)).fetchone():
                 raise DatosInvalidos({etiqueta: f"ya hay un {etiqueta} llamado «{limpio}» en este nodo"})
-            fila = repositorio.insertar(con, tabla, {"nodo_id": n["id"], "nombre": limpio, "puertos": _puertos(puertos if puertos not in (None, "") else 24, etiqueta)}, actor["id"])
+            p = _puertos(puertos if puertos not in (None, "") else 24, etiqueta)
+            nuevo = {"nodo_id": n["id"], "nombre": limpio, "puertos": p}
+            if tabla == "nodo_odfs":                                                                      # the rule of an ODF that is created: 12 columns (fewer if it has fewer ports); it can be edited afterwards
+                nuevo.update(columnas=min(p, COLUMNAS_POR_OMISION), filas=-(-p // min(p, COLUMNAS_POR_OMISION)))
+            fila = repositorio.insertar(con, tabla, nuevo, actor["id"])
             repositorio.registrar(con, actor["id"], tabla[:-1], fila["id"], "crear", {"nombre": [None, limpio], "puertos": [None, fila["puertos"]]}, proyecto_id=n["proyecto_id"])
             return leer(con, actor, nodo_id=n["id"])
         actual = con.execute(f"SELECT * FROM redes.{tabla} WHERE id = %s AND nodo_id = %s AND borrado_en IS NULL FOR UPDATE", (int(elem_id), n["id"])).fetchone()
