@@ -9,6 +9,8 @@ sus U y las conexiones. Reutiliza los ODF, las OLT y los enlaces de `nodo.py` (n
   colocar_equipo      pone un equipo en una U: nuevo desde un modelo (arrastrado del catálogo) o uno que ya existe (se mueve); no se sale del rack ni pisa a otro
   quitar_equipo       lo saca del rack (queda «sin colocar», con sus conexiones)
   colocar_todo        acomoda de abajo hacia arriba todos los que están sin colocar
+  ajustar_equipo      cambia el alto en U de un ODF / OLT y cómo se acomodan sus puertos (columnas × filas, o automática)
+  colocar_panel       pone el panel de hilos de un cable del nodo en una U (sin U: vuelve al lugar automático)
   conectar_rango      une varios puertos / hilos de un lado con otros tantos del otro indicando los números («1-12», «1,3,5-8»), como en continuidad
   desconectar_rango   quita esas conexiones
 """
@@ -89,13 +91,71 @@ def _equipos(con: Any, nodo_id: int) -> list[dict[str, Any]]:
     filas = []
     for tipo, (tabla, _etiqueta) in TIPOS.items():
         columna = "odf_id" if tipo == "odf" else "olt_id"
-        disposicion = "e.columnas, e.filas" if tipo == "odf" else "NULL::integer AS columnas, NULL::integer AS filas"
+        disposicion = "e.columnas, e.filas, e.disp_manual"
         for f in con.execute(
                 f"SELECT e.id, e.nombre, e.puertos, e.version, e.modelo_id, m.nombre AS modelo, e.rack_id, e.rack_u, e.alto_u, {disposicion}, "
                 f"(SELECT count(*) FROM redes.nodo_enlaces x WHERE x.{columna} = e.id AND x.borrado_en IS NULL) AS ocupados "
                 f"FROM redes.{tabla} e LEFT JOIN redes.equipo_modelos m ON m.id = e.modelo_id WHERE e.nodo_id = %s AND e.borrado_en IS NULL ORDER BY e.rack_id, e.rack_u, lower(e.nombre), e.id", (nodo_id,)).fetchall():
             filas.append({**dict(f), "tipo": tipo, "libres": f["puertos"] - f["ocupados"]})
     return filas
+
+
+# --------------------------------------------------------------------------- los paneles de hilos de los cables del nodo (ocupan U del primer rack)
+def _alto_panel(hilos: int) -> int:
+    return 1 if hilos <= 24 else 2 if hilos <= 96 else 3 if hilos <= 192 else 4
+
+
+def _cables_del_nodo(con: Any, nodo_id: int) -> list[dict[str, Any]]:
+    return [dict(f) for f in con.execute(
+        "SELECT c.id, c.nombre, (SELECT count(*) FROM redes.hilos h WHERE h.cable_id = c.id AND h.borrado_en IS NULL) AS hilos FROM redes.cables c "
+        "WHERE c.borrado_en IS NULL AND (c.origen_id = %(n)s OR c.destino_id = %(n)s) ORDER BY lower(c.nombre), c.id", {"n": nodo_id}).fetchall()]
+
+
+def _paneles(con: Any, n: dict[str, Any], racks: list[dict[str, Any]], equipos: list[dict[str, Any]], guardar: bool = False, actor_id: int | None = None) -> list[dict[str, Any]]:
+    """[{cable_id, nombre, rack_id, rack_u, alto_u, hilos}]: where each cable of the node has its panel. The saved place is kept while it is free; the others go just above the highest
+    equipment of the first rack (or the highest free place). With `guardar` the places found are saved, so a panel never jumps afterwards."""
+    if not racks:
+        return []
+    cables = _cables_del_nodo(con, n["id"])
+    filas = {f["cable_id"]: dict(f) for f in con.execute("SELECT id, cable_id, rack_id, rack_u FROM redes.nodo_paneles WHERE nodo_id = %s AND borrado_en IS NULL", (n["id"],)).fetchall()}
+    por_rack = {r["id"]: r for r in racks}
+    ocupadas: dict[int, set[int]] = {r["id"]: set() for r in racks}
+    for e in equipos:
+        if e["rack_id"] in ocupadas:
+            ocupadas[e["rack_id"]].update(range(e["rack_u"], e["rack_u"] + e["alto_u"]))
+    paneles: list[dict[str, Any]] = []
+    pendientes = []
+    for c in cables:
+        alto = _alto_panel(c["hilos"])
+        f = filas.get(c["id"])
+        if f and f["rack_id"] in por_rack:
+            r, rango_u = por_rack[f["rack_id"]], set(range(f["rack_u"], f["rack_u"] + alto))
+            if f["rack_u"] + alto - 1 <= r["unidades"] and not rango_u & ocupadas[r["id"]]:
+                ocupadas[r["id"]] |= rango_u
+                paneles.append({"cable_id": c["id"], "nombre": c["nombre"], "rack_id": r["id"], "rack_u": f["rack_u"], "alto_u": alto, "hilos": c["hilos"]})
+                continue
+        pendientes.append((c, alto, f))
+    primero = racks[0]
+    for c, alto, f in pendientes:
+        ocupada = ocupadas[primero["id"]]
+        libre = lambda u: u >= 1 and u + alto - 1 <= primero["unidades"] and not any(x in ocupada for x in range(u, u + alto))
+        u = max(ocupada, default=0) + 1 if ocupada else primero["unidades"] + 1            # an empty rack: at the top; otherwise just above the highest thing
+        while u + alto - 1 <= primero["unidades"] and not libre(u):
+            u += 1
+        if not libre(u):
+            u = primero["unidades"] - alto + 1
+            while u >= 1 and not libre(u):
+                u -= 1
+        if u < 1:
+            continue                                                                                 # the rack is full: the panel is not drawn
+        ocupada.update(range(u, u + alto))
+        paneles.append({"cable_id": c["id"], "nombre": c["nombre"], "rack_id": primero["id"], "rack_u": u, "alto_u": alto, "hilos": c["hilos"]})
+        if guardar:
+            if f:
+                con.execute("UPDATE redes.nodo_paneles SET rack_id = %s, rack_u = %s, alto_u = %s, actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE id = %s", (primero["id"], u, alto, actor_id, f["id"]))
+            else:
+                con.execute("INSERT INTO redes.nodo_paneles (nodo_id, cable_id, rack_id, rack_u, alto_u, actualizado_por) VALUES (%s, %s, %s, %s, %s, %s)", (n["id"], c["id"], primero["id"], u, alto, actor_id))
+    return paneles
 
 
 def leer(con: Any, actor: dict[str, Any], *, nodo_id: int) -> dict[str, Any]:
@@ -109,12 +169,15 @@ def leer(con: Any, actor: dict[str, Any], *, nodo_id: int) -> dict[str, Any]:
             repositorio.registrar(con, actor["id"], "nodo_rack", fila["id"], "crear", {"nombre": [None, "Rack 1"], "unidades": [None, UNIDADES_POR_OMISION]}, proyecto_id=n["proyecto_id"])
         racks = _racks(con, n["id"])
     equipos = _equipos(con, n["id"])
+    editor = proyectos.puede_editar(con, actor, n["proyecto_id"])
+    with con.transaction():
+        paneles = _paneles(con, n, racks, equipos, guardar=editor, actor_id=actor["id"])
     for r in racks:
         r["equipos"] = [e for e in equipos if e["rack_id"] == r["id"]]
-        ocupadas = {u for e in r["equipos"] for u in range(e["rack_u"], e["rack_u"] + e["alto_u"])}
+        ocupadas = {u for e in r["equipos"] for u in range(e["rack_u"], e["rack_u"] + e["alto_u"])} | {u for p in paneles if p["rack_id"] == r["id"] for u in range(p["rack_u"], p["rack_u"] + p["alto_u"])}
         r["libres_u"] = r["unidades"] - len(ocupadas)
     base = nodo_.leer(con, actor, nodo_id=n["id"])
-    return {"nodo": base["nodo"], "racks": racks, "sin_colocar": [e for e in equipos if e["rack_id"] is None], "enlaces": base["enlaces"], "cables": base["cables"], **catalogo(con, actor)}            # «cables»: those of the node (to the mufas); «tipos_cable»: the catalogue
+    return {"nodo": base["nodo"], "racks": racks, "paneles": paneles, "sin_colocar": [e for e in equipos if e["rack_id"] is None], "enlaces": base["enlaces"], "cables": base["cables"], **catalogo(con, actor)}            # «cables»: those of the node (to the mufas); «tipos_cable»: the catalogue
 
 
 def guardar_rack(con: Any, actor: dict[str, Any], *, nodo_id: int, rack_id: Any = None, nombre: Any = None, unidades: Any = None, eliminar: bool = False) -> dict[str, Any]:
@@ -138,6 +201,7 @@ def guardar_rack(con: Any, actor: dict[str, Any], *, nodo_id: int, rack_id: Any 
         if eliminar:
             for tabla, _e in TIPOS.values():
                 con.execute(f"UPDATE redes.{tabla} SET rack_id = NULL, rack_u = NULL, actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE rack_id = %s", (actor["id"], actual["id"]))
+            con.execute("UPDATE redes.nodo_paneles SET borrado_en = now(), actualizado_en = now(), actualizado_por = %s WHERE rack_id = %s AND borrado_en IS NULL", (actor["id"], actual["id"]))
             con.execute("UPDATE redes.nodo_racks SET borrado_en = now(), actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE id = %s", (actor["id"], actual["id"]))
             repositorio.registrar(con, actor["id"], "nodo_rack", actual["id"], "eliminar", {"nombre": [actual["nombre"], None]}, proyecto_id=n["proyecto_id"])
             return leer(con, actor, nodo_id=n["id"])
@@ -150,7 +214,7 @@ def guardar_rack(con: Any, actor: dict[str, Any], *, nodo_id: int, rack_id: Any 
             valores["nombre"] = limpio
         if unidades not in (None, ""):
             nuevas = _unidades(unidades)
-            tope = max((e["rack_u"] + e["alto_u"] - 1 for e in _equipos(con, n["id"]) if e["rack_id"] == actual["id"]), default=0)
+            tope = max((e["rack_u"] + e["alto_u"] - 1 for e in _equipos(con, n["id"]) if e["rack_id"] == actual["id"]), default=0)            # (a panel that no longer fits goes to another place by itself)
             if nuevas < tope:
                 raise DatosInvalidos({"rack": f"hay equipos hasta la U{tope}: el rack no puede tener menos de {tope} U"})
             valores["unidades"] = nuevas
@@ -172,10 +236,12 @@ def _unidades(valor: Any) -> int:
 
 # --------------------------------------------------------------------------- equipos en el rack
 def _verificar_lugar(con: Any, n: dict[str, Any], rack: dict[str, Any], u: int, alto: int, excepto: tuple[str, int] | None = None) -> None:
-    """The equipment fits in the rack (U `u` is its lowest unit) and does not step on another one."""
+    """The equipment (or the panel of a cable: `excepto` = ("panel", cable id)) fits in the rack (U `u` is its lowest unit) and does not step on another one or on a panel of fibres."""
     if u < 1 or u + alto - 1 > rack["unidades"]:
         raise DatosInvalidos({"rack": f"no cabe: {rack['nombre']} tiene {rack['unidades']} U y el equipo ocupa de la U{u} a la U{u + alto - 1}"})
-    for e in _equipos(con, n["id"]):
+    equipos = _equipos(con, n["id"])
+    panel = [{"tipo": "panel", "id": p["cable_id"], "nombre": p["nombre"], "rack_id": p["rack_id"], "rack_u": p["rack_u"], "alto_u": p["alto_u"]} for p in _paneles(con, n, _racks(con, n["id"]), equipos)]
+    for e in equipos + panel:
         if e["rack_id"] != rack["id"] or (excepto and (e["tipo"], e["id"]) == excepto):
             continue
         if u <= e["rack_u"] + e["alto_u"] - 1 and e["rack_u"] <= u + alto - 1:
@@ -260,6 +326,7 @@ def colocar_todo(con: Any, actor: dict[str, Any], *, nodo_id: int, rack_id: Any 
         rack = _rack_de(con, n, rack_id) if rack_id not in (None, "", 0) else racks[0]
         equipos = _equipos(con, n["id"])
         ocupadas = {u for e in equipos if e["rack_id"] == rack["id"] for u in range(e["rack_u"], e["rack_u"] + e["alto_u"])}
+        ocupadas |= {u for p in _paneles(con, n, racks, equipos) if p["rack_id"] == rack["id"] for u in range(p["rack_u"], p["rack_u"] + p["alto_u"])}
         for e in [x for x in equipos if x["rack_id"] is None]:
             u = next((c for c in range(1, rack["unidades"] - e["alto_u"] + 2) if not any(k in ocupadas for k in range(c, c + e["alto_u"]))), None)
             if u is None:
@@ -271,6 +338,74 @@ def colocar_todo(con: Any, actor: dict[str, Any], *, nodo_id: int, rack_id: Any 
     r = leer(con, actor, nodo_id=n["id"])
     r["sin_cupo"] = sin_cupo
     return r
+
+
+def ajustar_equipo(con: Any, actor: dict[str, Any], *, nodo_id: int, tipo: str, equipo_id: int, alto_u: Any = None, columnas: Any = None, filas: Any = None, automatica: bool = False) -> dict[str, Any]:
+    """Makes an ODF / OLT taller or shorter (`alto_u`: 1 to 12 U; in the rack it must fit where it is) and/or sets how its ports are laid out: `columnas` × `filas` (they must cover the ports
+    and leave no empty row; with only one of them the other is worked out) or `automatica` (the rack lays them out by itself)."""
+    if tipo not in TIPOS:
+        raise DatosInvalidos({"equipo": "el equipo es un ODF o una OLT"})
+    tabla, etiqueta = TIPOS[tipo]
+    n = nodo_._nodo(con, actor, nodo_id, editar=True)
+    with con.transaction():
+        actual = con.execute(f"SELECT * FROM redes.{tabla} WHERE id = %s AND nodo_id = %s AND borrado_en IS NULL FOR UPDATE", (int(equipo_id or 0), n["id"])).fetchone()
+        if actual is None:
+            raise NoEncontrado(f"El {etiqueta} ya no existe en este nodo")
+        valores: dict[str, Any] = {}
+        cambio: dict[str, Any] = {}
+        if alto_u not in (None, ""):
+            try:
+                alto = int(alto_u)
+            except (TypeError, ValueError):
+                raise DatosInvalidos({"alto": "el alto son las U que ocupa: un número"}) from None
+            if not 1 <= alto <= 12:
+                raise DatosInvalidos({"alto": "un equipo ocupa de 1 a 12 U"})
+            if alto != actual["alto_u"]:
+                if actual["rack_id"] is not None:
+                    _verificar_lugar(con, n, _rack_de(con, n, actual["rack_id"]), actual["rack_u"], alto, excepto=(tipo, actual["id"]))
+                valores["alto_u"] = alto
+                cambio["alto"] = [f"{actual['alto_u']} U", f"{alto} U"]
+        if automatica:
+            valores.update(columnas=None, filas=None, disp_manual=False)
+            cambio["puertos"] = ["a mano", "automático"]
+        elif columnas not in (None, "", 0, "0") or filas not in (None, "", 0, "0"):
+            d = nodo_._disposicion(columnas, filas, actual["puertos"])
+            if not nodo_._disposicion_cubre(d["columnas"], d["filas"], actual["puertos"]):
+                c, f = d["columnas"], d["filas"]
+                raise DatosInvalidos({etiqueta: f"{c} × {f} " + (f"son {c * f} lugares: no alcanzan para los {actual['puertos']} puertos" if c * f < actual["puertos"]
+                                                                  else f"deja una fila vacía: con {c} columnas los {actual['puertos']} puertos caben en {-(-actual['puertos'] // c)} filas")})
+            valores.update(columnas=d["columnas"], filas=d["filas"], disp_manual=True)
+            cambio["puertos"] = [None, f"{d['columnas']} × {d['filas']}"]
+        if valores:
+            repositorio.actualizar(con, tabla, actual["id"], actual["version"], valores, actor["id"])
+            repositorio.registrar(con, actor["id"], tabla[:-1], actual["id"], "editar", cambio, proyecto_id=n["proyecto_id"])
+    return leer(con, actor, nodo_id=n["id"])
+
+
+def colocar_panel(con: Any, actor: dict[str, Any], *, nodo_id: int, cable_id: int, rack_id: Any = None, u: Any = None) -> dict[str, Any]:
+    """Moves the panel of fibres of a cable of the node to the U `u` (its lowest unit) of a rack. Without `u` it goes back to the automatic place. It never steps on an equipment or another panel."""
+    n = nodo_._nodo(con, actor, nodo_id, editar=True)
+    cable = next((c for c in _cables_del_nodo(con, n["id"]) if c["id"] == int(cable_id or 0)), None)
+    if cable is None:
+        raise NoEncontrado("El cable ya no es de este nodo")
+    with con.transaction():
+        previo = con.execute("SELECT id, rack_id, rack_u FROM redes.nodo_paneles WHERE nodo_id = %s AND cable_id = %s AND borrado_en IS NULL FOR UPDATE", (n["id"], cable["id"])).fetchone()
+        if u in (None, ""):
+            if previo:
+                con.execute("UPDATE redes.nodo_paneles SET borrado_en = now(), actualizado_en = now(), actualizado_por = %s WHERE id = %s", (actor["id"], previo["id"]))
+        else:
+            try:
+                u = int(u)
+            except (TypeError, ValueError):
+                raise DatosInvalidos({"rack": "la U es un número"}) from None
+            rack, alto = _rack_de(con, n, rack_id), _alto_panel(cable["hilos"])
+            _verificar_lugar(con, n, rack, u, alto, excepto=("panel", cable["id"]))
+            if previo:
+                con.execute("UPDATE redes.nodo_paneles SET rack_id = %s, rack_u = %s, alto_u = %s, actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE id = %s", (rack["id"], u, alto, actor["id"], previo["id"]))
+            else:
+                con.execute("INSERT INTO redes.nodo_paneles (nodo_id, cable_id, rack_id, rack_u, alto_u, actualizado_por) VALUES (%s, %s, %s, %s, %s, %s)", (n["id"], cable["id"], rack["id"], u, alto, actor["id"]))
+            repositorio.registrar(con, actor["id"], "nodo_panel", cable["id"], "editar", {"panel": [f"U{previo['rack_u']}" if previo else "automático", f"{rack['nombre']} U{u}"]}, proyecto_id=n["proyecto_id"])
+    return leer(con, actor, nodo_id=n["id"])
 
 
 # --------------------------------------------------------------------------- conectar y desconectar de varios en varios

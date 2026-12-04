@@ -20,8 +20,6 @@
                cable: null, cx: null, hoverCx: null };                                       // cable: the type of cable chosen for the next connections (null = automatic); cx: a connection being dragged
   const TIA = ["#1f5fd1", "#f28c28", "#2e9d4a", "#8b5a2b", "#8c8c8c", "#ffffff", "#e53935", "#111111", "#f7d117", "#7e3fbf", "#f06ba8", "#2ec4d6"];
   
-  function preferencia(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function guardarPreferencia(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch (e) { /* not remembered */ } }
   const puedeEditar = () => !!(rk.datos && rk.datos.nodo && rk.datos.nodo.puede_editar);
   const rackActual = () => (rk.datos ? rk.datos.racks.find((r) => r.id === rk.rackId) || rk.datos.racks[0] || null : null);
   const estado = (t, tipo) => { const e = $("rk-estado"); if (e) { e.textContent = t || ""; e.className = `vp-estado${tipo === "error" ? " error" : ""}`; } };
@@ -80,7 +78,7 @@
   function rejilla(e, ancho, alto) {
     const olt = e.tipo === "olt", x0 = olt ? 120 : 86, x1 = olt ? ancho - 112 : ancho - 26, y0 = 7, y1 = alto - 7;
     let { columnas, filas } = disposicion(e);
-    if (!olt) {                                                                                      // an ODF: the rows that make the biggest square-ish cell (a 72-port panel of 2 U is 18 × 4, not 12 × 8), so the numbers can be read
+    if (!olt && !e.disp_manual) {                                                                    // an ODF laid out by the rack: the rows that make the biggest square-ish cell (a 72-port panel of 2 U is 18 × 4, not 12 × 8), so the numbers can be read
       let mejor = 0;
       for (let r = 1; r <= Math.min(e.puertos, 12); r++) { const c = Math.ceil(e.puertos / r), lado = Math.min((x1 - x0) / c, (y1 - y0) / r); if (lado > mejor + 0.01) { mejor = lado; filas = r; columnas = c; } }
     }
@@ -139,6 +137,7 @@
     return s;
   }
 
+  const rejillaDe = (e) => rejilla(e, ANCHO_EQ, e.alto_u * UH - 2);
   const placa = (e, ancho, alto, op) => (e.tipo === "olt" ? placaOlt(e, ancho, alto, op) : placaOdf(e, ancho, alto, op));
   const defs = `<defs>
     <linearGradient id="rk-odf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6ebf1"/><stop offset="1" stop-color="#c3cad5"/></linearGradient>
@@ -183,30 +182,20 @@
   }
 
   // ------------------------------------------------------------------ los cables del nodo hacia las mufas: un panel de hilos DENTRO del rack, y las conexiones
-  /** The fibres of each cable of the node, each cable as a panel of the rack: it goes just above the highest equipment. Only in the first rack of the node. */
+  /** The fibres of each cable of the node, each cable as a panel of the rack: the server says in which U (`datos.paneles`: saved, or just above the highest equipment). */
   function tarjetasDeCables(r) {
     const d = rk.datos;
-    if (!d || !r || !d.racks.length || d.racks[0].id !== r.id) return [];
-    const ocupada = new Set();
-    r.equipos.forEach((e) => { for (let u = e.rack_u; u < e.rack_u + e.alto_u; u++) ocupada.add(u); });
-    const cajas = [];
-    d.cables.forEach((c) => {
-      const n = c.fibras.length, alto_u = n <= 24 ? 1 : n <= 96 ? 2 : n <= 192 ? 3 : 4;
-      const cabe = (arriba) => { if (arriba > r.unidades) return false; for (let x = arriba; x > arriba - alto_u; x--) if (x < 1 || ocupada.has(x)) return false; return true; };
-      const guardada = Number(preferencia(`rack-cable-${c.id}`));                                     // where the person put it (kept in this browser)
-      let u = guardada >= alto_u && cabe(guardada + alto_u - 1) ? guardada + alto_u - 1 : Math.max(0, ...ocupada) + alto_u;     // otherwise just above the highest thing of the rack...
-      while (u <= r.unidades && !cabe(u)) u++;
-      if (u > r.unidades) { u = r.unidades; while (u - alto_u + 1 >= 1 && !cabe(u)) u--; }           // ...or the highest free place if there is no room up there
-      if (u - alto_u + 1 < 1) return;                                                                // no room: the panel is not drawn (the rack is full)
-      for (let x = u; x > u - alto_u; x--) ocupada.add(x);
-      const rack_u = u - alto_u + 1, caja = { cable: c, rack_u, alto_u, x: REGLA + RIEL, y: yDeU(r, rack_u, alto_u) + 1, w: ANCHO_EQ, h: alto_u * UH - 2 };
+    if (!d || !r) return [];
+    return (d.paneles || []).filter((p) => p.rack_id === r.id).map((p) => {
+      const c = d.cables.find((x) => x.id === p.cable_id);
+      if (!c) return null;
+      const n = c.fibras.length, caja = { cable: c, rack_u: p.rack_u, alto_u: p.alto_u, x: REGLA + RIEL, y: yDeU(r, p.rack_u, p.alto_u) + 1, w: ANCHO_EQ, h: p.alto_u * UH - 2 };
       const x0 = 130, x1 = caja.w - 26, y0 = 7, y1 = caja.h - 7;
       let filas = 1, columnas = n, mejor = 0;
       for (let f = 1; f <= Math.min(n, 12); f++) { const cs = Math.ceil(n / f), lado = Math.min((x1 - x0) / cs, (y1 - y0) / f); if (lado > mejor + 0.01) { mejor = lado; filas = f; columnas = cs; } }
       caja.g = { x0, y0, columnas, filas, cw: (x1 - x0) / columnas, ch: (y1 - y0) / filas };
-      cajas.push(caja);
-    });
-    return cajas;
+      return caja;
+    }).filter(Boolean);
   }
   const centroHilo = (caja, numero) => {
     const i = caja.cable.fibras.findIndex((f) => f.numero === numero), g = caja.g;
@@ -296,8 +285,12 @@
   function ajustar() {
     const r = rackActual(), caja = $("rk-lienzo").getBoundingClientRect();
     if (!r || !caja.width) return;
-    const ocupadas = [...r.equipos, ...tarjetasDeCables(r)].map((e) => e.rack_u + e.alto_u - 1), arriba = Math.min(r.unidades, Math.max(8, ...ocupadas, 6) + 3);
-    const alto = (arriba * UH + MARGEN * 2), k = Math.max(K_MIN, Math.min(1.2, (caja.height - 20) / alto, (caja.width - 20) / anchoEscena()));
+    const calcular = (items) => {
+      const ocupadas = items.map((e) => e.rack_u + e.alto_u - 1), arriba = Math.min(r.unidades, Math.max(8, ...ocupadas, 6) + 3);
+      return { arriba, k: Math.max(K_MIN, Math.min(1.2, (caja.height - 20) / (arriba * UH + MARGEN * 2), (caja.width - 20) / anchoEscena())) };
+    };
+    let { arriba, k } = calcular([...r.equipos, ...tarjetasDeCables(r)]);
+    if (k < K_BLOQUE) ({ arriba, k } = calcular(r.equipos));                            // a panel far from the equipment would leave everything too small to see the ports: the view fits the equipment
     rk.vista = { k, x: (caja.width - anchoEscena() * k) / 2, y: 10 - (r.unidades - arriba) * UH * k };
     nivel = nivelDe(k);
     pintar();
@@ -389,13 +382,12 @@
       else if (a && a.info.equipo_en_rack && a.info.tipo !== "cable") elegir(a.info.tipo, a.info.equipo_id);
       return;
     }
-    if (a.info.tipo === "cable") {                                                                  // a panel of fibres: its place is kept in this browser; dropped on the left list it goes back to the automatic one
+    if (a.info.tipo === "cable") {                                                                  // a panel of fibres: its place is saved by the server; dropped on the left list it goes back to the automatic one
       const d = destino(a.r, a.info.alto, { tipo: "cable", id: a.info.equipo_id }, ev.clientX, ev.clientY);
-      if (a.fuera) guardarPreferencia(`rack-cable-${a.info.equipo_id}`, null);
-      else if (!d.dentro) return;
-      else if (!d.libre) { estado(d.choca ? `La U${d.u} ya la ocupa «${d.choca}»` : "No cabe ahí", "error"); return; }
-      else guardarPreferencia(`rack-cable-${a.info.equipo_id}`, d.u);
-      pintar();
+      if (!a.fuera && !d.dentro) return;
+      if (!a.fuera && !d.libre) { estado(d.choca ? `La U${d.u} ya la ocupa «${d.choca}»` : "No cabe ahí", "error"); return; }
+      const x = await llamar("colocar_panel", { nodo_id: rk.nodoId, cable_id: a.info.equipo_id, ...(a.fuera ? {} : { rack_id: a.r.id, u: d.u }) });
+      if (x) aplicar(x);
       return;
     }
     if (a.fuera) { await quitar(a.info.tipo, a.info.equipo_id); return; }
@@ -565,8 +557,10 @@
       const usados = [...conexiones(e).entries()].sort((a, b) => a[0] - b[0]);
       caja.innerHTML = `<h3>${esc(e.nombre)}</h3><p class="nota">${e.tipo.toUpperCase()} · ${esc(e.modelo || "sin modelo")}</p>
         <dl><dt>Lugar</dt><dd>${e.rack_id ? `${esc((rk.datos.racks.find((x) => x.id === e.rack_id) || {}).nombre || "")} · U${e.rack_u}${e.alto_u > 1 ? `-U${e.rack_u + e.alto_u - 1}` : ""}` : "Sin colocar"}</dd>
-          <dt>Puertos</dt><dd>${e.puertos} · ${e.ocupados} en uso · ${e.libres} libres</dd></dl>
-        ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="editar">Nombre y puertos…</button>${e.rack_id ? '<button type="button" class="btn btn-chico" data-rk-accion="quitar">Sacar del rack</button>' : ""}
+          <dt>Puertos</dt><dd>${e.puertos} · ${e.ocupados} en uso · ${e.libres} libres</dd>
+          <dt>Disposición</dt><dd>${rejillaDe(e).columnas} columnas × ${rejillaDe(e).filas} filas${e.disp_manual ? "" : " (automática)"} · ${e.alto_u} U</dd></dl>
+        ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="editar">Nombre, tamaño y puertos…</button>
+          <button type="button" class="btn btn-chico" data-rk-accion="mas-alto" title="Una U más alto: los puertos se separan">＋ U</button><button type="button" class="btn btn-chico" data-rk-accion="menos-alto" title="Una U menos">− U</button>${e.rack_id ? '<button type="button" class="btn btn-chico" data-rk-accion="quitar">Sacar del rack</button>' : ""}
           <button type="button" class="btn btn-chico peligro" data-rk-accion="eliminar">Eliminar equipo</button></div>` : ""}
         <h4>Conexiones</h4>${usados.length ? `<ul class="rk-conex">${usados.map(([n, t]) => `<li><b>${n}</b> ${esc(t)}</li>`).join("")}</ul>` : '<p class="nota">Sin conexiones todavía.</p>'}`;
       return;
@@ -580,7 +574,10 @@
 
   async function accion(nombre) {
     const e = rk.sel ? equipoDe(rk.sel.tipo, rk.sel.id) : null, r = rackActual();
-    if (nombre === "quitar-conexion" && rk.sel && rk.sel.tipo === "conexion") await quitarConexion(rk.sel.id);
+    if ((nombre === "mas-alto" || nombre === "menos-alto") && e) {
+      const x = await llamar("ajustar_equipo", { nodo_id: rk.nodoId, tipo: e.tipo, equipo_id: e.id, alto_u: e.alto_u + (nombre === "mas-alto" ? 1 : -1) });
+      if (x) aplicar(x, true);
+    } else if (nombre === "quitar-conexion" && rk.sel && rk.sel.tipo === "conexion") await quitarConexion(rk.sel.id);
     else if (nombre === "quitar" && e) await quitar(e.tipo, e.id);
     else if (nombre === "editar" && e && window.Nodo && window.Nodo.editarElemento) window.Nodo.editarElemento(e.tipo, e.id);
     else if (nombre === "eliminar" && e) {
@@ -741,5 +738,5 @@
     }
   }
 
-  window.Rack = { abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
+  window.Rack = { abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, detalle: (tipo, id) => { const e = equipoDe(tipo, id); return e ? { ...e, ...(({ columnas, filas }) => ({ columnas_ef: columnas, filas_ef: filas }))(rejillaDe(e)) } : null; }, aplicar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
 })();

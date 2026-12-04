@@ -73,7 +73,8 @@
   // ------------------------------------------------------------------ ODF / OLT: crear, cambiar, eliminar
   function pedirElemento(tipo, id) {
     if (!puedeEditar()) return;
-    const d = nd.datos, actual = id ? (tipo === "odf" ? d.odfs : d.olts).find((x) => x.id === id) : null;
+    const d = nd.datos, base = id ? (tipo === "odf" ? d.odfs : d.olts).find((x) => x.id === id) : null, det = id && window.Rack ? window.Rack.detalle(tipo, id) : null;
+    const actual = base && det ? { ...base, alto_u: det.alto_u, columnas: det.disp_manual ? det.columnas : det.columnas_ef, filas: det.disp_manual ? det.filas : det.filas_ef, manual: !!det.disp_manual } : base;
     nd.elem = { tipo, id: actual ? actual.id : null, auto: false, imagen: null, quitarImagen: false, actual };
     const f = $("nd-elem-form");
     $("nd-elem-titulo").textContent = actual ? `${tipo === "odf" ? "ODF" : "OLT"} ${actual.nombre}` : tipo === "odf" ? "Nuevo ODF" : "Nueva OLT";
@@ -81,14 +82,16 @@
     f.elements.nombre.placeholder = tipo === "odf" ? `ODF ${d.odfs.length + 1}` : `OLT ${d.olts.length + 1}`;
     f.elements.puertos.value = actual ? actual.puertos : tipo === "odf" ? 24 : 16;
     $("nd-elem-etiqueta").textContent = tipo === "odf" ? "Puertos del ODF" : "Hilos de la OLT";
-    $("nd-elem-odf").hidden = tipo !== "odf";
-    if (tipo === "odf") {
-      const n = Number(f.elements.puertos.value), c = actual ? actual.columnas : Math.min(n, 12);
+    $("nd-elem-odf").hidden = !actual;                                                                // the layout of the ports (ODF and OLT) is set on an equipment that exists
+    $("nd-elem-alto-caja").hidden = !actual || actual.alto_u == null;
+    f.elements.alto.value = actual && actual.alto_u != null ? actual.alto_u : "";
+    if (actual) {
+      const n = Number(f.elements.puertos.value), c = actual.columnas || Math.min(n, 12);
       f.elements.columnas.value = c;
-      f.elements.filas.value = actual ? actual.filas : Math.ceil(n / c);
-      $("nd-elem-foto-grupo").hidden = !(actual && actual.tiene_imagen);
+      f.elements.filas.value = actual.filas || Math.ceil(n / c);
+      $("nd-elem-foto-grupo").hidden = !(tipo === "odf" && actual.tiene_imagen);
       $("nd-elem-foto-vista").hidden = true;
-      if (actual && actual.tiene_imagen) foto(actual).then((url) => { if (url && nd.elem && nd.elem.id === actual.id && !nd.elem.quitarImagen && !nd.elem.imagen) { $("nd-elem-foto-vista").querySelector("img").src = url; $("nd-elem-foto-vista").hidden = false; } });
+      if (tipo === "odf" && actual.tiene_imagen) foto(actual).then((url) => { if (url && nd.elem && nd.elem.id === actual.id && !nd.elem.quitarImagen && !nd.elem.imagen) { $("nd-elem-foto-vista").querySelector("img").src = url; $("nd-elem-foto-vista").hidden = false; } });
       textoDisposicion();
     }
     $("nd-elem-eliminar").hidden = !actual;
@@ -99,19 +102,30 @@
 
   async function guardarElemento(ev) {
     ev.preventDefault();
-    const f = $("nd-elem-form"), e = nd.elem;
+    const f = $("nd-elem-form"), e = nd.elem, a = e.actual;
     const pedido = { nodo_id: nd.nodoId, nombre: f.elements.nombre.value, puertos: Number(f.elements.puertos.value) };
-    if (e.tipo === "odf") {                                                      // the layout only when the person changed it (or asked for the automatic one); the photo only when it changed
-      const c = Number(f.elements.columnas.value), fi = Number(f.elements.filas.value), a = e.actual;
-      if (e.auto) { pedido.columnas = 0; pedido.filas = 0; }
-      else if (!a ? (c !== Math.min(pedido.puertos, 12)) : (c !== a.columnas || fi !== a.filas || pedido.puertos !== a.puertos)) {
+    if (e.tipo === "odf" && e.quitarImagen) pedido.quitar_imagen = true;
+    // the layout of the ports and the height in U only when the person changed them (or asked for the automatic layout): they are saved by the rack
+    let ajuste = null;
+    if (a) {
+      const c = Number(f.elements.columnas.value), fi = Number(f.elements.filas.value), alto = Number(f.elements.alto.value);
+      const cambioLayout = e.auto ? !!a.manual : (c !== a.columnas || fi !== a.filas || (a.manual && pedido.puertos !== a.puertos));
+      ajuste = {};
+      if (e.auto) { if (a.manual) ajuste.automatica = true; }
+      else if (cambioLayout) {
         if (!textoDisposicion()) { $("nd-elem-error").textContent = $("nd-elem-disp").textContent; return; }
-        pedido.columnas = c; pedido.filas = fi;
+        ajuste.columnas = c; ajuste.filas = fi;
       }
-      if (e.quitarImagen) pedido.quitar_imagen = true;
+      if (alto && a.alto_u != null && alto !== a.alto_u) ajuste.alto_u = alto;
+      if (!Object.keys(ajuste).length) ajuste = null;
     }
     const r = await Redes.llamar(e.tipo === "odf" ? "guardar_odf_nodo" : "guardar_olt_nodo", { ...pedido, ...(e.id ? { [e.tipo === "odf" ? "odf_id" : "olt_id"]: e.id } : {}) });
     if (!r.ok) { $("nd-elem-error").textContent = errores(r); return; }
+    if (ajuste) {
+      const x = await Redes.llamar("ajustar_equipo", { nodo_id: nd.nodoId, tipo: e.tipo, equipo_id: e.id, ...ajuste });
+      if (!x.ok) { $("nd-elem-error").textContent = errores(x); aplicar(r); return; }
+      if (window.Rack) window.Rack.aplicar(x);
+    }
     $("modal-nd-elem").hidden = true;
     aplicar(r);
     mensaje(e.id ? "Cambios guardados" : `${e.tipo === "odf" ? "ODF" : "OLT"} creado`);
@@ -159,7 +173,7 @@
     const f0 = $("nd-elem-form");
     f0.elements.columnas.addEventListener("input", () => { const n = Number(f0.elements.puertos.value), c = Number(f0.elements.columnas.value); if (n && c) f0.elements.filas.value = Math.ceil(n / c); if (nd.elem) nd.elem.auto = false; textoDisposicion(); });
     f0.elements.filas.addEventListener("input", () => { const n = Number(f0.elements.puertos.value), r = Number(f0.elements.filas.value); if (n && r) f0.elements.columnas.value = Math.ceil(n / r); if (nd.elem) nd.elem.auto = false; textoDisposicion(); });
-    f0.elements.puertos.addEventListener("input", () => { if (nd.elem && nd.elem.tipo === "odf") { const n = Number(f0.elements.puertos.value), c = Number(f0.elements.columnas.value); if (n && c) f0.elements.filas.value = Math.ceil(n / c); textoDisposicion(); } });
+    f0.elements.puertos.addEventListener("input", () => { if (nd.elem) { const n = Number(f0.elements.puertos.value), c = Number(f0.elements.columnas.value); if (n && c) f0.elements.filas.value = Math.ceil(n / c); textoDisposicion(); } });
     $("nd-elem-auto").addEventListener("click", () => { const n = Number(f0.elements.puertos.value), c = Math.min(n || 12, 12); f0.elements.columnas.value = c; f0.elements.filas.value = Math.ceil((n || 12) / c); if (nd.elem) nd.elem.auto = true; textoDisposicion(); });
     $("nd-elem-foto-quitar").addEventListener("click", () => { if (!nd.elem) return; nd.elem.imagen = null; nd.elem.quitarImagen = !!(nd.elem.actual && nd.elem.actual.tiene_imagen); $("nd-elem-foto-vista").hidden = true; });
     $("nd-elem-eliminar").addEventListener("click", eliminarElemento);

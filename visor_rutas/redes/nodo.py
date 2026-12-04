@@ -158,8 +158,9 @@ def _guardar(con: Any, actor: dict[str, Any], tabla: str, etiqueta: str, columna
                 raise DatosInvalidos({etiqueta: f"el puerto {usado} está en uso: no puede tener menos de {usado} puertos"})
             valores["puertos"] = nuevo
             valores["estimado"] = False
-            if tabla == "nodo_odfs" and actual["columnas"] and not _disposicion_cubre(actual["columnas"], actual["filas"], nuevo):
+            if actual["columnas"] and not _disposicion_cubre(actual["columnas"], actual["filas"], nuevo):
                 valores["columnas"] = valores["filas"] = None                       # the layout no longer fits the new number of ports: the automatic one
+                valores["disp_manual"] = False
         if valores:
             antes, despues = repositorio.actualizar(con, tabla, actual["id"], actual["version"], valores, actor["id"])
             repositorio.registrar(con, actor["id"], tabla[:-1], actual["id"], "editar", repositorio.diferencias({k: antes[k] for k in valores}, {k: despues[k] for k in valores}), proyecto_id=n["proyecto_id"])

@@ -46,7 +46,7 @@ async def _recorrido(zona_):
         await _abrir(p, ids)
         # ---- the rack opens empty with its 42 U, the catalogue is on the left and the cables too
         assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length") == 0
-        assert await p.evaluar("document.querySelectorAll('#rk-catalogo .rk-modelo').length") == 18 and await p.evaluar("document.querySelectorAll('#rk-cables .rk-cable').length") == 5
+        assert await p.evaluar("document.querySelectorAll('#rk-catalogo .rk-modelo').length") == 16 and await p.evaluar("document.querySelectorAll('#rk-cables .rk-cable').length") == 5
         assert "Patch cord SC/APC" in await p.evaluar("document.getElementById('rk-cables').textContent") and "Rack 1" in await p.evaluar("document.getElementById('rk-prop').textContent")
         await p.evaluar("window.Rack._ajustar(); true")
         # ---- a model of the catalogue is dragged with the mouse onto U6: a new ODF of 48 ports, 2 U, in the database
@@ -56,7 +56,7 @@ async def _recorrido(zona_):
         await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
         assert [(e["tipo"], e["puertos"], e["rack_u"], e["alto_u"]) for e in _equipos(con)] == [("odf", 48, 6, 2)]
         assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-puerto]').length") == 48                 # the ports are drawn, each with its tooltip
-        assert await p.evaluar("document.getElementById('nd-resumen').textContent") == '1 ODF · 0 OLT · 0 enlaces'                # the node window follows (the same ODF)
+        await p.esperar("document.getElementById('nd-resumen').textContent === '1 ODF · 0 OLT · 0 enlaces'", 10)                # the node window follows (the same ODF)
         # ---- an OLT of 16 ports on U20; then it is moved to U30 by dragging the equipment itself
         olt = await p.evaluar("(() => { const c = [...document.querySelectorAll('#rk-catalogo .rk-modelo')].find((m) => m.textContent.includes('OLT 16 puertos PON 1U')); c.scrollIntoView({block: 'center'}); const b = c.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()")
         await p.evaluar("window.Rack._ajustar(); true")
@@ -254,17 +254,57 @@ async def _panel_de_hilos(zona_):
         info = await p.evaluar("""(() => { const c = window.Rack._st.datos.cables[0], t = document.querySelector('#rk-mundo [data-rk-tarjeta]'), m = t.getAttribute('transform').match(/translate\(([\d.]+),([\d.]+)\)/);
           return {x: Number(m[1]), y: Number(m[2]), hilos: t.querySelectorAll('[data-rk-hilo]').length, fibras: c.fibras.length, id: c.id}; })()""")
         assert info["x"] == 54 and info["hilos"] == info["fibras"] and 34 <= info["y"] < 34 + 42 * 40            # x = ruler + rail: the same column as the equipment
-        # it takes its U: an equipment cannot be dropped on it, and it can be moved (the place is kept in this browser)
+        # it takes its U: an equipment cannot be dropped on it, and it can be moved (the place is saved in the database)
         r = await p.evaluar("window.Rack._st.datos.racks[0]")
         assert await p.evaluar("window.Rack._destino(window.Rack._st.datos.racks[0], 1, null, ...(() => { const t = document.querySelector('#rk-mundo [data-rk-tarjeta]').getBoundingClientRect(); return [t.left + t.width / 2, t.top + t.height / 2]; })()).libre") is False
         await p.evaluar("window.Rack._ajustar(); true")
         t = await p.evaluar("(() => { const b = document.querySelector('#rk-mundo [data-rk-tarjeta] rect').getBoundingClientRect(); return {x: b.left + 30, y: b.top + b.height / 2}; })()")
         d = await p.evaluar(POSICION_U + "(25, 1)")
         await _arrastrar(p, t["x"], t["y"], d["x"], d["y"])
-        await p.esperar("localStorage.getItem('rack-cable-%d') !== null" % info["id"], 10)
-        assert int(await p.evaluar("localStorage.getItem('rack-cable-%d')" % info["id"])) >= 24
+        await p.esperar("window.Rack._st.datos.paneles[0].rack_u >= 24", 10)
+        fila = dict(con.execute("SELECT rack_u, alto_u FROM redes.nodo_paneles WHERE borrado_en IS NULL").fetchone())
+        assert fila["rack_u"] >= 24 and fila["rack_u"] == await p.evaluar("window.Rack._st.datos.paneles[0].rack_u")            # the place is in the database
         assert await p.errores() == []
 
 
 def test_the_cable_of_the_node_is_a_panel_of_fibres_inside_the_rack(zona):
     asyncio.run(_panel_de_hilos(zona))
+
+
+async def _mas_grande(zona_):
+    con, admin, proy, ids = zona_
+    nodo.guardar_olt(con, admin, nodo_id=ids["n"], nombre="OLT Granada", puertos=16)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+    async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+        await _abrir(p, ids)
+        await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
+        olt_id = rack.leer(con, admin, nodo_id=ids["n"])["racks"][0]["equipos"][0]["id"]
+        # with «+ U» the equipment gets one U taller (and the ports spread out); «− U» goes back
+        await p.evaluar("window.Rack._elegir('olt', %d); true" % olt_id)
+        await p.evaluar("document.querySelector('[data-rk-accion=\"mas-alto\"]').click(); true")
+        await p.esperar("window.Rack._st.datos.racks[0].equipos[0].alto_u === 2", 10)
+        assert con.execute("SELECT alto_u FROM redes.nodo_olts WHERE borrado_en IS NULL").fetchone()["alto_u"] == 2
+        assert "2 U" in await p.evaluar("document.getElementById('rk-prop').textContent")
+        # the window of the equipment sets the height and the columns × rows of the ports (6 × 3 = 18 places for 16 ports)
+        await p.evaluar("document.querySelector('[data-rk-accion=\"editar\"]').click(); true")
+        await p.esperar("!document.getElementById('modal-nd-elem').hidden && !document.getElementById('nd-elem-odf').hidden", 5)
+        assert await p.evaluar("document.getElementById('nd-elem-form').elements.alto.value") == "2"
+        await p.evaluar("""(() => { const f = document.getElementById('nd-elem-form'); f.elements.alto.value = '3'; f.elements.columnas.value = '4'; f.elements.columnas.dispatchEvent(new Event('input')); return true; })()""")
+        assert await p.evaluar("document.getElementById('nd-elem-form').elements.filas.value") == "4"
+        await p.evaluar("document.getElementById('nd-elem-form').requestSubmit(); true")
+        await p.esperar("document.getElementById('modal-nd-elem').hidden", 10)
+        await p.esperar("window.Rack._st.datos.racks[0].equipos[0].columnas === 4", 10)
+        fila = dict(con.execute("SELECT alto_u, columnas, filas, disp_manual FROM redes.nodo_olts WHERE borrado_en IS NULL").fetchone())
+        assert fila == {"alto_u": 3, "columnas": 4, "filas": 4, "disp_manual": True}
+        # the ports are drawn in those 4 columns (the second row starts under the first one)
+        xs = await p.evaluar("(() => { const r = [...document.querySelectorAll('#rk-mundo [data-rk-equipo] [data-rk-puerto] rect:first-of-type')]; return [...new Set(r.map((x) => Math.round(Number(x.getAttribute('x')))))].length; })()")
+        assert xs == 4
+        # the automatic layout again
+        await p.evaluar("document.querySelector('[data-rk-accion=\"editar\"]').click(); true")
+        await p.evaluar("document.getElementById('nd-elem-auto').click(); document.getElementById('nd-elem-form').requestSubmit(); true")
+        await p.esperar("window.Rack._st.datos.racks[0].equipos[0].disp_manual === false", 10)
+        assert await p.errores() == []
+
+
+def test_an_equipment_is_made_taller_and_its_ports_are_laid_out_from_the_window(zona):
+    asyncio.run(_mas_grande(zona))

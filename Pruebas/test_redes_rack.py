@@ -40,7 +40,7 @@ def test_the_catalogue_has_the_standard_models_and_the_four_cable_types(con_rede
     cat = rack.catalogo(con_redes, admin)
     odf = {(m["puertos"], m["alto_u"]) for m in cat["modelos"] if m["tipo"] == "odf"}
     olt = {(m["puertos"], m["alto_u"]) for m in cat["modelos"] if m["tipo"] == "olt"}
-    assert odf == {(p, u) for p in (12, 24, 48, 72, 96) for u in (1, 2)} and olt == {(p, u) for p in (4, 8, 16, 32) for u in (1, 2)}
+    assert odf == {(p, u) for p in (12, 24, 48, 72, 96) for u in (1, 2)} - {(72, 1), (96, 1)} and olt == {(p, u) for p in (4, 8, 16, 32) for u in (1, 2)}
     assert [c["clave"] for c in cat["tipos_cable"]] == ["sc_apc", "sc_upc", "lc", "multihilo"] and _cable(cat, "sc_apc")["color"] == "#2e9d4a"
     assert all(m["es_base"] and m["columnas"] and m["filas"] and m["columnas"] * m["filas"] >= m["puertos"] for m in cat["modelos"])
     assert api.METODOS["rack_catalogo"] is rack.catalogo and {"rack", "guardar_rack", "colocar_equipo", "quitar_equipo", "colocar_todo_rack", "conectar_rango", "desconectar_rango"} <= set(api.METODOS)
@@ -50,14 +50,14 @@ def test_the_catalogue_has_the_standard_models_and_the_four_cable_types(con_rede
 def test_a_node_gets_an_empty_rack_of_42_u_and_equipment_is_dragged_into_it_from_the_catalogue(zona):
     con, admin, p, ids = zona
     r = rack.leer(con, admin, nodo_id=ids["n"])
-    assert [(x["nombre"], x["unidades"], x["equipos"], x["libres_u"]) for x in r["racks"]] == [("Rack 1", 42, [], 42)] and r["sin_colocar"] == []
+    assert [(x["nombre"], x["unidades"], x["equipos"], x["libres_u"]) for x in r["racks"]] == [("Rack 1", 42, [], 40)] and r["sin_colocar"] == []                # (the 2 U of the panel of the cable «Troncal»)
     rid = r["racks"][0]["id"]
     odf48, olt16 = _modelo(r, "odf", 48, 2), _modelo(r, "olt", 16, 1)
-    r = rack.colocar_equipo(con, admin, nodo_id=ids["n"], rack_id=rid, u=40, tipo="odf", modelo_id=odf48["id"])               # 2 U: U40 and U41
+    r = rack.colocar_equipo(con, admin, nodo_id=ids["n"], rack_id=rid, u=30, tipo="odf", modelo_id=odf48["id"])               # 2 U: U30 and U31
     r = rack.colocar_equipo(con, admin, nodo_id=ids["n"], rack_id=rid, u=10, tipo="olt", modelo_id=olt16["id"], nombre="OLT Granada")
     equipos = {e["nombre"]: e for e in r["racks"][0]["equipos"]}
-    assert equipos["ODF 1"]["puertos"] == 48 and (equipos["ODF 1"]["rack_u"], equipos["ODF 1"]["alto_u"], equipos["ODF 1"]["modelo"]) == (40, 2, "ODF 48 puertos 2U")
-    assert (equipos["OLT Granada"]["puertos"], equipos["OLT Granada"]["rack_u"]) == (16, 10) and r["racks"][0]["libres_u"] == 42 - 3
+    assert equipos["ODF 1"]["puertos"] == 48 and (equipos["ODF 1"]["rack_u"], equipos["ODF 1"]["alto_u"], equipos["ODF 1"]["modelo"]) == (30, 2, "ODF 48 puertos 2U")
+    assert (equipos["OLT Granada"]["puertos"], equipos["OLT Granada"]["rack_u"]) == (16, 10) and r["racks"][0]["libres_u"] == 42 - 3 - 2
     odf = next(o for o in nodo.leer(con, admin, nodo_id=ids["n"])["odfs"] if o["nombre"] == "ODF 1")
     assert odf["puertos"] == 48 and odf["columnas"] == 12                                                                      # it is a normal ODF of the node, with the layout of its model
     # the model decides the size; it does not leave the rack, does not step on another one and a second one with the same name is refused
@@ -250,3 +250,66 @@ def test_the_history_records_who_placed_and_connected_and_a_viewer_cannot(zona):
     rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "olt", "id": olt["id"], "puertos": "1-2"}, b={"tipo": "odf", "id": odf["id"], "puertos": "1-2"})
     acciones = {(f["entidad"], f["accion"]) for f in con.execute("SELECT entidad, accion FROM redes.historial").fetchall()}
     assert {("nodo_rack", "crear"), ("nodo_odf", "crear"), ("nodo_olt", "crear"), ("nodo_enlace", "crear")} <= acciones
+
+
+# --------------------------------------------------------------------------- los paneles de hilos de los cables del nodo
+def test_the_cable_of_the_node_is_a_panel_in_the_rack_that_keeps_its_place_and_nothing_steps_on_it(zona):
+    con, admin, p, ids = zona
+    r = rack.leer(con, admin, nodo_id=ids["n"])
+    rid = r["racks"][0]["id"]
+    (panel,) = r["paneles"]
+    assert (panel["nombre"], panel["rack_id"], panel["alto_u"], panel["rack_u"]) == ("Troncal", rid, 2, 41)                       # an empty rack: at the top
+    assert con.execute("SELECT rack_u FROM redes.nodo_paneles WHERE borrado_en IS NULL").fetchone()["rack_u"] == 41                # saved the first time an editor reads it
+    # an equipment cannot be put on its U, and the panel does not jump when equipment is added
+    odf = _modelo(r, "odf", 24, 1)
+    with pytest.raises(DatosInvalidos, match="ya la ocupa «Troncal»"):
+        rack.colocar_equipo(con, admin, nodo_id=ids["n"], rack_id=rid, u=42, tipo="odf", modelo_id=odf["id"])
+    r = rack.colocar_equipo(con, admin, nodo_id=ids["n"], rack_id=rid, u=1, tipo="odf", modelo_id=odf["id"])
+    assert r["paneles"][0]["rack_u"] == 41
+    # it is moved to another U (the database keeps it) but not onto an equipment; without U it goes back to the automatic place
+    with pytest.raises(DatosInvalidos, match="ya la ocupa"):
+        rack.colocar_panel(con, admin, nodo_id=ids["n"], cable_id=panel["cable_id"], rack_id=rid, u=1)
+    r = rack.colocar_panel(con, admin, nodo_id=ids["n"], cable_id=panel["cable_id"], rack_id=rid, u=20)
+    assert r["paneles"][0]["rack_u"] == 20 and rack.leer(con, admin, nodo_id=ids["n"])["paneles"][0]["rack_u"] == 20
+    with pytest.raises(DatosInvalidos, match="no cabe"):
+        rack.colocar_panel(con, admin, nodo_id=ids["n"], cable_id=panel["cable_id"], rack_id=rid, u=42)
+    r = rack.colocar_panel(con, admin, nodo_id=ids["n"], cable_id=panel["cable_id"])
+    assert r["paneles"][0]["rack_u"] == 2                                                                                          # just above the highest equipment
+    # «acomodar» leaves the panel alone and a rack that gets smaller moves it
+    rack.quitar_equipo(con, admin, nodo_id=ids["n"], tipo="odf", equipo_id=r["racks"][0]["equipos"][0]["id"])
+    r = rack.guardar_rack(con, admin, nodo_id=ids["n"], rack_id=rid, unidades=10)
+    assert r["paneles"][0]["rack_u"] + r["paneles"][0]["alto_u"] - 1 <= 10
+    assert "colocar_panel" in api.METODOS
+
+
+# --------------------------------------------------------------------------- más U y disposición de los puertos
+def test_an_equipment_gets_taller_and_its_ports_are_laid_out_in_the_columns_and_rows_chosen(zona):
+    con, admin, p, ids = zona
+    r, odf, olt, troncal, cat = _montar(con, admin, ids, odf=24, olt=16)
+    nid = ids["n"]
+    assert (odf["alto_u"], odf["disp_manual"], olt["alto_u"], olt["disp_manual"]) == (2, False, 1, False)
+    # taller: 2 → 4 U (it fits: the ODF is at U1), but not over the OLT that is at U10 (U1..U12 would step on it)
+    r = rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="odf", equipo_id=odf["id"], alto_u=4)
+    assert next(e for e in r["racks"][0]["equipos"] if e["tipo"] == "odf")["alto_u"] == 4
+    with pytest.raises(DatosInvalidos, match="ya la ocupa «OLT Granada»"):
+        rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="odf", equipo_id=odf["id"], alto_u=10)
+    with pytest.raises(DatosInvalidos, match="de 1 a 12 U"):
+        rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="odf", equipo_id=odf["id"], alto_u=13)
+    # the layout, for an ODF and for an OLT (columns × rows must cover the ports and leave no empty row; one of them is enough)
+    r = rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="odf", equipo_id=odf["id"], columnas=6, filas=4)
+    e = next(x for x in r["racks"][0]["equipos"] if x["tipo"] == "odf")
+    assert (e["columnas"], e["filas"], e["disp_manual"]) == (6, 4, True)
+    r = rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="olt", equipo_id=olt["id"], filas=2)                                   # 16 ports in 2 rows → 8 columns
+    e = next(x for x in r["racks"][0]["equipos"] if x["tipo"] == "olt")
+    assert (e["columnas"], e["filas"], e["disp_manual"]) == (8, 2, True)
+    with pytest.raises(DatosInvalidos, match="no alcanzan"):
+        rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="olt", equipo_id=olt["id"], columnas=3, filas=3)
+    with pytest.raises(DatosInvalidos, match="fila vacía"):
+        rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="olt", equipo_id=olt["id"], columnas=8, filas=5)
+    # the automatic one again; and changing the ports of an equipment with a layout that no longer fits makes it automatic
+    r = rack.ajustar_equipo(con, admin, nodo_id=nid, tipo="olt", equipo_id=olt["id"], automatica=True)
+    assert next(x for x in r["racks"][0]["equipos"] if x["tipo"] == "olt")["disp_manual"] is False
+    r = nodo.guardar_odf(con, admin, nodo_id=nid, odf_id=odf["id"], puertos=96)
+    e = next(x for x in rack.leer(con, admin, nodo_id=nid)["racks"][0]["equipos"] if x["tipo"] == "odf")
+    assert e["puertos"] == 96 and e["disp_manual"] is False and e["columnas"] is None
+    assert "ajustar_equipo" in api.METODOS

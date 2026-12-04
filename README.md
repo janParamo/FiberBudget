@@ -1051,6 +1051,18 @@ La activación muestra un QR y 10 códigos de recuperación de un solo uso. Deta
 - **Apagar MFA en una emergencia**: `MFA_HABILITADO=0` y reiniciar. Queda una advertencia en el log y un registro en la auditoría.
 - Todo (activar, desactivar, reseteo, códigos usados y fallidos) queda en `redes.auditoria`; el secreto y los códigos nunca van al log ni a la auditoría.
 
+## Rack del nodo (editor tipo Packet Tracer)
+
+La ventana de un nodo (botón del nodo en el editor de mufa) es **el rack**: `visor_rutas/redes/rack.py` (datos) y `visor_rutas/web/redes/rack.js` / `rack.css` (pantalla en SVG).
+
+- **Catálogo** a la izquierda (modelos de ODF y OLT; los ODF de 72 y 96 puertos se ofrecen en 2 U) y los tipos de cable: SC/APC, SC/UPC, LC y multihilo/pigtail, o «Automático». Los modelos y cables salen de las tablas `equipo_modelos` y `tipos_cable` (migración 041). Se arrastra un modelo a una U del rack, y un equipo a otra U o a la lista para sacarlo.
+- **Tres niveles de detalle** con la rueda: bloque, placa con puertos, puertos numerados. Doble clic en un equipo para acercarse a sus puertos.
+- **Tamaño y puertos** (migración 043): «＋ U» / «− U» o el cuadro «Nombre, tamaño y puertos…» cambian el alto del equipo y las columnas × filas de sus puertos (ODF y OLT); «Automática» deja que el rack acomode los puertos con la celda más grande posible.
+- **Conexiones**: con el zoom cercano se arrastra de un puerto a otro, o a un hilo de un cable del nodo; se dibujan con el color del tipo de cable y se iluminan al pasar el mouse. «Conectar varios…» une rangos (`1-12`, `1,3,5-8`, `12-9`) de una OLT, un ODF o un cable, o los desconecta; es todo o nada y explica los conflictos.
+- **Cables hacia las mufas**: cada cable del nodo es un panel de hilos dentro del rack (1 U hasta 24 hilos, 2 U hasta 96, 3 U hasta 192, 4 U más). Su U se guarda en `nodo_paneles` (migración 042) y se mueve arrastrándolo; ningún equipo se puede poner encima.
+- Las fotos de ODF ya no se suben (los equipos se dibujan en vectores); las que ya existían se conservan en la base y se pueden quitar desde el cuadro del equipo.
+- API (`/api/<método>` del visor y `redes/api.py`): `rack`, `rack_catalogo`, `guardar_rack`, `colocar_equipo`, `quitar_equipo`, `colocar_todo_rack`, `ajustar_equipo`, `colocar_panel`, `conectar_rango`, `desconectar_rango`. Pruebas: `Pruebas/test_redes_rack.py` y `Pruebas/test_visor_pagina_rack.py`.
+
 ## Visor para otros usuarios
 
 Todas las personas entran por el navegador con su usuario (ver «Visor de rutas (web)»). Altas, contraseñas, bloqueos y auditoría se manejan en el menú **Usuarios** (administradores).
