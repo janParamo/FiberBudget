@@ -47,3 +47,6 @@
 .rk-lados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .rk-lados fieldset { border: 1px solid var(--borde); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rk-lados select, .rk-lados input { width: 100%; box-sizing: border-box; } .rk-cable-sel { display: block; margin-top: 8px; }
 .rk-error { color: #dc2626; min-height: 1.2em; margin: 4px 0; }
+
+.rk-etq { cursor: text; }
+.rk-renombrar { position: absolute; z-index: 15; height: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 6px; border: 2px solid #3b82f6; background: #fff; color: #111; font-weight: 700; font-size: 13px; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }

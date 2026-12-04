@@ -92,8 +92,8 @@
     let s = `<rect width="${ancho}" height="${alto}" rx="3" fill="url(#rk-odf)" stroke="#7b8797" stroke-width="1.2"/>
       <rect width="18" height="${alto}" rx="3" fill="#a9b2bf"/><rect x="${ancho - 18}" width="18" height="${alto}" rx="3" fill="#a9b2bf"/>
       ${[0.3, 0.7].map((f) => `<circle cx="9" cy="${alto * f}" r="3" fill="#6b7686"/><circle cx="${ancho - 9}" cy="${alto * f}" r="3" fill="#6b7686"/>`).join("")}
-      <rect x="24" y="${alto / 2 - 11}" width="54" height="22" rx="3" fill="#eef1f5" stroke="#9aa4b2"/>`;
-    s += `<text x="51" y="${alto / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#1f2937">${esc(op.etiqueta || "ODF")}</text>`;
+      <rect class="rk-etq" x="24" y="${alto / 2 - 11}" width="54" height="22" rx="3" fill="#eef1f5" stroke="#9aa4b2"/>`;
+    s += `<text class="rk-etq" x="51" y="${alto / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#1f2937"${op.etiqueta.length > 7 ? ` textLength="48" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(op.etiqueta || "ODF")}</text>`;
     if (op.bloque) return s + `<text x="${ancho / 2 + 20}" y="${alto / 2 + 5}" text-anchor="middle" font-size="14" fill="#374151">${usados.size}/${e.puertos} puertos</text>`;
     for (let i = 0; i < e.puertos; i++) {
       const c = i % columnas, f = Math.floor(i / columnas), x = x0 + c * cw, y = y0 + f * ch, w = Math.max(3, cw - 3), h = Math.max(3, ch - 3), n = i + 1, ocupado = usados.has(n);
@@ -112,8 +112,8 @@
     let s = `<rect width="${ancho}" height="${alto}" rx="3" fill="url(#rk-olt)" stroke="#0a0c10" stroke-width="1.4"/>
       <rect width="18" height="${alto}" rx="3" fill="#10131a"/><rect x="${ancho - 18}" width="18" height="${alto}" rx="3" fill="#10131a"/>
       ${[0.3, 0.7].map((f) => `<circle cx="9" cy="${alto * f}" r="3" fill="#586174"/><circle cx="${ancho - 9}" cy="${alto * f}" r="3" fill="#586174"/>`).join("")}
-      <rect x="24" y="${alto / 2 - 11}" width="86" height="22" rx="3" fill="#0f141c" stroke="#3a4558"/>
-      <text x="67" y="${alto / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#93c5fd">${esc(op.etiqueta || "OLT")}</text>`;
+      <rect class="rk-etq" x="24" y="${alto / 2 - 11}" width="86" height="22" rx="3" fill="#0f141c" stroke="#3a4558"/>
+      <text class="rk-etq" x="67" y="${alto / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#93c5fd"${op.etiqueta.length > 11 ? ` textLength="78" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(op.etiqueta || "OLT")}</text>`;
     if (op.bloque) return s + `<text x="${ancho / 2 + 20}" y="${alto / 2 + 5}" text-anchor="middle" font-size="14" fill="#cbd5e1">${usados.size}/${e.puertos} puertos PON</text>`;
     if (alto >= UH * 1.5) s += ["#22c55e", "#3b82f6", "#475569"].map((c, i) => `<circle cx="${34 + i * 16}" cy="12" r="3" fill="${c}"/>`).join("");              // status LEDs (power, running, alarm)
     for (let i = 0; i < e.puertos; i++) {
@@ -170,7 +170,7 @@
 
   function dibujarEquipo(r, e) {
     const k = rk.vista.k, y = yDeU(r, e.rack_u, e.alto_u), alto = e.alto_u * UH - 2, sel = rk.sel && rk.sel.tipo === e.tipo && rk.sel.id === e.id;
-    const op = { etiqueta: e.nombre.length > 9 ? e.nombre.slice(0, 8) + "…" : e.nombre, bloque: k < K_BLOQUE, numeros: k >= K_NUMEROS, usados: conexiones(e) };
+    const op = { etiqueta: e.nombre.length > 16 ? e.nombre.slice(0, 15) + "…" : e.nombre, bloque: k < K_BLOQUE, numeros: k >= K_NUMEROS, usados: conexiones(e) };
     return `<g class="rk-equipo${sel ? " sel" : ""}" data-rk-equipo="${e.tipo}:${e.id}" transform="translate(${REGLA + RIEL},${y + 1})">
       <title>${esc(e.nombre)} · ${esc(e.modelo || e.tipo.toUpperCase())} · U${e.rack_u}${e.alto_u > 1 ? `-U${e.rack_u + e.alto_u - 1}` : ""} · ${e.ocupados}/${e.puertos} puertos en uso</title>
       ${placa(e, ANCHO_EQ, alto, op)}
@@ -555,7 +555,7 @@
         <dl><dt>Lugar</dt><dd>${e.rack_id ? `${esc((rk.datos.racks.find((x) => x.id === e.rack_id) || {}).nombre || "")} · U${e.rack_u}${e.alto_u > 1 ? `-U${e.rack_u + e.alto_u - 1}` : ""}` : "Sin colocar"}</dd>
           <dt>Puertos</dt><dd>${e.puertos} · ${e.ocupados} en uso · ${e.libres} libres</dd>
           <dt>Disposición</dt><dd>${rejillaDe(e).columnas} columnas × ${rejillaDe(e).filas} filas· ${e.alto_u} U</dd></dl>
-        ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="editar">Nombre, tamaño y puertos…</button>
+        ${puedeEditar() ? `<div class="rk-acciones"><button type="button" class="btn btn-chico" data-rk-accion="renombrar" title="También: doble clic en la etiqueta del equipo">Renombrar</button><button type="button" class="btn btn-chico" data-rk-accion="editar">Tamaño y puertos…</button>
           <button type="button" class="btn btn-chico" data-rk-accion="mas-alto" title="Una U más alto: los puertos se separan">＋ U</button><button type="button" class="btn btn-chico" data-rk-accion="menos-alto" title="Una U menos">− U</button>${e.rack_id ? '<button type="button" class="btn btn-chico" data-rk-accion="quitar">Sacar del rack</button>' : ""}
           <button type="button" class="btn btn-chico peligro" data-rk-accion="eliminar">Eliminar equipo</button></div>` : ""}
         <h4>Conexiones</h4>${usados.length ? `<ul class="rk-conex">${usados.map(([n, t]) => `<li><b>${n}</b> ${esc(t)}</li>`).join("")}</ul>` : '<p class="nota">Sin conexiones todavía.</p>'}`;
@@ -568,9 +568,34 @@
       <p class="nota">Arrastre un modelo del catálogo a una U del rack. Para conectar, arrastre de un puerto a otro (o a un hilo de los cables de la derecha) con el cable elegido a la izquierda. Doble clic en un equipo para acercarse a sus puertos; rueda del mouse para acercar o alejar.</p>` : "";
   }
 
+  /** Renames an ODF / OLT on the spot: a small box over its label (Enter saves, Esc cancels). Double click on the label of the equipment. */
+  function renombrar(tipo, id, etiqueta) {
+    const e = equipoDe(tipo, id);
+    if (!e || !puedeEditar() || $("rk-renombrar")) return;
+    const b = (etiqueta.closest(".rk-equipo") || etiqueta).getBoundingClientRect(), caja = $("rk-lienzo").getBoundingClientRect(), k = rk.vista.k;
+    const campo = document.createElement("input");
+    campo.id = "rk-renombrar"; campo.className = "rk-renombrar"; campo.type = "text"; campo.maxLength = 160; campo.value = e.nombre; campo.setAttribute("aria-label", `Nombre del ${tipo === "odf" ? "ODF" : "OLT"}`);
+    campo.style.left = `${b.left - caja.left + 24 * k}px`; campo.style.top = `${b.top - caja.top + (e.alto_u * UH * k) / 2 - 14}px`; campo.style.width = `${Math.max(160, 100 * k)}px`;
+    $("rk-lienzo").appendChild(campo);
+    campo.focus(); campo.select();
+    let listo = false;
+    const cerrar = async (guardar) => {
+      if (listo) return;
+      listo = true;
+      const nombre = campo.value.trim();
+      campo.remove();
+      if (!guardar || !nombre || nombre === e.nombre) return;
+      const r = await llamar(tipo === "odf" ? "guardar_odf_nodo" : "guardar_olt_nodo", { nodo_id: rk.nodoId, [tipo === "odf" ? "odf_id" : "olt_id"]: id, nombre });
+      if (r) { await cargar(); if (window.Nodo && window.Nodo.recargar) window.Nodo.recargar(); estado(`Ahora se llama «${nombre}»`); }
+    };
+    campo.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Enter") cerrar(true); else if (ev.key === "Escape") cerrar(false); });
+    campo.addEventListener("blur", () => cerrar(true));
+  }
+
   async function accion(nombre) {
     const e = rk.sel ? equipoDe(rk.sel.tipo, rk.sel.id) : null, r = rackActual();
-    if ((nombre === "mas-alto" || nombre === "menos-alto") && e) {
+    if (nombre === "renombrar" && e) { const g = document.querySelector(`#rk-mundo [data-rk-equipo="${e.tipo}:${e.id}"] .rk-etq`); if (g) renombrar(e.tipo, e.id, g); else estado("Ponga el equipo en el rack para renombrarlo desde su etiqueta, o use «Tamaño y puertos…»"); }
+    else if ((nombre === "mas-alto" || nombre === "menos-alto") && e) {
       const x = await llamar("ajustar_equipo", { nodo_id: rk.nodoId, tipo: e.tipo, equipo_id: e.id, alto_u: e.alto_u + (nombre === "mas-alto" ? 1 : -1) });
       if (x) aplicar(x, true);
     } else if (nombre === "quitar-conexion" && rk.sel && rk.sel.tipo === "conexion") await quitarConexion(rk.sel.id);
@@ -669,8 +694,23 @@
     $("rk-svg").insertAdjacentHTML("afterbegin", defs);
     const lienzo = $("rk-lienzo");
     lienzo.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - lienzo.getBoundingClientRect().left, e.clientY - lienzo.getBoundingClientRect().top); }, { passive: false });
+    // A double click is detected here (two presses close in time and place) because the press of a drag cancels the browser's own click / dblclick events.
+    let ultimo = { t: 0, x: 0, y: 0 };
+    const dobleClic = (e) => {
+      const ahora = performance.now(), doble = ahora - ultimo.t < 450 && Math.hypot(e.clientX - ultimo.x, e.clientY - ultimo.y) < 6;
+      ultimo = doble ? { t: 0, x: 0, y: 0 } : { t: ahora, x: e.clientX, y: e.clientY };
+      return doble;
+    };
     lienzo.addEventListener("pointerdown", (e) => {
       if (e.button > 0) return;
+      if (dobleClic(e)) {
+        e.preventDefault(); limpiarArrastre(); limpiarConexion();
+        const punto = document.elementFromPoint(e.clientX, e.clientY) || e.target, eq = punto.closest("[data-rk-equipo]");                    // (the first click repainted the scene: what is under the pointer now counts)
+        if (eq && punto.closest(".rk-etq")) { const [tipo, id] = eq.dataset.rkEquipo.split(":"); renombrar(tipo, Number(id), punto.closest(".rk-etq")); }
+        else if (eq) { const [tipo, id] = eq.dataset.rkEquipo.split(":"); enfocar(tipo, Number(id)); }
+        else if (!punto.closest("[data-rk-hilo], [data-rk-conexion], [data-rk-tarjeta]")) ajustar();
+        return;
+      }
       const linea = e.target.closest("[data-rk-conexion]");
       if (linea) { elegirConexion(Number(linea.dataset.rkConexion)); return; }
       const fin = extremoDe(e.target), previo = fin ? enlaceDe(fin) : null;
@@ -702,7 +742,6 @@
     });
     lienzo.addEventListener("pointerover", (e) => { if (rk.cx) return; const h = hoverDe(e.target); if (h !== rk.hoverCx) { rk.hoverCx = h; marcarHover(); } });
     lienzo.addEventListener("pointerleave", () => { if (rk.hoverCx != null) { rk.hoverCx = null; marcarHover(); } });
-    lienzo.addEventListener("dblclick", (e) => { const eq = e.target.closest("[data-rk-equipo]"); if (eq) { const [tipo, id] = eq.dataset.rkEquipo.split(":"); enfocar(tipo, Number(id)); } else ajustar(); });
     $("rk-lado").addEventListener("pointerdown", (e) => {
       const m = e.target.closest("[data-rk-modelo]"), s = e.target.closest("[data-rk-sin]");
       if (m) { const mod = rk.datos.modelos.find((x) => x.id === Number(m.dataset.rkModelo)); if (mod) iniciarArrastre({ tipo: mod.tipo, modelo_id: mod.id, alto: mod.alto_u, nombre: mod.nombre }, e); }

@@ -43,6 +43,7 @@
   // ------------------------------------------------------------------ dibujar
   function pintar() {
     const d = nd.datos;
+    $("nd-migas").innerHTML = `<b title="El nodo no es un equipo: es el lugar de donde sale la señal. Los equipos son sus ODF y OLT.">${esc(d.nodo.nombre)}</b> <span class="nota">· punto de salida de la señal</span>`;
     $("nd-resumen").textContent = `${d.odfs.length} ODF · ${d.olts.length} OLT · ${d.enlaces.length} enlace${d.enlaces.length === 1 ? "" : "s"}`;
     document.querySelectorAll("#modal-nodo [data-nd-edita]").forEach((b) => { b.hidden = !puedeEditar(); });
     $("nd-visio-nodo").hidden = $("nd-visio-todos").hidden = !esAdmin();

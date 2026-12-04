@@ -348,3 +348,36 @@ async def _odf_existentes(zona_):
 
 def test_the_odfs_that_already_existed_are_made_taller_and_their_columns_and_rows_are_edited(zona):
     asyncio.run(_odf_existentes(zona))
+
+
+async def _renombrar(zona_):
+    con, admin, proy, ids = zona_
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF 1", puertos=24)
+    nodo.guardar_olt(con, admin, nodo_id=ids["n"], nombre="OLT 1", puertos=8)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+    async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+        await _abrir(p, ids)
+        await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 2", 10)
+        # the node is the place the signal leaves from, not a piece of equipment: its name is in the header
+        assert "Nodo Jalapa" in await p.evaluar("document.getElementById('nd-migas').textContent") and "punto de salida" in await p.evaluar("document.getElementById('nd-migas').textContent")
+        # double click on the label of the ODF: a box to type the new name (Enter saves); on the rest of the equipment it still zooms in
+        await p.evaluar("window.Rack._ajustar(); true")
+        e = await p.evaluar("(() => { const b = document.querySelector('#rk-mundo [data-rk-equipo^=odf] rect.rk-etq').getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()")
+        await p.clic(e["x"], e["y"], n=2)
+        await p.esperar("document.getElementById('rk-renombrar') !== null", 5)
+        await p.evaluar("(() => { const c = document.getElementById('rk-renombrar'); c.value = 'ODF Principal Granada'; return true; })()")
+        await p.enviar("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13)
+        await p.esperar("window.Rack._st.datos.racks[0].equipos.some((x) => x.nombre === 'ODF Principal Granada') && document.getElementById('rk-renombrar') === null", 10)
+        assert sorted(f["nombre"] for f in con.execute("SELECT nombre FROM redes.nodo_odfs WHERE borrado_en IS NULL").fetchall()) == ["ODF Principal Granada"]
+        assert "Principal" in await p.evaluar("document.querySelector('#rk-mundo [data-rk-equipo^=odf] text.rk-etq').textContent")
+        # the OLT from the button of its panel; Esc cancels
+        await p.evaluar("window.Rack._elegir('olt', window.Rack._st.datos.racks[0].equipos.find((x) => x.tipo === 'olt').id); document.querySelector('[data-rk-accion=\"renombrar\"]').click(); true")
+        await p.esperar("document.getElementById('rk-renombrar') !== null", 5)
+        await p.enviar("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+        await p.esperar("document.getElementById('rk-renombrar') === null", 5)
+        assert [f["nombre"] for f in con.execute("SELECT nombre FROM redes.nodo_olts WHERE borrado_en IS NULL").fetchall()] == ["OLT 1"]
+        assert await p.errores() == []
+
+
+def test_the_odf_and_the_olt_are_renamed_from_their_label_and_the_node_is_a_place_not_a_piece_of_equipment(zona):
+    asyncio.run(_renombrar(zona))
