@@ -164,7 +164,10 @@
 
   function construir(id, geo) {
     const c = carpeta(id);
-    const grupo = c.postes
+    // A folder of only points is a cluster group even when it is never grouped (disableClusteringAtZoom: 1): that group draws just the markers inside the screen, so the
+    // thousands of icons of a big folder are not thousands of <img> in the page (a plain featureGroup keeps all of them in the DOM at every zoom).
+    const soloPuntos = geo.features.length > 150 && geo.features.every((f) => !f.geometry || f.geometry.type === "Point" || f.geometry.type === "MultiPoint");
+    const grupo = c.postes || soloPuntos
       ? L.markerClusterGroup({ maxClusterRadius: 40, disableClusteringAtZoom: 1, showCoverageOnHover: false,
                                spiderfyOnMaxZoom: false, chunkedLoading: true, clusterPane: "kmzPuntos",
                                iconCreateFunction: (k) => L.divIcon({ className: "icono", iconSize: [26, 26],
@@ -231,7 +234,12 @@
   function ligar(it) {
     const { capa, linea, c } = it;
     capa._infoSuperpuesto = () => ({ nombre: it.f.properties.n || c.nombre, detalle: rutaCorta(c.ruta) });      // for mapa/superpuestos.js (several icons at one point)
-    capa.bindTooltip(esc(it.f.properties.n || c.nombre), { sticky: !!linea, direction: "top", className: "hover" });
+    // The tooltip is made the first time the pointer goes over the element (36 thousand elements with their own Tooltip object were tens of MB that nobody ever hovers).
+    capa.once("mouseover", (e) => {
+      if (capa.getTooltip && capa.getTooltip()) return;
+      capa.bindTooltip(esc(it.f.properties.n || c.nombre), { sticky: !!linea, direction: "top", className: "hover" });
+      capa.openTooltip(e && e.latlng);
+    });
     capa.on("click", (e) => alClic(it, e));
     if (esMufa(it)) {                     // existing mufa: Enter or double click -> its editor (an empty one is created if it was not migrated)
       capa.on("dblclick", (e) => {
@@ -992,7 +1000,7 @@
     mapa.createPane("kmzPuntos").style.zIndex = 590;      // under the route markers (600)
     mapa.createPane("kmzEtiquetas").style.zIndex = 595;
     mapa.getPane("kmzEtiquetas").style.pointerEvents = "none";
-    lienzo = L.canvas({ pane: "kmzLineas", padding: 0.3, tolerance: 4 });
+    lienzo = L.canvas({ pane: "kmzLineas", padding: 0.12, tolerance: 4 });
     crearLeyendaTroncales();
     controlPostes = L.control({ position: "bottomleft" });
     controlPostes.onAdd = () => {

@@ -10,7 +10,7 @@
   if (!window.L || !L.TileLayer || !L.Bounds) return;
   const original = L.TileLayer.prototype._getTiledPixelBounds;
   if (typeof original !== "function") return;
-  L.TileLayer.mergeOptions({ precarga: 1, keepBuffer: 5, updateWhenIdle: false, updateInterval: 100 });
+  L.TileLayer.mergeOptions({ precarga: 1, keepBuffer: 2, updateWhenIdle: false, updateInterval: 100 });
   L.TileLayer.include({
     _getTiledPixelBounds(centro) {
       const b = original.call(this, centro), n = this.options.precarga;

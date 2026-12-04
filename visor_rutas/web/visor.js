@@ -203,7 +203,7 @@
     // markers; the layers start OFF and load only the visible area when turned on (see cargarRed).
     mapa.createPane("red").style.zIndex = 350;
     mapa.createPane("buscada").style.zIndex = 585;       // searched mufa / coordinate: UNDER the KMZ points (590), so the mufa's own marker stays clickable
-    lienzoRed = L.canvas({ pane: "red", padding: 0.2 });
+    lienzoRed = L.canvas({ pane: "red", padding: 0.12 });
     Object.keys(CAPAS_RED).forEach((nombre) => { capas[nombre] = L.layerGroup(); });   // not added: off
     capas.caminoFibra = L.layerGroup().addTo(mapa);     // logical fibre path (fusion route), under the new route
     capas.ruta = L.layerGroup().addTo(mapa);
