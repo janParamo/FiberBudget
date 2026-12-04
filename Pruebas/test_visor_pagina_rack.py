@@ -441,3 +441,23 @@ def test_the_cabinet_grows_and_shrinks_by_6_u_and_never_below_its_equipment(zona
             assert await p.errores() == []
     asyncio.run(ir())
     assert con.execute("SELECT unidades FROM redes.nodo_racks WHERE borrado_en IS NULL").fetchone()["unidades"] == 36
+
+
+def test_the_3d_preview_turns_the_cabinet_with_the_mouse_and_goes_back_to_flat(zona):
+    con, admin, proy, ids = zona
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF 1", puertos=24)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+
+    async def ir():
+        async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+            await _abrir(p, ids)
+            await p.evaluar("document.getElementById('rk-3d').click(); true")
+            assert "perspective" in await p.evaluar("document.getElementById('rk-svg').style.transform")
+            antes = await p.evaluar("document.getElementById('rk-svg').style.transform")
+            await _arrastrar(p, 800, 500, 900, 470)
+            despues = await p.evaluar("document.getElementById('rk-svg').style.transform")
+            assert despues != antes
+            await p.evaluar("document.getElementById('rk-3d').click(); true")
+            assert await p.evaluar("document.getElementById('rk-svg').style.transform") == ""
+            assert await p.errores() == []
+    asyncio.run(ir())

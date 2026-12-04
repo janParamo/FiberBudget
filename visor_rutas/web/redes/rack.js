@@ -799,6 +799,21 @@
     $("rk-mas").addEventListener("click", () => zoom(1.25));
     $("rk-menos").addEventListener("click", () => zoom(1 / 1.25));
     $("rk-ajustar").addEventListener("click", ajustar);
+    // 3D preview (CSS perspective over the flat scene): drag turns the cabinet; the editing is off while it is on.
+    const v3 = { on: false, ay: -28, ax: 10 };
+    const girar = () => { $("rk-svg").style.transform = v3.on ? `perspective(1600px) rotateY(${v3.ay}deg) rotateX(${v3.ax}deg)` : ""; };
+    $("rk-3d").addEventListener("click", () => {
+      v3.on = !v3.on; if (!v3.on) { v3.ay = -28; v3.ax = 10; }
+      $("rk-3d").setAttribute("aria-pressed", String(v3.on)); $("rk-lienzo").classList.toggle("rk-3d", v3.on); girar();
+    });
+    lienzo.addEventListener("pointerdown", (e) => {
+      if (!v3.on || e.button > 0) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const x0 = e.clientX, y0 = e.clientY, ay = v3.ay, ax = v3.ax;
+      const mover = (m) => { v3.ay = Math.max(-80, Math.min(80, ay + (m.clientX - x0) * 0.3)); v3.ax = Math.max(-40, Math.min(40, ax - (m.clientY - y0) * 0.3)); girar(); };
+      const soltar = () => { window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", soltar); };
+      window.addEventListener("pointermove", mover); window.addEventListener("pointerup", soltar);
+    }, true);
     $("rk-racks").addEventListener("change", (e) => { rk.rackId = Number(e.target.value); rk.sel = null; pintar(); ajustar(); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && rk.cx) { limpiarConexion(); e.stopPropagation(); return; }
@@ -821,5 +836,5 @@
     }
   }
 
-  window.Rack = { abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, detalle: (tipo, id) => { const e = equipoDe(tipo, id); return e ? { ...e, ...(({ columnas, filas }) => ({ columnas_ef: columnas, filas_ef: filas }))(rejillaDe(e)) } : null; }, aplicar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
+  window.Rack = { _v3: () => ({ ...{}, on: $("rk-3d").getAttribute("aria-pressed") === "true" }), abrir, _st: rk, _destino: destino, _colocar: colocar, _quitar: quitar, _elegir: elegir, _enfocar: enfocar, _zoom: zoom, _ajustar: ajustar, _cargar: cargar, detalle: (tipo, id) => { const e = equipoDe(tipo, id); return e ? { ...e, ...(({ columnas, filas }) => ({ columnas_ef: columnas, filas_ef: filas }))(rejillaDe(e)) } : null; }, aplicar, _conectar: conectarExtremos, _elegirConexion: elegirConexion, _quitarConexion: quitarConexion, _varios: abrirVarios };
 })();
