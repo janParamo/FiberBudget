@@ -1,241 +1,409 @@
-"""El BOM como Excel de dos hojas («Presupuesto» y «Ruta proyectada», los nombres que pdf_export.xlsx_a_pdf deja pasar al PDF): página 1 con los capítulos y los
-totales, página 2 con el anexo técnico, el mapa y las firmas. Solo valores, sin fórmulas: lo que se ve es lo que `bom.totales` calculó."""
+"""El PDF del formato BOM, dibujado directo con reportlab (sin Excel ni LibreOffice): letra tamaño carta, bordes redondeados, franjas naranjas y el logo de IDEAY.
+
+Página 1 (y las que hagan falta): cabecera, datos del cliente, los tres capítulos y el bloque final (notas y el cuadro único de totales), que nunca se parte: si no cabe en la
+página donde terminó el capítulo 3, pasa entero a la siguiente. Última página: anexo técnico, el mapa de la ruta a todo el ancho y las firmas. Pie en todas: «Página X de Y».
+"""
 import io
-import math
-from datetime import date
-from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook
-from openpyxl.drawing.image import Image as XlImage
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
+from reportlab.lib.colors import Color, HexColor, white
+from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfgen import canvas
 
-NAVY, NARANJA, GRIS, BORDE, TEXTO = "1F3A5F", "E8590C", "F2F4F8", "C9D1DC", "1D2939"
-PX_FILA = 20                                    # a row of 15 pt is about 20 px
-
-
-def _relleno(color: str) -> PatternFill:
-    return PatternFill("solid", fgColor=color)
-
-
-def _fuente(**kw: Any) -> Font:
-    return Font(name="Arial", size=kw.pop("size", 9), color=kw.pop("color", TEXTO), **kw)
+NAVY, NARANJA, GRIS, BORDE, TEXTO, TENUE = HexColor("#1F3A5F"), HexColor("#E8590C"), HexColor("#F3F5F9"), HexColor("#CDD4DF"), HexColor("#1D2939"), HexColor("#667085")
+FILA_ALT, SUBTOTAL = HexColor("#F6F7FA"), HexColor("#E4E9F1")
+PW, PH = LETTER
+M = 36                                    # margin
+CW = PW - 2 * M                           # content width
+NORMAL, NEGRITA = "Helvetica", "Helvetica-Bold"
+RADIO = 6
+LOGO_ANCHO = 128
 
 
-LINEA = Side(style="thin", color=BORDE)
-CAJA = Border(left=LINEA, right=LINEA, top=LINEA, bottom=LINEA)
+def _dinero(sim: str, valor: float) -> str:
+    return f"{sim} {valor:,.2f}"
 
 
-def _fecha(texto: str) -> str:
-    try:
-        return date.fromisoformat(texto).isoformat()
-    except ValueError:
-        return texto
+def _cantidad(valor: float) -> str:
+    return f"{valor:,.2f}".rstrip("0").rstrip(".") if valor != int(valor) else f"{int(valor):,}"
 
 
-def _poner(ws: Any, celda: str, valor: Any, *, fuente: Font | None = None, relleno: str | None = None, alinear: str = "left", borde: Border | None = None,
-           formato: str | None = None, ajustar: bool = False) -> None:
-    c = ws[celda]
-    c.value = valor
-    c.font = fuente or _fuente()
-    c.alignment = Alignment(horizontal=alinear, vertical="center", wrap_text=ajustar, indent=0)
-    if relleno:
-        c.fill = _relleno(relleno)
-    if borde:
-        c.border = borde
-    if formato:
-        c.number_format = formato
+class _Lienzo(canvas.Canvas):
+    """Canvas que sabe cuántas páginas tiene al final, para el pie «Página X de Y»."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._estados: list[dict[str, Any]] = []
+        self.numero = ""
+
+    def showPage(self) -> None:                                           # noqa: N802 - reportlab's name
+        self._estados.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        total = len(self._estados)
+        for estado in self._estados:
+            self.__dict__.update(estado)
+            self.setFont(NORMAL, 7.5)
+            self.setFillColor(TENUE)
+            self.drawCentredString(PW / 2, 20, f"OSP Control | Presupuesto {self.numero} | Página {self._pageNumber} de {total}")
+            super().showPage()
+        super().save()
 
 
-def _banda(ws: Any, fila: int, desde: str, hasta: str, texto: str, derecha: str = "", tam: int = 12) -> None:
-    ws.merge_cells(f"{desde}{fila}:{chr(ord(hasta) - 1)}{fila}")
-    for col in range(ord(desde), ord(hasta) + 1):
-        ws[f"{chr(col)}{fila}"].fill = _relleno(NAVY)
-    _poner(ws, f"{desde}{fila}", texto, fuente=_fuente(bold=True, size=tam, color="FFFFFF"), relleno=NAVY)
-    _poner(ws, f"{hasta}{fila}", derecha, fuente=_fuente(bold=True, size=9, color="FFFFFF"), relleno=NAVY, alinear="right")
-    ws.row_dimensions[fila].height = 24
-    for col in range(ord(desde), ord(hasta) + 1):
-        ws[f"{chr(col)}{fila + 1}"].fill = _relleno(NARANJA)
-    ws.row_dimensions[fila + 1].height = 3
+def _caja(c: canvas.Canvas, x: float, y: float, w: float, h: float, relleno: Any = None, borde: Any = None, radio: float = RADIO, grosor: float = 0.8) -> None:
+    """Rectángulo redondeado con (x, y) en su esquina de abajo a la izquierda."""
+    c.saveState()
+    if relleno is not None:
+        c.setFillColor(relleno)
+    if borde is not None:
+        c.setStrokeColor(borde)
+        c.setLineWidth(grosor)
+    c.roundRect(x, y, w, h, radio, stroke=1 if borde is not None else 0, fill=1 if relleno is not None else 0)
+    c.restoreState()
 
 
-def _logo(ws: Any, celda: str) -> None:
-    from visor_rutas.bom import LOGO
-    if LOGO.is_file():
-        img = XlImage(str(LOGO))
-        img.height, img.width = 38, round(38 * img.width / img.height)
-        ws.add_image(img, celda)
-
-
-def _pagina(ws: Any, numero: str) -> None:
-    ws.page_setup.orientation = "portrait"
-    ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
-    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
-    ws.sheet_properties.pageSetUpPr.fitToPage = True
-    ws.page_margins.left = ws.page_margins.right = 0.4
-    ws.page_margins.top, ws.page_margins.bottom = 0.45, 0.6
-    ws.print_options.horizontalCentered = True
-    ws.oddFooter.center.text = f"OSP Control | Presupuesto {numero} | Página &P de &N"
-    ws.oddFooter.center.size = 8
-    ws.sheet_view.showGridLines = False
-
-
-def construir_xlsx(registro: dict[str, Any], mapa: bytes | None, destino: Path) -> None:
-    datos, tot = registro["datos"], registro["totales"]
-    numero = registro.get("numero") or "BOM"
-    cab, sim = datos["cabecera"], datos["simbolo"]
-    dinero = f'"{sim}" #,##0.00'
-    libro = Workbook()
-    _hoja_presupuesto(libro.active, datos, tot, numero, cab, dinero)
-    _hoja_ruta(libro.create_sheet("Ruta proyectada"), datos, numero, cab, mapa)
-    libro.save(destino)
-
-
-def _hoja_presupuesto(ws: Any, datos: dict[str, Any], tot: dict[str, Any], numero: str, cab: dict[str, Any], dinero: str) -> None:
-    ws.title = "Presupuesto"
-    for col, ancho in zip("ABCDEFG", (1.5, 12, 52, 7, 9, 14, 15)):
-        ws.column_dimensions[col].width = ancho
-    _pagina(ws, numero)
-    ws.row_dimensions[2].height = 24
-    _logo(ws, "B1")
-    ws.row_dimensions[1].height = 30
-    _banda(ws, 2, "C", "G", "PRESUPUESTO DE OBRA & BOM", numero)
-    ws.merge_cells("C4:D4")
-    ws.merge_cells("E4:G4")
-    ws.merge_cells("C5:D5")
-    ws.merge_cells("E5:G5")
-    for fila, (a, b) in ((4, (f"Fecha: {_fecha(cab['fecha'])}", f"Moneda: {cab['moneda']}   Depto.: {cab['depto']}")), (5, (f"Empresa: {cab['empresa']}", f"Tarifario: {cab['tarifario']}"))):
-        for col in "CDEFG":
-            ws[f"{col}{fila}"].fill = _relleno(GRIS)
-        _poner(ws, f"C{fila}", a, relleno=GRIS)
-        _poner(ws, f"E{fila}", b, relleno=GRIS)
-    for fila, texto in ((7, f"Código Cliente: {cab['codigo_cliente']}      Ticket: {cab['ticket']}      Ejecutivo de Ventas: {cab['ejecutivo']}"),
-                        (8, f"Cliente / Proyecto: {cab['cliente']} — {cab['proyecto']}" if cab["proyecto"] else f"Cliente / Proyecto: {cab['cliente']}"),
-                        (9, f"Dirección: {cab['direccion']}")):
-        ws.merge_cells(f"B{fila}:G{fila}")
-        _poner(ws, f"B{fila}", texto, fuente=_fuente(bold=fila == 8), relleno=GRIS)
-    fila = 11
-    for i, capitulo in enumerate(datos["capitulos"]):
-        ws.merge_cells(f"B{fila}:G{fila}")
-        _poner(ws, f"B{fila}", f"CAPÍTULO {i + 1}: {capitulo['titulo']}", fuente=_fuente(bold=True, size=10, color=NAVY))
-        fila += 1
-        for col, texto, alinear in (("B", "Código", "left"), ("C", "Descripción", "left"), ("D", "U.M.", "center"), ("E", "Cant.", "right"), ("F", "Precio Unit.", "right"), ("G", "Subtotal", "right")):
-            _poner(ws, f"{col}{fila}", texto, fuente=_fuente(bold=True, color="FFFFFF"), relleno=NAVY, alinear=alinear)
-        fila += 1
-        for j, linea in enumerate(capitulo["lineas"]):
-            fondo = GRIS if j % 2 else "FFFFFF"
-            _poner(ws, f"B{fila}", linea["codigo"], fuente=_fuente(bold=True), relleno=fondo)
-            _poner(ws, f"C{fila}", linea["descripcion"], relleno=fondo, ajustar=True)
-            _poner(ws, f"D{fila}", linea["unidad"], relleno=fondo, alinear="center")
-            _poner(ws, f"E{fila}", linea["cantidad"], relleno=fondo, alinear="right", formato="#,##0.##")
-            _poner(ws, f"F{fila}", linea["precio"], relleno=fondo, alinear="right", formato=dinero)
-            _poner(ws, f"G{fila}", tot["lineas"][i][j], fuente=_fuente(bold=True), relleno=fondo, alinear="right", formato=dinero)
-            ws.row_dimensions[fila].height = 15 * max(1, math.ceil(len(linea["descripcion"]) / 58))
-            fila += 1
-        if not capitulo["lineas"]:
-            ws.merge_cells(f"B{fila}:G{fila}")
-            _poner(ws, f"B{fila}", "Sin líneas", fuente=_fuente(color="667085"))
-            fila += 1
-        ws.merge_cells(f"C{fila}:F{fila}")
-        for col in "BCDEFG":
-            ws[f"{col}{fila}"].fill = _relleno("E4E9F1")
-        _poner(ws, f"C{fila}", f"Subtotal {capitulo['titulo']}", fuente=_fuente(bold=True, color=NAVY), relleno="E4E9F1")
-        _poner(ws, f"G{fila}", tot["capitulos"][i], fuente=_fuente(bold=True, color=NAVY), relleno="E4E9F1", alinear="right", formato=dinero)
-        fila += 2
-    inicio = fila                                                                   # notes on the left, summary on the right
-    ws.merge_cells(f"B{inicio}:C{inicio}")
-    _poner(ws, f"B{inicio}", "NOTAS Y CONDICIONES COMERCIALES", fuente=_fuente(bold=True, color="FFFFFF"), relleno=NAVY)
-    ws[f"C{inicio}"].fill = _relleno(NAVY)
-    ws.merge_cells(f"B{inicio + 1}:C{inicio + 7}")
-    _poner(ws, f"B{inicio + 1}", datos["notas"], ajustar=True, borde=CAJA)
-    ws[f"B{inicio + 1}"].alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
-    resumen = [(f"{c['titulo'].split(' /')[0].split(' E ')[0].capitalize()}:", tot["capitulos"][i]) for i, c in enumerate(datos["capitulos"])]
-    resumen += [("Subtotal Directo:", tot["subtotal_directo"]), (f"Imprevistos / Admin ({tot['imprevistos_pct']:g}%):", tot["imprevistos"])]
-    for k, (texto, valor) in enumerate(resumen):
-        f = inicio + k
-        ws.merge_cells(f"E{f}:F{f}")
-        negrita = texto.startswith("Subtotal")
-        _poner(ws, f"E{f}", texto, fuente=_fuente(bold=negrita), alinear="left")
-        _poner(ws, f"G{f}", valor, fuente=_fuente(bold=negrita), alinear="right", formato=dinero)
-        if negrita:
-            for col in "EFG":
-                ws[f"{col}{f}"].border = Border(top=Side(style="thin", color=NAVY))
-    f = inicio + len(resumen) + 1
-    ws.merge_cells(f"E{f}:F{f}")
-    for col in "EFG":
-        ws[f"{col}{f}"].fill = _relleno(NAVY)
-    _poner(ws, f"E{f}", "TOTAL GENERAL:", fuente=_fuente(bold=True, size=11, color="FFFFFF"), relleno=NAVY)
-    _poner(ws, f"G{f}", tot["total"], fuente=_fuente(bold=True, size=11, color="FFFFFF"), relleno=NAVY, alinear="right", formato=dinero)
-    ws.row_dimensions[f].height = 24
-    ws.print_area = f"A1:G{max(f, inicio + 7)}"
-
-
-def _hoja_ruta(ws: Any, datos: dict[str, Any], numero: str, cab: dict[str, Any], mapa: bytes | None) -> None:
-    for col, ancho in zip("ABCDE", (1.5, 24, 40, 22, 40)):
-        ws.column_dimensions[col].width = ancho
-    _pagina(ws, numero)
-    anexo, apro = datos["anexo"], datos["aprobacion"]
-    ws.row_dimensions[1].height = 30
-    _logo(ws, "B1")
-    ws.merge_cells("C2:D2")
-    for col in "CDE":
-        ws[f"{col}2"].fill = _relleno(NAVY)
-        ws[f"{col}3"].fill = _relleno(NARANJA)
-    ws.row_dimensions[2].height = 34
-    ws.row_dimensions[3].height = 3
-    _poner(ws, "C2", f"ANEXO TÉCNICO Y RUTA PROYECTADA\n{cab['codigo_cliente']} {cab['cliente']}".strip(), fuente=_fuente(bold=True, size=11, color="FFFFFF"), relleno=NAVY, ajustar=True)
-    _poner(ws, "E2", numero, fuente=_fuente(bold=True, color="FFFFFF"), relleno=NAVY, alinear="right")
-    ws.merge_cells("B4:E4")
-    _poner(ws, "B4", f"Proyecto: {cab['proyecto']}      Depto.: {cab['depto']}      Fecha: {_fecha(cab['fecha'])}", fuente=_fuente(color="475467"))
-    ws.merge_cells("B6:E6")
-    _poner(ws, "B6", "DATOS TÉCNICOS DEL ENLACE", fuente=_fuente(bold=True, color="FFFFFF"), relleno=NAVY)
-    pares = [(("Origen de tráfico (MF)", anexo["origen_mf"]), ("Elaborado por", anexo["elaborado_por"])),
-             (("Origen de Tráfico (Nodo)", anexo["origen_nodo"]), ("Coordenada Cliente", anexo["coordenada_cliente"])),
-             (("Punto de conexión", anexo["punto_conexion"]), ("Ejecutivo de ventas", cab["ejecutivo"])),
-             (("Ticket", cab["ticket"]), ("Código cliente", cab["codigo_cliente"])),
-             (("Contactos", anexo["contacto"]), ("Teléfono contacto", anexo["telefono"]))]
-    fila = 7
-    for (e1, v1), (e2, v2) in pares:
-        for col, texto, negrita in (("B", e1, True), ("C", v1, False), ("D", e2, True), ("E", v2, False)):
-            _poner(ws, f"{col}{fila}", texto, fuente=_fuente(bold=negrita), relleno=GRIS if negrita else None, borde=CAJA, ajustar=True)
-        ws.row_dimensions[fila].height = 20
-        fila += 1
-    ws.merge_cells(f"C{fila}:E{fila}")
-    _poner(ws, f"B{fila}", "Dirección", fuente=_fuente(bold=True), relleno=GRIS, borde=CAJA)
-    _poner(ws, f"C{fila}", cab["direccion"], borde=CAJA, ajustar=True)
-    for col in "DE":
-        ws[f"{col}{fila}"].border = CAJA
-    ws.row_dimensions[fila].height = 20
-    fila += 2
-    ws.merge_cells(f"B{fila}:E{fila}")
-    _poner(ws, f"B{fila}", "ESQUEMA DE RUTA PROYECTADA", fuente=_fuente(bold=True, color="FFFFFF"), relleno=NAVY)
-    fila += 1
-    alto_filas = 22
-    if mapa:
-        from PIL import Image
-        with Image.open(io.BytesIO(mapa)) as im:
-            ancho, alto = im.size
-        img = XlImage(io.BytesIO(mapa))
-        img.width = 820
-        img.height = min(round(820 * alto / ancho), 560)
-        img.width = round(img.height * ancho / alto)
-        ws.add_image(img, f"B{fila}")
-        alto_filas = math.ceil(img.height / PX_FILA) + 1
+def _franja(c: canvas.Canvas, x: float, y: float, w: float, h: float, donde: str, grosor: float = 4, radio: float = RADIO) -> None:
+    """Franja naranja pegada al borde (`izquierda` o `abajo`) de una caja redondeada: se recorta con la forma de la caja, así sigue sus esquinas."""
+    c.saveState()
+    p = c.beginPath()
+    p.roundRect(x, y, w, h, radio)
+    c.clipPath(p, stroke=0, fill=0)
+    c.setFillColor(NARANJA)
+    if donde == "izquierda":
+        c.rect(x, y, grosor, h, stroke=0, fill=1)
     else:
-        ws.merge_cells(f"B{fila}:E{fila}")
-        _poner(ws, f"B{fila}", "Mapa no disponible", fuente=_fuente(color="667085"), alinear="center")
-    fila += alto_filas + 2
-    ws.merge_cells(f"B{fila}:C{fila}")
-    ws.merge_cells(f"D{fila}:E{fila}")
-    _poner(ws, f"B{fila}", "Aprobado Equipos y Sistemas:", fuente=_fuente(bold=True), alinear="center")
-    _poner(ws, f"D{fila}", "Aprobado por Cliente:", fuente=_fuente(bold=True), alinear="center")
-    fila += 4
-    for (a, b, nombre, cargo) in (("B", "C", apro["equipos_nombre"], apro["equipos_cargo"]), ("D", "E", apro["cliente_nombre"], apro["cliente_cargo"])):
-        ws.merge_cells(f"{a}{fila}:{b}{fila}")
-        ws.merge_cells(f"{a}{fila + 1}:{b}{fila + 1}")
-        for col in (a, b):
-            ws[f"{col}{fila}"].border = Border(top=Side(style="medium", color=NAVY))
-        _poner(ws, f"{a}{fila}", nombre, fuente=_fuente(bold=True, color=NAVY), alinear="center")
-        _poner(ws, f"{a}{fila + 1}", cargo, fuente=_fuente(color="667085"), alinear="center")
-    ws.print_area = f"A1:E{fila + 2}"
+        c.rect(x, y, w, grosor, stroke=0, fill=1)
+    c.restoreState()
+
+
+def _texto(c: canvas.Canvas, x: float, y: float, texto: str, fuente: str = NORMAL, tam: float = 8, color: Any = TEXTO, alinear: str = "i") -> None:
+    c.setFont(fuente, tam)
+    c.setFillColor(color)
+    {"i": c.drawString, "d": c.drawRightString, "c": c.drawCentredString}[alinear](x, y, texto)
+
+
+def _renglones(texto: str, fuente: str, tam: float, ancho: float) -> list[str]:
+    return [l for p in str(texto).split("\n") for l in (simpleSplit(p, fuente, tam, ancho) or [""])]
+
+
+def _logo(c: canvas.Canvas, x: float, y_arriba: float) -> float:
+    """El logo de IDEAY con su esquina de arriba a la izquierda en (x, y_arriba); devuelve su alto."""
+    from visor_rutas.bom import LOGO
+    if not LOGO.is_file():
+        return 0
+    imagen = ImageReader(str(LOGO))
+    ancho, alto = imagen.getSize()
+    h = LOGO_ANCHO * alto / ancho
+    c.drawImage(imagen, x, y_arriba - h, width=LOGO_ANCHO, height=h, mask="auto")
+    return h
+
+
+def _cabecera(c: canvas.Canvas, y: float, titulo: str, derecha: str = "") -> float:
+    """Logo a la izquierda y cuadro azul con franja naranja abajo; devuelve la y debajo de la cabecera."""
+    alto = 50
+    x0 = M + LOGO_ANCHO + 16
+    _logo(c, M, y)
+    _caja(c, x0, y - alto, PW - M - x0, alto, relleno=NAVY)
+    _franja(c, x0, y - alto, PW - M - x0, alto, "abajo", 4)
+    _texto(c, x0 + 16, y - 29, titulo, NEGRITA, 13, white)
+    if derecha:
+        _texto(c, PW - M - 16, y - 29, derecha, NEGRITA, 9.5, white, "d")
+    return y - alto - 12
+
+
+def _barra(c: canvas.Canvas, y: float, texto: str, x: float = M, w: float = CW) -> float:
+    """Barra azul de sección con franja naranja a la izquierda; devuelve la y debajo."""
+    h = 20
+    _caja(c, x, y - h, w, h, relleno=NAVY)
+    _franja(c, x, y - h, w, h, "izquierda", 5)
+    _texto(c, x + 16, y - 13.5, texto, NEGRITA, 9, white)
+    return y - h
+
+
+def _datos_cliente(c: canvas.Canvas, y: float, cab: dict[str, Any]) -> float:
+    x, w = M, CW
+    cliente = f"{cab['cliente']} — {cab['proyecto']}" if cab["proyecto"] else cab["cliente"]
+    lineas_cliente = _renglones(cliente, NEGRITA, 8, w - 150)
+    lineas_dir = _renglones(cab["direccion"], NORMAL, 8, w - 80)
+    h = 14 + 12 * (1 + len(lineas_cliente) + len(lineas_dir)) + 4
+    _caja(c, x, y - h, w, h, relleno=GRIS, borde=BORDE)
+    _franja(c, x, y - h, w, h, "izquierda", 5)
+    yy = y - 17
+    for dx, etiqueta, valor in ((18, "Código Cliente:", cab["codigo_cliente"]), (190, "Ticket:", cab["ticket"]), (330, "Ejecutivo de Ventas:", cab["ejecutivo"])):
+        _texto(c, x + dx, yy, etiqueta, NEGRITA, 8, NAVY)
+        _texto(c, x + dx + c.stringWidth(etiqueta, NEGRITA, 8) + 4, yy, valor, NORMAL, 8)
+    yy -= 12
+    _texto(c, x + 18, yy, "Cliente / Proyecto:", NEGRITA, 8, NAVY)
+    for i, l in enumerate(lineas_cliente):
+        _texto(c, x + 18 + 92, yy, l, NEGRITA, 8)
+        yy -= 12
+    _texto(c, x + 18, yy, "Dirección:", NEGRITA, 8, NAVY)
+    for l in lineas_dir:
+        _texto(c, x + 18 + 48, yy, l, NORMAL, 8)
+        yy -= 12
+    return y - h - 12
+
+
+# --------------------------------------------------------------------------- página 1: capítulos y totales
+
+COLUMNAS = (("Código", 58, "i"), ("Descripción", 258, "i"), ("U.M.", 40, "c"), ("Cant.", 46, "d"), ("Precio Unit.", 66, "d"), ("Subtotal", 72, "d"))
+ALTO_TOTALES = 132
+
+
+def _encabezado_tabla(c: canvas.Canvas, y: float) -> float:
+    c.saveState()
+    c.setFillColor(NAVY)
+    c.rect(M, y - 16, CW, 16, stroke=0, fill=1)
+    c.restoreState()
+    x = M
+    for nombre, ancho, alinear in COLUMNAS:
+        _texto(c, x + (ancho - 6 if alinear == "d" else ancho / 2 if alinear == "c" else 6), y - 11, nombre, NEGRITA, 7.5, white, alinear)
+        x += ancho
+    return y - 16
+
+
+def _capitulo(c: canvas.Canvas, y: float, i: int, capitulo: dict[str, Any], tot: dict[str, Any], sim: str, nueva_pagina: Any) -> float:
+    titulo = f"CAPÍTULO {i + 1}: {capitulo['titulo']}"
+    lineas = capitulo["lineas"]
+    if y - 18 - 16 - 22 < M + 30:
+        y = nueva_pagina()
+    _texto(c, M, y - 10, titulo, NEGRITA, 9.5, NAVY)
+    y = _encabezado_tabla(c, y - 16)
+    for j, l in enumerate(lineas):
+        desc = _renglones(l["descripcion"], NORMAL, 7.5, COLUMNAS[1][1] - 12)
+        h = max(17, 5 + 9.5 * len(desc) + 3)
+        if y - h < M + 30 + 22:
+            y = nueva_pagina()
+            _texto(c, M, y - 10, f"{titulo} (continúa)", NEGRITA, 9.5, NAVY)
+            y = _encabezado_tabla(c, y - 16)
+        if j % 2:
+            c.saveState()
+            c.setFillColor(FILA_ALT)
+            c.rect(M, y - h, CW, h, stroke=0, fill=1)
+            c.restoreState()
+        centro = y - h / 2 - 2.6
+        x = M
+        valores = (l["codigo"], None, l["unidad"], _cantidad(l["cantidad"]), _dinero(sim, l["precio"]), _dinero(sim, tot["lineas"][i][j]))
+        for (nombre, ancho, alinear), valor in zip(COLUMNAS, valores):
+            px = x + (ancho - 6 if alinear == "d" else ancho / 2 if alinear == "c" else 6)
+            if valor is None:
+                for k, parte in enumerate(desc):
+                    _texto(c, px, y - 11 - 9.5 * k, parte, NORMAL, 7.5)
+            else:
+                _texto(c, px, centro, valor, NEGRITA if nombre in ("Código", "Subtotal") else NORMAL, 7.5, alinear=alinear)
+            x += ancho
+        c.saveState()
+        c.setStrokeColor(BORDE)
+        c.setLineWidth(0.4)
+        c.line(M, y - h, M + CW, y - h)
+        c.restoreState()
+        y -= h
+    if not lineas:
+        _texto(c, M + 6, y - 12, "Sin líneas", NORMAL, 7.5, TENUE)
+        y -= 18
+    c.saveState()
+    c.setFillColor(SUBTOTAL)
+    c.rect(M, y - 17, CW, 17, stroke=0, fill=1)
+    c.restoreState()
+    _texto(c, M + 64, y - 11.5, f"Subtotal {capitulo['titulo']}", NEGRITA, 7.5, NAVY)
+    _texto(c, M + CW - 6, y - 11.5, _dinero(sim, tot["capitulos"][i]), NEGRITA, 7.5, NAVY, "d")
+    return y - 17 - 16
+
+
+def _bloque_final(c: canvas.Canvas, y: float, datos: dict[str, Any], tot: dict[str, Any], sim: str) -> None:
+    """Notas a la izquierda y, a la derecha, UN solo cuadro con los tres capítulos, el subtotal directo, los imprevistos y el total general."""
+    h = ALTO_TOTALES
+    ancho_r = 252
+    x_r = M + CW - ancho_r
+    ancho_n = CW - ancho_r - 14
+    # notas
+    _caja(c, M, y - h, ancho_n, h, relleno=GRIS, borde=BORDE)
+    c.saveState()
+    p = c.beginPath()
+    p.roundRect(M, y - h, ancho_n, h, RADIO)
+    c.clipPath(p, stroke=0, fill=0)
+    c.setFillColor(NAVY)
+    c.rect(M, y - 22, ancho_n, 22, stroke=0, fill=1)
+    c.restoreState()
+    _texto(c, M + 12, y - 14.5, "NOTAS Y CONDICIONES COMERCIALES", NEGRITA, 8, white)
+    yy = y - 38
+    for l in _renglones(datos["notas"], NORMAL, 8, ancho_n - 24)[:8]:
+        _texto(c, M + 12, yy, l, NORMAL, 8)
+        yy -= 11
+    # cuadro único de totales
+    _caja(c, x_r, y - h, ancho_r, h, relleno=white, borde=BORDE)
+    nombres = [t["titulo"].capitalize().replace("Materiales / materia prima", "Materiales / Materia Prima").replace("Mano de obra e instalación", "Mano de Obra e Instalación")
+               .replace("Logística y desplazamientos", "Logística y Desplazamientos") for t in datos["capitulos"]]
+    yy = y - 18
+    for nombre, valor in zip(nombres, tot["capitulos"]):
+        _texto(c, x_r + 14, yy, f"{nombre}:", NORMAL, 8, TENUE)
+        _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, valor), NORMAL, 8, TENUE, "d")
+        yy -= 14
+    c.saveState()
+    c.setStrokeColor(BORDE)
+    c.setLineWidth(0.8)
+    c.line(x_r + 14, yy + 7, x_r + ancho_r - 14, yy + 7)
+    c.restoreState()
+    yy -= 5
+    _texto(c, x_r + 14, yy, "Subtotal Directo:", NEGRITA, 8.5, NAVY)
+    _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["subtotal_directo"]), NEGRITA, 8.5, NAVY, "d")
+    yy -= 14
+    _texto(c, x_r + 14, yy, f"Imprevistos / Admin ({tot['imprevistos_pct']:g}%):", NORMAL, 8, TENUE)
+    _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["imprevistos"]), NORMAL, 8, TENUE, "d")
+    alto_total = 34                                                       # la barra del total, pegada abajo y recortada con las esquinas del cuadro
+    c.saveState()
+    p = c.beginPath()
+    p.roundRect(x_r, y - h, ancho_r, h, RADIO)
+    c.clipPath(p, stroke=0, fill=0)
+    c.setFillColor(NAVY)
+    c.rect(x_r, y - h, ancho_r, alto_total, stroke=0, fill=1)
+    c.setFillColor(NARANJA)
+    c.rect(x_r, y - h, 6, alto_total, stroke=0, fill=1)
+    c.restoreState()
+    _texto(c, x_r + 20, y - h + 13, "TOTAL GENERAL:", NEGRITA, 10.5, white)
+    _texto(c, x_r + ancho_r - 14, y - h + 13, _dinero(sim, tot["total"]), NEGRITA, 10.5, white, "d")
+    _caja(c, x_r, y - h, ancho_r, h, borde=BORDE)                          # the border again over the bar
+
+
+# --------------------------------------------------------------------------- última página: anexo técnico
+
+def _anexo(c: canvas.Canvas, datos: dict[str, Any], mapa: bytes | None) -> None:
+    cab, anexo, apro = datos["cabecera"], datos["anexo"], datos["aprobacion"]
+    y = PH - M
+    x0 = M + LOGO_ANCHO + 16
+    alto_logo = _logo(c, M, y)
+    _texto(c, M, y - alto_logo - 14, "Depto.:", NEGRITA, 7.5, NAVY)
+    _texto(c, M + 38, y - alto_logo - 14, cab["depto"], NORMAL, 7.5)
+    _texto(c, M, y - alto_logo - 25, "Fecha:", NEGRITA, 7.5, NAVY)
+    _texto(c, M + 38, y - alto_logo - 25, cab["fecha"], NORMAL, 7.5)
+    alto = 62
+    _caja(c, x0, y - alto, PW - M - x0, alto, relleno=NAVY)
+    _franja(c, x0, y - alto, PW - M - x0, alto, "abajo", 4)
+    _texto(c, x0 + 16, y - 17, "ANEXO TÉCNICO Y RUTA PROYECTADA", NEGRITA, 7.5, HexColor("#C9D4E5"))
+    for k, l in enumerate(_renglones(f"ANEXO TÉCNICO Y RUTA PROYECTADA - {cab['codigo_cliente']} {cab['cliente']}".replace("  ", " "), NEGRITA, 11, PW - M - x0 - 32)[:2]):
+        _texto(c, x0 + 16, y - 31 - 13 * k, l, NEGRITA, 11, white)
+    _texto(c, x0 + 16, y - 55, f"Proyecto: {cab['proyecto']}", NORMAL, 7, HexColor("#C9D4E5"))
+    y -= max(alto + 14, alto_logo + 36)
+    y = _barra(c, y, "DATOS TÉCNICOS DEL ENLACE") - 4
+    filas = [("Origen de tráfico (MF)", anexo["origen_mf"], "Elaborado por", anexo["elaborado_por"]),
+             ("Origen de Tráfico (Nodo)", anexo["origen_nodo"], "Coordenada Cliente", anexo["coordenada_cliente"]),
+             ("Punto de conexión", anexo["punto_conexion"], "Ejecutivo de ventas", cab["ejecutivo"]),
+             ("Ticket", cab["ticket"], "Código cliente", cab["codigo_cliente"]),
+             ("Contactos", anexo["contacto"], "Teléfono contacto", anexo["telefono"])]
+    anchos = (112, 160, 112, 156)
+    alto_fila = 17
+    top = y
+    alturas = []
+    for e1, v1, e2, v2 in filas:
+        alturas.append(max(alto_fila, 6 + 9.5 * max(len(_renglones(v1, NORMAL, 7.5, anchos[1] - 12)), len(_renglones(v2, NORMAL, 7.5, anchos[3] - 12)))))
+    lineas_dir = _renglones(cab["direccion"], NORMAL, 7.5, sum(anchos[1:]) - 12)
+    alturas.append(max(alto_fila, 6 + 9.5 * len(lineas_dir)))
+    total = sum(alturas)
+    c.saveState()
+    p = c.beginPath()
+    p.roundRect(M, top - total, CW, total, RADIO)
+    c.clipPath(p, stroke=0, fill=0)
+    c.setFillColor(GRIS)
+    c.rect(M, top - total, anchos[0], total, stroke=0, fill=1)
+    c.rect(M + anchos[0] + anchos[1], top - total + alturas[-1], anchos[2], total - alturas[-1], stroke=0, fill=1)      # (the address row is one wide cell)
+    c.restoreState()
+    c.saveState()
+    c.setStrokeColor(BORDE)
+    c.setLineWidth(0.6)
+    yy = top
+    for a in alturas[:-1]:
+        yy -= a
+        c.line(M, yy, M + CW, yy)
+    ultima = top - total + alturas[-1]
+    c.line(M + anchos[0], top, M + anchos[0], top - total + 0)
+    c.line(M + anchos[0] + anchos[1], top, M + anchos[0] + anchos[1], ultima)
+    c.line(M + anchos[0] + anchos[1] + anchos[2], top, M + anchos[0] + anchos[1] + anchos[2], ultima)
+    c.restoreState()
+    _caja(c, M, top - total, CW, total, borde=BORDE)
+    yy = top
+    for (e1, v1, e2, v2), a in zip(filas, alturas):
+        base = yy - a / 2 - 2.6
+        _texto(c, M + 8, base, e1, NEGRITA, 7.5, NAVY)
+        for k, l in enumerate(_renglones(v1, NORMAL, 7.5, anchos[1] - 12)):
+            _texto(c, M + anchos[0] + 6, yy - 11.5 - 9.5 * k, l, NORMAL, 7.5)
+        _texto(c, M + anchos[0] + anchos[1] + 8, base, e2, NEGRITA, 7.5, NAVY)
+        for k, l in enumerate(_renglones(v2, NORMAL, 7.5, anchos[3] - 12)):
+            _texto(c, M + sum(anchos[:3]) + 6, yy - 11.5 - 9.5 * k, l, NORMAL, 7.5)
+        yy -= a
+    _texto(c, M + 8, yy - alturas[-1] / 2 - 2.6, "Dirección", NEGRITA, 7.5, NAVY)
+    for k, l in enumerate(lineas_dir):
+        _texto(c, M + anchos[0] + 6, yy - 11.5 - 9.5 * k, l, NORMAL, 7.5)
+    y = top - total - 16
+    y = _barra(c, y, "ESQUEMA DE RUTA PROYECTADA") - 4
+    firmas = 78
+    disponible = y - (M + 30) - firmas
+    if mapa:                                                              # the map fills the width of the box; if it is taller than the room left, the top and bottom are cut
+        imagen = ImageReader(io.BytesIO(mapa))
+        iw, ih = imagen.getSize()
+        w = CW - 12
+        escala = w / iw
+        h = min(ih * escala, disponible - 12)
+        caja_h = h + 12
+        _caja(c, M, y - caja_h, CW, caja_h, relleno=white, borde=BORDE)
+        c.saveState()
+        p = c.beginPath()
+        p.roundRect(M + 6, y - 6 - h, w, h, 3)
+        c.clipPath(p, stroke=0, fill=0)
+        c.drawImage(imagen, M + 6, y - 6 - h - (ih * escala - h) / 2, width=w, height=ih * escala)
+        c.restoreState()
+        y -= caja_h
+    else:
+        _caja(c, M, y - 60, CW, 60, relleno=GRIS, borde=BORDE)
+        _texto(c, PW / 2, y - 34, "Mapa no disponible", NORMAL, 9, TENUE, "c")
+        y -= 60
+    y -= 26
+    for cx, rotulo, nombre, cargo in ((M + CW * 0.25, "Aprobado Equipos y Sistemas:", apro["equipos_nombre"], apro["equipos_cargo"]),
+                                     (M + CW * 0.75, "Aprobado por Cliente:", apro["cliente_nombre"], apro["cliente_cargo"])):
+        _texto(c, cx, y, rotulo, NEGRITA, 8, TEXTO, "c")
+        c.saveState()
+        c.setStrokeColor(NAVY)
+        c.setLineWidth(1.1)
+        c.line(cx - 120, y - 34, cx + 120, y - 34)
+        c.restoreState()
+        _texto(c, cx, y - 46, nombre, NEGRITA, 8.5, NAVY, "c")
+        _texto(c, cx, y - 57, cargo, NORMAL, 7.5, TENUE, "c")
+
+
+# --------------------------------------------------------------------------- entrada
+
+def construir_pdf(registro: dict[str, Any], mapa: bytes | None) -> bytes:
+    """El PDF del BOM (bytes). `registro` es el de bom.obtener: sus datos y los totales ya calculados."""
+    datos, tot = registro["datos"], registro["totales"]
+    cab, sim = datos["cabecera"], datos["simbolo"]
+    numero = registro.get("numero") or "BOM"
+    salida = io.BytesIO()
+    c = _Lienzo(salida, pagesize=LETTER, pageCompression=1)
+    c.numero = numero
+    c.setTitle(f"Presupuesto {numero} - {cab['cliente']}")
+    c.setAuthor(cab["empresa"] or "")
+
+    def nueva_pagina() -> float:
+        c.showPage()
+        return _cabecera(c, PH - M, "PRESUPUESTO DE OBRA & BOM", numero)
+
+    y = _cabecera(c, PH - M, "PRESUPUESTO DE OBRA & BOM", numero)
+    x0 = M + LOGO_ANCHO + 16                                              # info card, under the blue box
+    _caja(c, x0, y - 40, PW - M - x0, 40, relleno=white, borde=BORDE)
+    for (xx, etiqueta, valor), fila in (((x0 + 14, "Fecha:", cab["fecha"]), 0), ((x0 + 150, "Depto.:", cab["depto"]), 0), ((x0 + 245, "Moneda:", cab["moneda"]), 0),
+                                        ((x0 + 14, "Empresa:", cab["empresa"]), 1), ((x0 + 150, "Tarifario:", cab["tarifario"]), 1)):
+        _texto(c, xx, y - 15 - 15 * fila, etiqueta, NEGRITA, 7.5, NAVY)
+        _texto(c, xx + c.stringWidth(etiqueta, NEGRITA, 7.5) + 4, y - 15 - 15 * fila, valor, NORMAL, 7.5)
+    y -= 52
+    y = _datos_cliente(c, y, cab)
+    for i, capitulo in enumerate(datos["capitulos"]):
+        y = _capitulo(c, y, i, capitulo, tot, sim, nueva_pagina)
+    if y - ALTO_TOTALES < M + 28:                                         # the closing block never splits: it goes whole to the next page
+        y = nueva_pagina()
+    _bloque_final(c, y, datos, tot, sim)
+    c.showPage()
+    _anexo(c, datos, mapa)
+    c.showPage()
+    c.save()
+    return salida.getvalue()

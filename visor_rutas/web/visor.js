@@ -2062,8 +2062,6 @@
     const conPdf = !pres.config || pres.config.libreoffice;
     $("vp-pestana-pdf").disabled = !conPdf;
     $("vp-guardar-pdf").disabled = !conPdf;
-    $("vp-pestana-bom-pdf").disabled = !conPdf;
-    $("vp-guardar-bom").disabled = !conPdf;
     $("vp-avisos").innerHTML = htmlAvisos(resultado);
     mostrarHoja("Presupuesto");
   }

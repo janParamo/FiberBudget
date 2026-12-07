@@ -4,7 +4,7 @@ Cada presupuesto del visor tiene su BOM en la tabla redes.presupuesto_bom (migra
   - se hace SOLO a partir del Excel del presupuesto (`leer_excel`): al generar el presupuesto, o la primera vez que se abre uno viejo del historial;
   - si el Excel cambia y se vuelve a subir (su md5 ya no es el guardado), el BOM se rehace con el Excel nuevo;
   - se puede corregir a mano (`guardar_edicion`): cambiar un dato, borrar una línea o agregar otra. Lo corregido queda guardado hasta que el Excel cambie;
-  - el PDF (`pdf`) se arma con LibreOffice a partir de un Excel de dos hojas hecho aquí; queda guardado y se borra con cualquier cambio.
+  - el PDF (`pdf`) se dibuja directo con reportlab (bom_pdf.py); queda guardado y se borra con cualquier cambio.
 Los totales NUNCA se guardan: se calculan de las líneas (`totales`), así que no pueden quedar distintos de lo que se ve.
 """
 import hashlib
@@ -377,10 +377,9 @@ def borrar_viejos(dias: float, con: Any = None) -> int:
 
 # --------------------------------------------------------------------------- PDF
 
-def pdf(xlsx: Path, soffice: str, con: Any = None) -> tuple[bytes, str]:
-    """(PDF, nombre) del BOM; el que ya está hecho se reutiliza hasta que algo cambie. Lanza pdf_export.PdfExportError si LibreOffice falla."""
-    from tempfile import TemporaryDirectory
-    import pdf_export
+def pdf(xlsx: Path, con: Any = None) -> tuple[bytes, str]:
+    """(PDF, nombre) del BOM; el que ya está hecho se reutiliza hasta que algo cambie. Se dibuja directo (bom_pdf), sin LibreOffice."""
+    from visor_rutas import bom_pdf
     registro = obtener(xlsx, con)
     nombre = f"{registro['numero'] or 'BOM'}_{Path(xlsx).stem}.pdf"
     conexion, propia = almacen_archivos._conexion(con)
@@ -389,12 +388,7 @@ def pdf(xlsx: Path, soffice: str, con: Any = None) -> tuple[bytes, str]:
             guardado = conexion.execute("SELECT pdf FROM redes.presupuesto_bom WHERE archivo = %s", (registro["archivo"],)).fetchone()
             if guardado and guardado["pdf"]:
                 return bytes(guardado["pdf"]), nombre
-        from visor_rutas import bom_pdf
-        with TemporaryDirectory() as tmp:
-            fuente = Path(tmp) / "bom.xlsx"
-            bom_pdf.construir_xlsx(registro, mapa(xlsx, con), fuente)
-            salida = pdf_export.xlsx_a_pdf(fuente, soffice)
-            contenido = salida.read_bytes()
+        contenido = bom_pdf.construir_pdf(registro, mapa(xlsx, con))
         if conexion is not None:
             from psycopg.types.json import Jsonb
             conexion.execute("UPDATE redes.presupuesto_bom SET pdf = %s WHERE archivo = %s AND datos = %s",       # not if it was edited while the PDF was being made

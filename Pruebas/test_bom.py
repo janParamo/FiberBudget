@@ -12,8 +12,6 @@ from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
 from visor_rutas import almacen_archivos as alm
 from visor_rutas.redes import db
 
-SOFFICE = Path(r"C:\Program Files\LibreOffice\program\soffice.exe")
-
 
 @pytest.fixture
 def entorno(tmp_path, monkeypatch, con_redes, base_redes):
@@ -188,23 +186,42 @@ def test_old_bom_rows_are_removed_with_their_budgets(entorno):
     assert [f["archivo"] for f in con.execute("SELECT archivo FROM redes.presupuesto_bom").fetchall()] == ["nuevo.xlsx"]
 
 
-@pytest.mark.skipif(not SOFFICE.is_file(), reason="necesita LibreOffice")
-def test_the_pdf_has_two_pages_and_is_kept_until_something_changes(entorno, monkeypatch):
-    from pypdf import PdfReader
+def _textos(contenido: bytes) -> list[str]:
     import io
+    from pypdf import PdfReader
+    return [p.extract_text() for p in PdfReader(io.BytesIO(contenido)).pages]
+
+
+def test_the_pdf_has_the_content_of_the_format_and_is_kept_until_something_changes(entorno, monkeypatch):
+    from visor_rutas import bom_pdf
     bom, carpeta, _ = entorno
     xlsx = hacer_excel(carpeta)
-    contenido, nombre = bom.pdf(xlsx, str(SOFFICE))
-    leido = PdfReader(io.BytesIO(contenido))
-    texto = "".join(p.extract_text() for p in leido.pages)
-    assert len(leido.pages) == 2 and nombre.startswith("PRES-") and nombre.endswith("_T-1_Casa_Perez.pdf")
-    assert "PRESUPUESTO DE OBRA & BOM" in texto and "CAPÍTULO 3: LOGÍSTICA Y DESPLAZAMIENTOS" in texto and "Desplazamiento a Masaya" in texto
-    assert "Instalacion de UM a cliente final" in texto and "ANEXO TÉCNICO Y RUTA PROYECTADA" in texto and "Faviola Garcia" in texto
-    import pdf_export
-    real, conversiones = pdf_export.xlsx_a_pdf, []
-    monkeypatch.setattr(pdf_export, "xlsx_a_pdf", lambda *a, **k: conversiones.append(1) or real(*a, **k))
-    assert bom.pdf(xlsx, str(SOFFICE))[0] == contenido and conversiones == []                             # kept in the database: not converted again
+    contenido, nombre = bom.pdf(xlsx)
+    paginas = _textos(contenido)
+    assert len(paginas) == 2 and nombre.startswith("PRES-") and nombre.endswith("_T-1_Casa_Perez.pdf")
+    assert "PRESUPUESTO DE OBRA & BOM" in paginas[0] and "CAPÍTULO 3: LOGÍSTICA Y DESPLAZAMIENTOS" in paginas[0] and "Desplazamiento a Masaya" in paginas[0]
+    assert "TOTAL GENERAL" in paginas[0] and "Página 1 de 2" in paginas[0] and "Página 2 de 2" in paginas[1]
+    assert "Instalacion de UM a cliente final" in paginas[1] and "ANEXO TÉCNICO Y RUTA PROYECTADA" in paginas[1] and "Faviola Garcia" in paginas[1] and "Ing. Otto Shaffer Díaz" in paginas[1]
+    hechos = []
+    real = bom_pdf.construir_pdf
+    monkeypatch.setattr(bom_pdf, "construir_pdf", lambda *a, **k: hechos.append(1) or real(*a, **k))
+    assert bom.pdf(xlsx)[0] == contenido and hechos == []                                                  # kept in the database: not drawn again
     datos = bom.obtener(xlsx)["datos"]
     datos["capitulos"][0]["lineas"][0]["cantidad"] = 1
     bom.guardar_edicion(xlsx, datos)
-    assert bom.pdf(xlsx, str(SOFFICE))[0] != contenido and conversiones == [1]                            # a correction drops the old PDF
+    assert bom.pdf(xlsx)[0] != contenido and hechos == [1]                                                 # a correction drops the old PDF
+
+
+def test_the_closing_block_never_splits_between_pages(entorno):
+    """With many lines the notes and the single box of totals do not fit under chapter 3: they go whole to the next page."""
+    bom, carpeta, _ = entorno
+    xlsx = hacer_excel(carpeta)
+    datos = bom.obtener(xlsx)["datos"]
+    for i in range(40):
+        datos["capitulos"][0]["lineas"].append({"codigo": f"PC{i}", "descripcion": f"Material extra número {i}", "unidad": "und", "cantidad": 1, "precio": 10})
+    bom.guardar_edicion(xlsx, datos)
+    paginas = _textos(bom.pdf(xlsx)[0])
+    assert len(paginas) >= 3
+    dueña = [p for p in paginas if "TOTAL GENERAL" in p]
+    assert len(dueña) == 1 and "NOTAS Y CONDICIONES COMERCIALES" in dueña[0] and "Subtotal Directo" in dueña[0] and "Imprevistos / Admin (10%)" in dueña[0]
+    assert "Material extra número 39" in "".join(paginas) and "continúa" in "".join(paginas)               # the chapter went on to another page with its header again

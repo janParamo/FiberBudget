@@ -1081,7 +1081,7 @@ el mapa de la ruta y las firmas. Código: `visor_rutas/bom.py` (datos, base de d
   totales se mueven mientras se escribe y «Guardar cambios» los deja en la base (el servidor los vuelve a calcular y rechaza cantidades negativas, líneas sin descripción, más de 200 líneas por capítulo). El PDF se hace de lo guardado.
 - **Si el Excel cambia**: al subir el Excel editado (o guardarlo en el escritorio) el formato se **rehace con el Excel nuevo** y se avisa que se reemplazó lo corregido a mano. «Rehacer desde el Excel» lo hace a pedido.
 - API (`/api/<método>`): `bom_abrir`, `bom_guardar` (queda en la auditoría como `bom_editado`; el rol `prueba` no puede), `bom_mapa`, `bom_pdf`; `guardar_como` acepta el tipo `bom`.
-- El PDF lo arma LibreOffice a partir de un Excel de dos hojas hecho aquí (como el de los presupuestos). La imagen del logo está en `templates/ideay_logo.png`.
+- El PDF se dibuja directo con **reportlab** (`bom_pdf.py`, dependencia nueva: hay que reconstruir la imagen de Docker), sin LibreOffice: bordes redondeados, franjas naranjas, mapa a todo el ancho y el cierre (notas y cuadro único de totales) que nunca se parte entre páginas. El logo está en `templates/ideay_logo.png`.
 
 ## Visor para otros usuarios
 

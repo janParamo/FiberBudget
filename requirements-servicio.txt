@@ -20,3 +20,4 @@ staticmap==0.5.7
 Pillow==12.3.0
 lxml==6.1.3                 # kmz_capas y el modulo de redes leen el KMZ
 psycopg2-binary==2.9.13     # solo red_fibra/importador.py (publica los Visio en PostgreSQL)
+reportlab==5.1.3           # PDF del formato BOM (visor_rutas/bom_pdf.py)

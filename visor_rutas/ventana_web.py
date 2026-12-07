@@ -977,13 +977,9 @@ class Api:
         """PDF of the BOM format as base64 (the one already made is reused until something changes)."""
         try:
             xlsx = presupuesto_visor.archivo_del_visor(archivo, (".xlsx",))
-            soffice = recalc.find_soffice(get_settings().libreoffice_path)
-            if soffice is None:
-                raise pdf_export.PdfExportError("LibreOffice no disponible")
-            with self._lock_presupuesto:
-                contenido, nombre = bom.pdf(xlsx, soffice)
+            contenido, nombre = bom.pdf(xlsx)
             return {"ok": True, "base64": base64.b64encode(contenido).decode("ascii"), "nombre": nombre}
-        except (FileNotFoundError, bom.BomError, pdf_export.PdfExportError) as exc:
+        except (FileNotFoundError, bom.BomError) as exc:
             return {"ok": False, "error": f"PDF no disponible: {exc}"}
         except Exception as exc:
             log.exception("Visor web: BOM PDF of %s failed", archivo)
