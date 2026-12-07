@@ -74,6 +74,7 @@ METODOS_WEB: dict[str, Metodo] = {
     "medir_ruta": Metodo(TODOS), "generar_presupuesto": Metodo(TODOS, google=True, propio=True, auditar="presupuesto_generado"),
     "subir_excel_editado": Metodo(TODOS - {"prueba"}, auditar="excel_editado_subido"),            # the role «prueba» only reads
     "historial_presupuestos": Metodo(TODOS), "abrir_presupuesto_guardado": Metodo(TODOS), "hoja_excel": Metodo(TODOS), "pdf_presupuesto": Metodo(TODOS),
+    "bom_abrir": Metodo(TODOS), "bom_guardar": Metodo(TODOS - {"prueba"}, auditar="bom_editado"), "bom_mapa": Metodo(TODOS), "bom_pdf": Metodo(TODOS),   # the BOM format of a budget
     "guardar_como": Metodo(TODOS, propio=True), "preparar_descarga": Metodo(TODOS, propio=True),
     "redactar_fusion": Metodo(CON_PRUEBA), "exportar_fusion": Metodo(PERSONAL),
     # --- uploads, bulk coordinates and PDFs (each person's own)
@@ -234,8 +235,8 @@ def _nombre_seguro(nombre: Any, defecto: str) -> str:
 def _guardar_como(usuario: dict[str, Any], api: Any, archivo: Any, tipo: Any = "xlsx") -> dict[str, Any]:
     """«Guardar Excel / PDF como…»: the file of the visor's folder, to be downloaded by the browser."""
     try:
-        if tipo == "pdf":
-            r = api.pdf_presupuesto(str(archivo))
+        if tipo in ("pdf", "bom"):
+            r = (api.pdf_presupuesto if tipo == "pdf" else api.bom_pdf)(str(archivo))
             if not r.get("ok"):
                 return r
             return _descarga(usuario, r["nombre"], "application/pdf", base64.b64decode(r["base64"]))

@@ -143,6 +143,8 @@ def limpiar_archivos_viejos(carpeta: Path | None = None) -> int:
             except OSError:
                 pass
     almacen_archivos.borrar_viejos("visor", main.settings.output_retention_days)
+    from visor_rutas import bom
+    bom.borrar_viejos(main.settings.output_retention_days)
     return borrados
 
 
@@ -482,6 +484,9 @@ def generar(solicitud: main.TicketRequest, get_route: Any = None, nombre_base: s
     respuesta["excel_path"] = str(destino)
     almacen_archivos.guardar_archivo("visor", destino.name, destino)
     log.info("Visor: budget %s saved as %s", respuesta["budget_id"], destino.name)
+    if not nombre_base and almacen_archivos.habilitado():          # its BOM format too (not the approximate budgets of the map: those get it when somebody opens them)
+        from visor_rutas import bom
+        bom.generar_y_guardar(destino)
     return respuesta
 
 

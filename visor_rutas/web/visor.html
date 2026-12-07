@@ -1314,6 +1314,7 @@
             <div id="vp-titulo" class="vp-titulo"></div>
             <button type="button" class="btn btn-chico" data-guardar="xlsx">Guardar Excel como…</button>
             <button type="button" class="btn btn-chico" data-guardar="pdf" id="vp-guardar-pdf">Guardar PDF como…</button>
+            <button type="button" class="btn btn-chico" data-guardar="bom" id="vp-guardar-bom" title="El PDF del formato BOM de este presupuesto">Guardar PDF BOM como…</button>
             <button type="button" class="btn btn-chico" id="vp-abrir-excel">Abrir en Excel</button>
             <button type="button" class="btn btn-chico" id="vp-subir-excel" hidden title="Después de editar el Excel en su PC: súbalo para que las hojas y el PDF salgan con sus cambios">Subir Excel editado</button>
             <input type="file" id="vp-excel-archivo" accept=".xlsx" hidden>
@@ -1325,6 +1326,8 @@
             <button type="button" class="vp-pestana activa" data-hoja="Presupuesto">Presupuesto</button>
             <button type="button" class="vp-pestana" data-hoja="Ruta proyectada">Ruta proyectada</button>
             <button type="button" class="vp-pestana" data-hoja="PDF" id="vp-pestana-pdf">PDF</button>
+            <button type="button" class="vp-pestana" data-hoja="BOM" id="vp-pestana-bom" title="El mismo presupuesto en el formato nuevo: se puede corregir a mano">Formato BOM</button>
+            <button type="button" class="vp-pestana" data-hoja="BOM PDF" id="vp-pestana-bom-pdf">PDF BOM</button>
             <span class="vp-zoom">
               <button type="button" class="btn btn-chico" id="vp-zoom-menos" title="Alejar">−</button>
               <span id="vp-zoom-valor">100%</span>
@@ -1491,6 +1494,7 @@
   <script src="lugares/importar_kmz.js"></script>
   <script src="lugares/masivas.js"></script>
   <script src="lugares/pdf_existentes.js"></script>
+  <script src="bom.js"></script>
   <script src="tickets.js"></script>
   <script src="lugares/mis_lugares.js"></script>
   <script src="mapa/postes.js"></script>

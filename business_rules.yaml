@@ -550,3 +550,23 @@ route_calibration:
   walking_gain: 0.85
   direct_max_m: 150
   direct_detour_factor: 3.0
+
+# Formato BOM del presupuesto de fibra (visor_rutas/bom.py): lo que no sale del Excel.
+#   empresa / tarifario / moneda: texto de la cabecera; simbolo: antes de cada monto
+#   proyecto: lo que sigue al cliente en «Cliente / Proyecto» (se corrige a mano en cada presupuesto)
+#   imprevistos_pct: «Imprevistos / Admin» sobre el subtotal directo
+#   logistica_prefijos: las líneas de MANO DE OBRA cuya descripción empieza así van al capítulo 3 (Logística y desplazamientos)
+#   codigo_sin_catalogo: código de una línea que el catálogo (hoja COSTOS) no trae
+#   aprobador / cargo: la firma de «Aprobado Equipos y Sistemas»
+bom:
+  empresa: "IDEAY"
+  tarifario: "PRECIARIO PAGO FIJO"
+  moneda: "Córdobas (C$ NIO)"
+  simbolo: "C$"
+  proyecto: "Instalacion de UM a cliente final"
+  imprevistos_pct: 10
+  logistica_prefijos: ["Desplazamiento"]
+  codigo_sin_catalogo: "PC0000"
+  aprobador: "Ing. Otto Shaffer Díaz"
+  cargo: "Gerente General Equipos y Sistemas S.A"
+  notas: "Precios base en Córdobas (NIO). Validez de presupuesto: 30 días calendario.\nSujeto a verificación en sitio."

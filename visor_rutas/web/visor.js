@@ -1764,7 +1764,7 @@
     : Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }));
   const CAMPOS_FORM = ["ticket_id", "coordenada", "client_name", "client_code", "sales_exec", "contact_name",
                        "contact_phone", "service_type", "medium", "bandwidth", "technology", "node_name", "odf_rack_ports", "raw_comment"];
-  const pres = { config: null, cargaConfig: null, actual: null, hoja: "Presupuesto", html: new Map(), pdfUrl: null,
+  const pres = { bomRev: 0, config: null, cargaConfig: null, actual: null, hoja: "Presupuesto", html: new Map(), pdfUrl: null,
                  pdfDe: null, zoom: 1, generando: false };
   const estim = { token: 0, estado: "vacio", datos: null, error: null };
   const totalDe = (resultado) => ((resultado.resumen.totales || []).find((t) => t.clave === "total") || {}).valor;
@@ -2016,6 +2016,7 @@
   }
 
   async function abrirDelHistorial(archivo) {
+    if (window.Bom && window.Bom.sucio() && !window.confirm("Hay cambios sin guardar en el formato BOM: se perderán. ¿Abrir otro presupuesto?")) return;
     hist.seleccionado = archivo;
     pintarHistorial();
     vpEstado("Abriendo el presupuesto guardado…", "cargando");
@@ -2061,6 +2062,8 @@
     const conPdf = !pres.config || pres.config.libreoffice;
     $("vp-pestana-pdf").disabled = !conPdf;
     $("vp-guardar-pdf").disabled = !conPdf;
+    $("vp-pestana-bom-pdf").disabled = !conPdf;
+    $("vp-guardar-bom").disabled = !conPdf;
     $("vp-avisos").innerHTML = htmlAvisos(resultado);
     mostrarHoja("Presupuesto");
   }
@@ -2083,9 +2086,15 @@
     pres.hoja = hoja;
     document.querySelectorAll(".vp-pestana").forEach((b) => b.classList.toggle("activa", b.dataset.hoja === hoja));
     const caja = $("vp-hoja"), marco = $("vp-pdf");
-    if (hoja === "PDF") { caja.hidden = true; marco.hidden = false; await mostrarPdf(); return; }
+    if (hoja === "PDF" || hoja === "BOM PDF") { caja.hidden = true; marco.hidden = false; await mostrarPdf(hoja === "BOM PDF"); return; }
     marco.hidden = true;
     caja.hidden = false;
+    if (hoja === "BOM") {                                                      // the same budget in the new format (editable): visor_rutas/web/bom.js
+      await window.Bom.mostrar({ api: () => api, aviso, caja, archivo: actual.archivo, version: actual.version,
+                                 alCambiar: () => { pres.bomRev++; if (pres.pdfDe && pres.pdfDe.startsWith("bom|")) pres.pdfDe = null; } });
+      aplicarZoom();
+      return;
+    }
     const clave = `${actual.archivo}|${hoja}`;
     if (!pres.html.has(clave)) {
       caja.innerHTML = `<p class="vacio"><span class="spinner"></span> Cargando la hoja…</p>`;
@@ -2103,7 +2112,7 @@
     aplicarZoom();
   }
   function aplicarZoom() {
-    const hoja = $("vp-hoja").querySelector(".hoja-excel");
+    const hoja = $("vp-hoja").querySelector(".hoja-excel, .bom");
     if (hoja) hoja.style.zoom = pres.zoom;
     $("vp-zoom-valor").textContent = `${Math.round(pres.zoom * 100)}%`;
   }
@@ -2113,15 +2122,21 @@
     pres.pdfUrl = pres.pdfDe = null;
     $("vp-pdf").removeAttribute("src");
   }
-  async function mostrarPdf() {
+  async function mostrarPdf(deBom = false) {
     const actual = pres.actual, marco = $("vp-pdf");
-    if (pres.pdfDe === actual.archivo) return;
+    const clave = deBom ? `bom|${actual.archivo}|${pres.bomRev}` : actual.archivo;
+    if (pres.pdfDe === clave) return;
+    if (deBom && window.Bom.sucio() && window.Bom.archivo() === actual.archivo) {         // the PDF is made from what is saved
+      marco.srcdoc = `<p style="font-family:Segoe UI,sans-serif;padding:16px;color:#6b4a00">Hay cambios sin guardar en el formato BOM: guárdelos (pestaña «Formato BOM») y vuelva a abrir esta pestaña.</p>`;
+      pres.pdfDe = null;
+      return;
+    }
     const nota = (texto, color = "#5b6270") =>
       `<p style="font-family:Segoe UI,sans-serif;padding:16px;color:${color}">${esc(texto)}</p>`;
     marco.srcdoc = nota("Generando el PDF con LibreOffice…");
     let r;
     try {
-      r = await api.pdf_presupuesto(actual.archivo);
+      r = await (deBom ? api.bom_pdf(actual.archivo) : api.pdf_presupuesto(actual.archivo));
     } catch (e) {
       r = { ok: false, error: String(e) };
     }
@@ -2130,7 +2145,7 @@
     const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
     liberarPdf();
     pres.pdfUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-    pres.pdfDe = actual.archivo;
+    pres.pdfDe = clave;
     marco.removeAttribute("srcdoc");
     marco.src = pres.pdfUrl;
   }

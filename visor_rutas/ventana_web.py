@@ -31,7 +31,7 @@ try:   # local mode: the service code, its .env and databases (not in the remote
     import red_fibra_pg
     from config import get_settings
     from mapa_ruta import DROP_MIN_M, IMAGERY_URL, LABELS_URL
-    from visor_rutas import fusion, kmz_capas, masivas, medicion, pdf_lote, presupuesto_visor, red, ruta_fusion_plan, subidas
+    from visor_rutas import bom, fusion, kmz_capas, masivas, medicion, pdf_lote, presupuesto_visor, red, ruta_fusion_plan, subidas
     from visor_rutas.exportar_fusion import exportar_fusion
     from visor_rutas.calculo import RutaFija, VisorError, calcular_con_ruta, calcular_ruta, parsear_coordenadas, usando_rutas
     from visor_rutas.redes.api import ServicioRedes
@@ -939,11 +939,55 @@ class Api:
             log.exception("Visor web: PDF of %s failed", archivo)
             return {"ok": False, "error": f"PDF no disponible ({type(exc).__name__})"}
 
+    # ----------------------------------------------------------------------- formato BOM del presupuesto (visor_rutas/bom.py)
+    def bom_abrir(self, archivo: str, forzar: bool = False) -> dict[str, Any]:
+        """The BOM format of a budget of the history: it is made if the budget has none yet, or again if its Excel changed since (forzar: always, from the Excel)."""
+        try:
+            xlsx = presupuesto_visor.archivo_del_visor(archivo, (".xlsx",))
+            return {"ok": True, "bom": a_json(bom.obtener(xlsx, forzar=bool(forzar)))}
+        except (FileNotFoundError, bom.BomError) as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:
+            log.exception("Visor web: BOM of %s failed", archivo)
+            return {"ok": False, "error": f"No se pudo preparar el formato BOM ({type(exc).__name__})"}
 
+    def bom_guardar(self, archivo: str, datos: dict[str, Any], _quien: dict[str, Any] | None = None) -> dict[str, Any]:
+        """What the person corrected by hand in the BOM (a data, a line changed, added or removed)."""
+        try:
+            xlsx = presupuesto_visor.archivo_del_visor(archivo, (".xlsx",))
+            return {"ok": True, "bom": a_json(bom.guardar_edicion(xlsx, datos, str(self._id_de(_quien) or "")))}
+        except (FileNotFoundError, bom.BomError) as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:
+            log.exception("Visor web: saving the BOM of %s failed", archivo)
+            return {"ok": False, "error": f"No se pudo guardar el formato BOM ({type(exc).__name__})"}
 
+    def bom_mapa(self, archivo: str) -> dict[str, Any]:
+        """The route map of the BOM (the picture the Excel had), base64."""
+        try:
+            imagen = bom.mapa(presupuesto_visor.archivo_del_visor(archivo, (".xlsx",)))
+            return {"ok": True, "base64": base64.b64encode(imagen).decode("ascii") if imagen else ""}
+        except FileNotFoundError as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:
+            log.exception("Visor web: BOM map of %s failed", archivo)
+            return {"ok": False, "error": f"No se pudo leer el mapa ({type(exc).__name__})"}
 
-
-
+    def bom_pdf(self, archivo: str) -> dict[str, Any]:
+        """PDF of the BOM format as base64 (the one already made is reused until something changes)."""
+        try:
+            xlsx = presupuesto_visor.archivo_del_visor(archivo, (".xlsx",))
+            soffice = recalc.find_soffice(get_settings().libreoffice_path)
+            if soffice is None:
+                raise pdf_export.PdfExportError("LibreOffice no disponible")
+            with self._lock_presupuesto:
+                contenido, nombre = bom.pdf(xlsx, soffice)
+            return {"ok": True, "base64": base64.b64encode(contenido).decode("ascii"), "nombre": nombre}
+        except (FileNotFoundError, bom.BomError, pdf_export.PdfExportError) as exc:
+            return {"ok": False, "error": f"PDF no disponible: {exc}"}
+        except Exception as exc:
+            log.exception("Visor web: BOM PDF of %s failed", archivo)
+            return {"ok": False, "error": f"PDF no disponible ({type(exc).__name__})"}
 
 
     # ----------------------------------------------------------------------- ventanas aparte
