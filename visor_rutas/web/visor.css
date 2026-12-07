@@ -854,5 +854,5 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .bom-resumen td + td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bom-resumen .bom-directo td { border-top: 1px solid #1f3a5f; font-weight: 700; }
 .bom-resumen .bom-total td { background: #1f3a5f; color: #fff; font-weight: 700; font-size: 14px; padding: 8px 10px; }
-.bom-pct { width: 52px; text-align: right; }
 .bom-mapa img { max-width: 100%; border: 1px solid var(--borde); border-radius: 4px; }
+.bom-pct { width: 52px; text-align: right; }

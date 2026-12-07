@@ -168,7 +168,7 @@ def _datos_cliente(c: canvas.Canvas, y: float, cab: dict[str, Any]) -> float:
 # --------------------------------------------------------------------------- página 1: capítulos y totales
 
 COLUMNAS = (("Código", 58, "i"), ("Descripción", 258, "i"), ("U.M.", 40, "c"), ("Cant.", 46, "d"), ("Precio Unit.", 66, "d"), ("Subtotal", 72, "d"))
-ALTO_TOTALES = 100
+ALTO_TOTALES = 101                                                       # con la fila de imprevistos (88 sin ella)
 ROTULOS = {"MATERIALES / MATERIA PRIMA": "Materiales / Materia Prima", "MANO DE OBRA E INSTALACIÓN": "Mano de Obra e Instalación"}
 
 
@@ -232,9 +232,13 @@ def _capitulo(c: canvas.Canvas, y: float, i: int, capitulo: dict[str, Any], tot:
     return y - 15 - 10
 
 
+def _alto_totales(tot: dict[str, Any]) -> float:
+    return ALTO_TOTALES if tot["imprevistos_pct"] > 0 else ALTO_TOTALES - 13
+
+
 def _bloque_final(c: canvas.Canvas, y: float, datos: dict[str, Any], tot: dict[str, Any], sim: str) -> None:
-    """Notas a la izquierda y, a la derecha, UN solo cuadro con los capítulos, el subtotal directo, los imprevistos y el total general."""
-    h = ALTO_TOTALES
+    """Notas a la izquierda y, a la derecha, UN solo cuadro con los capítulos, el subtotal directo, los imprevistos (solo si el Excel los cobra) y el total general."""
+    h = _alto_totales(tot)
     ancho_r = 252
     x_r = M + CW - ancho_r
     ancho_n = CW - ancho_r - 12
@@ -265,9 +269,10 @@ def _bloque_final(c: canvas.Canvas, y: float, datos: dict[str, Any], tot: dict[s
     yy -= 5
     _texto(c, x_r + 14, yy, "Subtotal Directo:", NEGRITA, 8.5, NAVY)
     _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["subtotal_directo"]), NEGRITA, 8.5, NAVY, "d")
-    yy -= 13
-    _texto(c, x_r + 14, yy, f"Imprevistos / Admin ({tot['imprevistos_pct']:g}%):", NORMAL, 8, TENUE)
-    _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["imprevistos"]), NORMAL, 8, TENUE, "d")
+    if tot["imprevistos_pct"] > 0:
+        yy -= 13
+        _texto(c, x_r + 14, yy, f"Imprevistos / Admin ({tot['imprevistos_pct']:g}%):", NORMAL, 8, TENUE)
+        _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["imprevistos"]), NORMAL, 8, TENUE, "d")
     alto_total = 28                                                       # la barra del total, pegada abajo y recortada con las esquinas del cuadro
     c.saveState()
     p = c.beginPath()
@@ -408,7 +413,7 @@ def construir_pdf(registro: dict[str, Any], mapa: bytes | None) -> bytes:
     y = _datos_cliente(c, y, cab)
     for i, capitulo in enumerate(datos["capitulos"]):
         y = _capitulo(c, y, i, capitulo, tot, sim, nueva_pagina)
-    if y - ALTO_TOTALES < M + 24:                                         # the closing block never splits: it goes whole to the next page
+    if y - _alto_totales(tot) < M + 24:                                         # the closing block never splits: it goes whole to the next page
         y = nueva_pagina()
     _bloque_final(c, y, datos, tot, sim)
     c.showPage()

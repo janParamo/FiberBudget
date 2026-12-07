@@ -29,7 +29,7 @@ CAMPOS_CABECERA = ("fecha", "depto", "moneda", "empresa", "tarifario", "codigo_c
 CAMPOS_ANEXO = ("origen_mf", "origen_nodo", "coordenada_cliente", "punto_conexion", "elaborado_por", "contacto", "telefono")
 CAMPOS_APROBACION = ("equipos_nombre", "equipos_cargo", "cliente_nombre", "cliente_cargo")
 DEFECTOS = {"empresa": "IDEAY", "tarifario": "PRECIARIO PAGO FIJO", "moneda": "Córdobas (C$ NIO)", "simbolo": "C$", "proyecto": "Instalacion de UM a cliente final",
-            "imprevistos_pct": 10, "codigo_sin_catalogo": "PC0000", "aprobador": "Ing. Otto Shaffer Díaz",
+            "codigo_sin_catalogo": "PC0000", "aprobador": "Ing. Otto Shaffer Díaz",
             "cargo": "Gerente General Equipos y Sistemas S.A", "notas": "Precios base en Córdobas (NIO). Validez de presupuesto: 30 días calendario.\nSujeto a verificación en sitio."}
 
 
@@ -73,7 +73,7 @@ def totales(datos: dict[str, Any]) -> dict[str, Any]:
     """Subtotal de cada capítulo, subtotal directo, imprevistos y total (a 2 decimales); el total de cada línea va en `lineas`."""
     subtotales = [sum((total_linea(l) for l in c["lineas"]), Decimal(0)) for c in datos["capitulos"]]
     directo = sum(subtotales, Decimal(0))
-    pct = _dec(datos.get("imprevistos_pct"))
+    pct = _dec(datos.get("imprevistos_pct"))                      # 0 unless the Excel itself charges it (its «Alcaldía»)
     imprevistos = _redondear(directo * pct / 100)
     return {"capitulos": [float(s) for s in subtotales], "lineas": [[float(total_linea(l)) for l in c["lineas"]] for c in datos["capitulos"]],
             "subtotal_directo": float(directo), "imprevistos_pct": float(pct), "imprevistos": float(imprevistos), "total": float(directo + imprevistos)}
@@ -125,7 +125,7 @@ def normalizar(datos: Any) -> dict[str, Any]:
                            "cantidad": _cantidad(l.get("cantidad"), f"Cantidad de «{descripcion[:40]}»"),
                            "precio": _cantidad(l.get("precio"), f"Precio de «{descripcion[:40]}»")})
         limpios.append({"titulo": titulo, "lineas": salida})
-    pct = _numero(datos.get("imprevistos_pct"))
+    pct = _numero(datos.get("imprevistos_pct") or 0)
     if pct is None or not 0 <= pct <= 100:
         raise BomError("Imprevistos / Admin es un porcentaje entre 0 y 100")
     return {"version": 1, "simbolo": _texto(datos.get("simbolo"), 6) or "C$",
@@ -174,8 +174,20 @@ def _extraer_mapa(xlsx: Path) -> bytes | None:
     return mejor[1] if mejor else None
 
 
+def _pct_del_excel(xlsx: Path) -> float:
+    """El porcentaje que el propio Excel cobra como «Alcaldía» sobre su subtotal (10 % cuando la plantilla lo aplica, 0 cuando no): el BOM cobra lo mismo, ni más ni menos, y así su total
+    es el del Excel. 0 si el Excel no tiene los valores calculados."""
+    from visor_rutas import presupuesto_visor
+    try:
+        valores = {t["clave"]: t["valor"] for t in presupuesto_visor.resumen_presupuesto(xlsx, True)["totales"]}
+    except Exception:                                                                    # noqa: BLE001 - an odd workbook: no imprevistos rather than a wrong one
+        return 0.0
+    alcaldia, subtotal = valores.get("alcaldia"), valores.get("subtotal")
+    return round(alcaldia / subtotal * 100, 2) if alcaldia and subtotal else 0.0
+
+
 def leer_excel(xlsx: Path) -> tuple[dict[str, Any], bytes | None, list[str]]:
-    """(datos del BOM, mapa, avisos) de un Excel de presupuesto del visor. Las líneas son las de MANO DE OBRA (con el desplazamiento) y MATERIALES con cantidad mayor que 0. Los valores son los que dejó LibreOffice al calcular."""
+    """(datos del BOM, mapa, avisos) de un Excel de presupuesto del visor. Las líneas son las de MANO DE OBRA (con el desplazamiento) y MATERIALES con cantidad mayor que 0; los imprevistos son los que el Excel cobra como «Alcaldía» (0 si no los cobra). Los valores son los que dejó LibreOffice al calcular."""
     import main
     from openpyxl import load_workbook
     from excel_generator import _client_name_cell, _comment_cell, _normalized
@@ -236,7 +248,7 @@ def leer_excel(xlsx: Path) -> tuple[dict[str, Any], bytes | None, list[str]]:
              "cabecera": {"fecha": date.today().isoformat(), "depto": depto, "moneda": cfg["moneda"], "empresa": cfg["empresa"], "tarifario": cfg["tarifario"],
                           "codigo_cliente": codigo_cliente, "ticket": etiqueta("ticket_id"), "ejecutivo": etiqueta("sales_exec"), "cliente": nombre_cliente,
                           "proyecto": cfg["proyecto"], "direccion": extraer_campos(comentario, True).get("address", "")},
-             "capitulos": [{"titulo": t, "lineas": l} for t, l in zip(CAPITULOS, capitulos)], "imprevistos_pct": cfg["imprevistos_pct"], "notas": cfg["notas"],
+             "capitulos": [{"titulo": t, "lineas": l} for t, l in zip(CAPITULOS, capitulos)], "imprevistos_pct": _pct_del_excel(xlsx), "notas": cfg["notas"],
              "anexo": {"origen_mf": etiqueta("origin_node"), "origen_nodo": etiqueta("traffic_node"), "coordenada_cliente": etiqueta("client_coordinates"),
                        "punto_conexion": etiqueta("connection_point"), "elaborado_por": etiqueta("prepared_by"), "contacto": etiqueta("contact_name"),
                        "telefono": etiqueta("contact_phone")},

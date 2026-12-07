@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(not hay_edge(), reason="necesita Edge y la libre
 
 BOM = {"archivo": "T-1_Casa.xlsx", "numero": "PRES-2026-001", "editado": False, "editado_por": None, "modificado": "2026-12-06T10:00:00", "tiene_mapa": True, "persistido": True,
        "regenerado": False, "reemplazo_ediciones": False, "avisos": [], "totales": {},
-       "datos": {"version": 1, "simbolo": "C$", "imprevistos_pct": 10, "notas": "Sujeto a verificación en sitio.",
+       "datos": {"version": 1, "simbolo": "C$", "notas": "Sujeto a verificación en sitio.",
                  "cabecera": {"fecha": "2026-12-06", "depto": "Managua", "moneda": "Córdobas (C$ NIO)", "empresa": "IDEAY", "tarifario": "PRECIARIO PAGO FIJO", "codigo_cliente": "C26786",
                               "ticket": "GWN-693-46893", "ejecutivo": "Faviola Garcia", "cliente": "Multitrans Casa Gerencia", "proyecto": "Instalacion de UM a cliente final",
                               "direccion": "Las colinas, Managua"},
@@ -57,7 +57,7 @@ async def _recorrido():
         assert await p.evaluar("document.querySelector('[data-s=cabecera][data-k=empresa]').value") == "IDEAY"
         texto = await p.evaluar("document.querySelector('.bom').innerText")
         assert "PRES-2026-001" in texto and "Hecho desde el Excel" in texto and "CAPÍTULO 2: MANO DE OBRA E INSTALACIÓN" in texto and "CAPÍTULO 3" not in texto
-        assert "C$ 9,399.00" in texto and "C$ 1,291.00" in texto and "C$ 10,690.00" in texto and "C$ 1,069.00" in texto and "C$ 11,759.00" in texto      # lines, direct subtotal, 10 %, total
+        assert "C$ 9,399.00" in texto and "C$ 1,291.00" in texto and "C$ 10,690.00" in texto and "Imprevistos" not in texto      # lines, direct subtotal = total (nothing added on top)
         assert await p.evaluar("document.querySelector('[data-bom=guardar]').disabled") is True                  # nothing changed yet
         await p.esperar("document.querySelector('.bom-mapa img')", 10)                                           # the route map of the annex
         # a wrong data and a quantity: the totals follow while typing, the cursor stays in the field
@@ -65,7 +65,7 @@ async def _recorrido():
         await _escribir(p, "tr[data-c='0'][data-l='0'] [data-k=cantidad]", "700")
         assert await p.evaluar("document.activeElement.dataset.k") == "cantidad"
         texto = await p.evaluar("document.querySelector('.bom').innerText")
-        assert "C$ 10,122.00" in texto and "C$ 11,413.00" in texto and "C$ 12,554.30" in texto                  # 700 x 14.46; 10,122 + 1,291; + 10 %
+        assert "C$ 10,122.00" in texto and "C$ 11,413.00" in texto                   # 700 x 14.46; 10,122 + 1,291
         assert await p.evaluar("document.querySelector('[data-bom=guardar]').disabled") is False
         # another material (a new line, in the chapter that was asked) and a wrong line taken out
         await p.evaluar("document.querySelector('[data-agregar=\"0\"]').click(); true")

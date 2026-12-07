@@ -554,7 +554,7 @@ route_calibration:
 # Formato BOM del presupuesto de fibra (visor_rutas/bom.py): lo que no sale del Excel.
 #   empresa / tarifario / moneda: texto de la cabecera; simbolo: antes de cada monto
 #   proyecto: lo que sigue al cliente en «Cliente / Proyecto» (se corrige a mano en cada presupuesto)
-#   imprevistos_pct: «Imprevistos / Admin» sobre el subtotal directo
+#   (los imprevistos / admin NO se configuran aquí: el BOM cobra los mismos que el Excel, su «Alcaldía»)
 #   codigo_sin_catalogo: código de una línea que el catálogo (hoja COSTOS) no trae
 #   aprobador / cargo: la firma de «Aprobado Equipos y Sistemas»
 bom:
@@ -563,7 +563,6 @@ bom:
   moneda: "Córdobas (C$ NIO)"
   simbolo: "C$"
   proyecto: "Instalacion de UM a cliente final"
-  imprevistos_pct: 10
   codigo_sin_catalogo: "PC0000"
   aprobador: "Ing. Otto Shaffer Díaz"
   cargo: "Gerente General Equipos y Sistemas S.A"

@@ -1067,16 +1067,16 @@ La ventana de un nodo (botón del nodo en el editor de mufa) es **el rack**: `vi
 ## Formato BOM del presupuesto (fibra)
 
 Cada presupuesto del visor tiene también su **formato BOM** (el formato nuevo, hoy solo para el área de fibra): cabecera (empresa, tarifario, cliente, ticket, dirección…), dos capítulos
-(**1 materiales**, **2 mano de obra e instalación**, donde también va el desplazamiento), totales (subtotal directo, imprevistos / admin y total general) y una segunda página con el anexo técnico,
+(**1 materiales**, **2 mano de obra e instalación**, donde también va el desplazamiento), totales (subtotal directo, imprevistos / admin si el Excel los cobra y total general) y una segunda página con el anexo técnico,
 el mapa de la ruta y las firmas. Código: `visor_rutas/bom.py` (datos, base de datos), `bom_pdf.py` (el PDF) y `web/bom.js` (la pantalla). Pruebas: `Pruebas/test_bom.py`, `Pruebas/test_visor_pagina_bom.py`.
 
 - **De dónde sale**: SOLO del Excel del presupuesto. Las líneas con cantidad mayor que 0 de MATERIALES y de MANO DE OBRA (incluido «Desplazamiento a…») pasan al formato. Los BOM hechos antes, con un capítulo 3 de logística, se leen con esas líneas al final del capítulo 2. El código es el de la plantilla (columna CODIGO) y, si el catálogo no lo trae, `bom.codigo_sin_catalogo` (`PC0000`). Lo fijo
-  (empresa, tarifario, moneda, proyecto, imprevistos 10 %, firma de «Aprobado Equipos y Sistemas», notas) está en la sección `bom:` de `business_rules.yaml`. La dirección se lee del comentario del ticket.
-  **El total del BOM no es el del Excel**: se calcula de sus líneas (subtotal directo + imprevistos), sin Alcaldía ni el «costo total» de la plantilla.
+  (empresa, tarifario, moneda, proyecto, firma de «Aprobado Equipos y Sistemas», notas) está en la sección `bom:` de `business_rules.yaml`. La dirección se lee del comentario del ticket.
+  **Imprevistos / admin = la «Alcaldía» del Excel**: el BOM cobra el mismo porcentaje que el Excel (10 % cuando la plantilla lo aplica, y la fila no aparece cuando es 0), nunca uno propio, así que su total es el total del Excel.
 - **Dónde se guarda**: tabla `redes.presupuesto_bom` (migración 045), una fila por Excel del almacén `visor`, con el número `PRES-<año>-<consecutivo>`, los datos (`jsonb`), el mapa, el md5 del Excel del que salió y el PDF ya hecho.
   Se hace al generar un presupuesto (los aproximados del mapa no: se hacen al abrirlos) y, la primera vez que se abre, para los presupuestos viejos del historial. Se borra con los demás archivos (`OUTPUT_RETENTION_DAYS`).
 - **Dónde se ve**: al abrir un presupuesto (recién generado o del historial) aparecen las pestañas **Formato BOM** y **PDF BOM**, y el botón «Guardar PDF BOM como…». Los presupuestos de antes se ven en los dos formatos.
-- **Corregirlo a mano**: en «Formato BOM» todo se puede escribir (cabecera, cantidades, precios, anexo, notas, % de imprevistos); «＋ Agregar línea» suma otro material o servicio a un capítulo y «✕» quita una línea. Los
+- **Corregirlo a mano**: en «Formato BOM» todo se puede escribir (cabecera, cantidades, precios, anexo, notas); «＋ Agregar línea» suma otro material o servicio a un capítulo y «✕» quita una línea. Los
   totales se mueven mientras se escribe y «Guardar cambios» los deja en la base (el servidor los vuelve a calcular y rechaza cantidades negativas, líneas sin descripción, más de 200 líneas por capítulo). El PDF se hace de lo guardado.
 - **Si el Excel cambia**: al subir el Excel editado (o guardarlo en el escritorio) el formato se **rehace con el Excel nuevo** y se avisa que se reemplazó lo corregido a mano. «Rehacer desde el Excel» lo hace a pedido.
 - API (`/api/<método>`): `bom_abrir`, `bom_guardar` (queda en la auditoría como `bom_editado`; el rol `prueba` no puede), `bom_mapa`, `bom_pdf`; `guardar_como` acepta el tipo `bom`.

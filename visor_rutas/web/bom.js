@@ -28,7 +28,7 @@
     const lineas = st.datos.capitulos.map((c) => c.lineas.map((l) => centavos(num(l.cantidad) * num(l.precio))));
     const capitulos = lineas.map((ls) => centavos(ls.reduce((a, b) => a + b, 0)));
     const directo = centavos(capitulos.reduce((a, b) => a + b, 0));
-    const pct = Math.min(100, num(st.datos.imprevistos_pct));
+    const pct = Math.min(100, num(st.datos.imprevistos_pct));          // 0 unless the Excel itself charges it
     const imprevistos = centavos(directo * pct / 100);
     return { lineas, capitulos, directo, pct, imprevistos, total: centavos(directo + imprevistos) };
   }
@@ -78,7 +78,7 @@
         <table class="bom-resumen"><tbody>
           ${datos.capitulos.map((c, i) => `<tr><td>${esc(c.titulo.charAt(0) + c.titulo.slice(1).toLowerCase().replace(" / materia prima", ""))}</td><td data-capsub="${i}"></td></tr>`).join("")}
           <tr class="bom-directo"><td>Subtotal directo</td><td data-directo></td></tr>
-          <tr><td>Imprevistos / Admin <input class="bom-pct" data-raiz="imprevistos_pct" inputmode="decimal" value="${esc(datos.imprevistos_pct)}" ${editable() ? "" : "disabled"}> %</td><td data-imprevistos></td></tr>
+          ${num(datos.imprevistos_pct) > 0 ? `<tr><td>Imprevistos / Admin <input class="bom-pct" data-raiz="imprevistos_pct" inputmode="decimal" value="${esc(datos.imprevistos_pct)}" ${editable() ? "" : "disabled"}> %</td><td data-imprevistos></td></tr>` : ""}
           <tr class="bom-total"><td>TOTAL GENERAL</td><td data-total></td></tr></tbody></table></section>
       <details><summary>Anexo técnico y firmas</summary><div class="bom-rejilla">${ANEXO.map((c) => campo("anexo", c)).join("")}${APROBACION.map((c) => campo("aprobacion", c)).join("")}</div>
         <div class="bom-mapa">${st.mapa === null ? (b.tiene_mapa ? `<span class="nota">Cargando el mapa…</span>` : `<span class="nota">Este Excel no trae el mapa de la ruta.</span>`)

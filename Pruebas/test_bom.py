@@ -37,7 +37,7 @@ def entorno(tmp_path, monkeypatch, con_redes, base_redes):
     return bom, carpeta, con_redes
 
 
-def hacer_excel(carpeta: Path, nombre: str = "T-1_Casa_Perez.xlsx", cantidad_fibra: float = 650, con_mapa: bool = True) -> Path:
+def hacer_excel(carpeta: Path, nombre: str = "T-1_Casa_Perez.xlsx", cantidad_fibra: float = 650, con_mapa: bool = True, alcaldia: bool = False) -> Path:
     """A budget Excel with the labels of the real template and the values LibreOffice would have left in it."""
     libro = Workbook()
     pres = libro.active
@@ -57,7 +57,10 @@ def hacer_excel(carpeta: Path, nombre: str = "T-1_Casa_Perez.xlsx", cantidad_fib
     mats = [("PC04628", "FIBRA OPTICA 24 Hilos ADSS SingleMode Span 150 m", "mts", cantidad_fibra, 14.46), ("Verificar", "Por utilizacion de Postes de UF (Por primera Vez)", "und", 6, 645.62)]
     for i, (cod, desc, un, cant, precio) in enumerate(mats, start=34):
         pres.cell(i, 4, cod), pres.cell(i, 5, desc), pres.cell(i, 6, un), pres.cell(i, 7, cant), pres.cell(i, 8, precio)
-    pres["C53"], pres["F57"] = "ALCALDIA", "TOTAL"
+    subtotal = sum(c * p for _, _, _, c, p in mano + mats)
+    pres["C53"], pres["I53"] = "ALCALDIA", subtotal * 0.1 if alcaldia else 0                              # what the template charges (10 % of the subtotal) or 0
+    pres["F54"], pres["I54"] = "SUBTOTAL", subtotal
+    pres["F57"], pres["I57"] = "TOTAL", subtotal * 1.1 if alcaldia else subtotal
     pres["C59"] = "Comentarios:   "
     pres.merge_cells("C60:I69")                                                                            # the comment box of the template is a merged range
     pres["C60"] = "Código cliente: C26786\nDirección: Las colinas, Managua\nTeléfono: 8876 4532"
@@ -105,13 +108,26 @@ def test_reads_the_three_chapters_with_the_values_of_the_excel(entorno):
 
 
 def test_totals_match_the_format_of_the_example(entorno):
-    """650 m x C$14.46 = 9,399.00 and the rest of the example PDF: the lines add up, 10 % for imprevistos on the direct subtotal."""
+    """650 m x C$14.46 = 9,399.00 and the rest of the example PDF: the lines add up; the Excel charges no «Alcaldía», so no imprevistos are added."""
     bom, carpeta, _ = entorno
     datos = bom.normalizar(bom.leer_excel(hacer_excel(carpeta))[0])
     t = bom.totales(datos)
     assert t["lineas"][0] == [9399.0, 3873.72] and t["capitulos"] == [13272.72, 7618.0 + 1291.0 + 1098.73]
-    assert t["subtotal_directo"] == 13272.72 + 8909.0 + 1098.73 and t["imprevistos_pct"] == 10
-    assert t["imprevistos"] == round(t["subtotal_directo"] * 0.10, 2) and t["total"] == round(t["subtotal_directo"] + t["imprevistos"], 2)
+    assert t["subtotal_directo"] == 13272.72 + 8909.0 + 1098.73 
+    assert t["imprevistos_pct"] == 0 and t["imprevistos"] == 0 and t["total"] == t["subtotal_directo"]
+
+
+def test_the_imprevistos_are_the_alcaldia_of_the_excel_so_the_total_is_the_total_of_the_excel(entorno):
+    """The Excel charges 10 % («Alcaldía») only when the template applies it: the BOM charges exactly that, never one of its own."""
+    from openpyxl import load_workbook
+    bom, carpeta, _ = entorno
+    con, sin = hacer_excel(carpeta, "con.xlsx", alcaldia=True), hacer_excel(carpeta, "sin.xlsx")
+    for xlsx, pct in ((con, 10), (sin, 0)):
+        r = bom.obtener(xlsx)
+        excel_total = load_workbook(xlsx, data_only=True)["Presupuesto"]["I57"].value
+        assert r["datos"]["imprevistos_pct"] == pct and abs(r["totales"]["total"] - excel_total) < 0.01, (xlsx.name, r["totales"], excel_total)
+    textos = {n: "".join(_textos(bom.pdf(x)[0])) for n, x in (("con", con), ("sin", sin))}
+    assert "Imprevistos / Admin (10%)" in textos["con"] and "Imprevistos" not in textos["sin"]
 
 
 def test_the_bom_is_saved_numbered_and_reused(entorno):
@@ -161,7 +177,6 @@ def test_what_does_not_make_sense_is_refused_with_a_sentence(entorno):
     probar(lambda d: d["capitulos"][0]["lineas"][0].update(cantidad="-3"), "número válido")
     probar(lambda d: d["capitulos"][0]["lineas"][0].update(precio="abc"), "número válido")
     probar(lambda d: d["capitulos"].pop(), "dos capítulos")
-    probar(lambda d: d.update(imprevistos_pct=150), "entre 0 y 100")
     probar(lambda d: d["capitulos"][1]["lineas"].extend({"descripcion": "x", "cantidad": 1, "precio": 1} for _ in range(201)), "hasta 200")
     with pytest.raises(bom.BomError, match="ábralo primero"):
         bom.guardar_edicion(carpeta / "no_existe.xlsx", datos)
@@ -239,5 +254,5 @@ def test_the_closing_block_never_splits_between_pages(entorno):
     paginas = _textos(bom.pdf(xlsx)[0])
     assert len(paginas) >= 3
     dueña = [p for p in paginas if "TOTAL GENERAL" in p]
-    assert len(dueña) == 1 and "NOTAS Y CONDICIONES COMERCIALES" in dueña[0] and "Subtotal Directo" in dueña[0] and "Imprevistos / Admin (10%)" in dueña[0]
+    assert len(dueña) == 1 and "NOTAS Y CONDICIONES COMERCIALES" in dueña[0] and "Subtotal Directo" in dueña[0] and "Imprevistos" not in dueña[0]
     assert "Material extra número 39" in "".join(paginas) and "continúa" in "".join(paginas)               # the chapter went on to another page with its header again
