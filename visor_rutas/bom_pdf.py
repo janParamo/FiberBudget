@@ -1,6 +1,6 @@
 """El PDF del formato BOM, dibujado directo con reportlab (sin Excel ni LibreOffice): letra tamaño carta, bordes redondeados, franjas naranjas y el logo de IDEAY.
 
-Página 1 (y las que hagan falta): cabecera, datos del cliente, los tres capítulos y el bloque final (notas y el cuadro único de totales), que nunca se parte: si no cabe en la
+Página 1 (y las que hagan falta): cabecera, datos del cliente, los dos capítulos y el bloque final (notas y el cuadro único de totales), que nunca se parte: si no cabe en la
 página donde terminó el capítulo 3, pasa entero a la siguiente. Última página: anexo técnico, el mapa de la ruta a todo el ancho y las firmas. Pie en todas: «Página X de Y».
 """
 import io
@@ -18,7 +18,7 @@ M = 36                                    # margin
 CW = PW - 2 * M                           # content width
 NORMAL, NEGRITA = "Helvetica", "Helvetica-Bold"
 RADIO = 6
-LOGO_ANCHO = 128
+LOGO_ANCHO = 108
 
 
 def _dinero(sim: str, valor: float) -> str:
@@ -100,17 +100,36 @@ def _logo(c: canvas.Canvas, x: float, y_arriba: float) -> float:
     return h
 
 
-def _cabecera(c: canvas.Canvas, y: float, titulo: str, derecha: str = "") -> float:
-    """Logo a la izquierda y cuadro azul con franja naranja abajo; devuelve la y debajo de la cabecera."""
-    alto = 50
-    x0 = M + LOGO_ANCHO + 16
-    _logo(c, M, y)
-    _caja(c, x0, y - alto, PW - M - x0, alto, relleno=NAVY)
-    _franja(c, x0, y - alto, PW - M - x0, alto, "abajo", 4)
-    _texto(c, x0 + 16, y - 29, titulo, NEGRITA, 13, white)
+def _cabecera(c: canvas.Canvas, y: float, titulo: str, derecha: str = "", cab: dict[str, Any] | None = None) -> float:
+    """Logo a la izquierda y UN solo cuadro: franja azul con el título, línea naranja y, si se dan los datos de la cabecera, debajo fecha, depto, moneda, empresa y tarifario.
+    Devuelve la y debajo de la cabecera."""
+    x0 = M + LOGO_ANCHO + 14
+    w = PW - M - x0
+    barra, cuerpo = 22, (32 if cab else 0)
+    h = barra + 3 + cuerpo
+    alto_logo = _logo(c, M, y)
+    if alto_logo and alto_logo < h:
+        pass
+    _caja(c, x0, y - h, w, h, relleno=white, borde=BORDE)
+    c.saveState()
+    p = c.beginPath()
+    p.roundRect(x0, y - h, w, h, RADIO)
+    c.clipPath(p, stroke=0, fill=0)
+    c.setFillColor(NAVY)
+    c.rect(x0, y - barra, w, barra, stroke=0, fill=1)
+    c.setFillColor(NARANJA)
+    c.rect(x0, y - barra - 3, w, 3, stroke=0, fill=1)
+    c.restoreState()
+    _texto(c, x0 + 12, y - 15, titulo, NEGRITA, 10.5, white)
     if derecha:
-        _texto(c, PW - M - 16, y - 29, derecha, NEGRITA, 9.5, white, "d")
-    return y - alto - 12
+        _texto(c, x0 + w - 12, y - 15, derecha, NEGRITA, 8.5, white, "d")
+    if cab:
+        for fila, items in enumerate((((12, "Fecha:", cab["fecha"]), (130, "Depto.:", cab["depto"]), (225, "Moneda:", cab["moneda"])), ((12, "Empresa:", cab["empresa"]), (130, "Tarifario:", cab["tarifario"])))):
+            for dx, etiqueta, valor in items:
+                yy = y - barra - 3 - 12 - 12 * fila
+                _texto(c, x0 + dx, yy, etiqueta, NEGRITA, 7.5, NAVY)
+                _texto(c, x0 + dx + c.stringWidth(etiqueta, NEGRITA, 7.5) + 4, yy, valor, NORMAL, 7.5)
+    return y - max(h, alto_logo) - 8
 
 
 def _barra(c: canvas.Canvas, y: float, texto: str, x: float = M, w: float = CW) -> float:
@@ -125,59 +144,60 @@ def _barra(c: canvas.Canvas, y: float, texto: str, x: float = M, w: float = CW) 
 def _datos_cliente(c: canvas.Canvas, y: float, cab: dict[str, Any]) -> float:
     x, w = M, CW
     cliente = f"{cab['cliente']} — {cab['proyecto']}" if cab["proyecto"] else cab["cliente"]
-    lineas_cliente = _renglones(cliente, NEGRITA, 8, w - 150)
-    lineas_dir = _renglones(cab["direccion"], NORMAL, 8, w - 80)
-    h = 14 + 12 * (1 + len(lineas_cliente) + len(lineas_dir)) + 4
+    lineas_cliente = _renglones(cliente, NEGRITA, 7.5, w - 120)
+    lineas_dir = _renglones(cab["direccion"], NORMAL, 7.5, w - 80)
+    h = 8 + 10.5 * (1 + len(lineas_cliente) + len(lineas_dir)) + 3
     _caja(c, x, y - h, w, h, relleno=GRIS, borde=BORDE)
     _franja(c, x, y - h, w, h, "izquierda", 5)
-    yy = y - 17
-    for dx, etiqueta, valor in ((18, "Código Cliente:", cab["codigo_cliente"]), (190, "Ticket:", cab["ticket"]), (330, "Ejecutivo de Ventas:", cab["ejecutivo"])):
-        _texto(c, x + dx, yy, etiqueta, NEGRITA, 8, NAVY)
-        _texto(c, x + dx + c.stringWidth(etiqueta, NEGRITA, 8) + 4, yy, valor, NORMAL, 8)
-    yy -= 12
-    _texto(c, x + 18, yy, "Cliente / Proyecto:", NEGRITA, 8, NAVY)
-    for i, l in enumerate(lineas_cliente):
-        _texto(c, x + 18 + 92, yy, l, NEGRITA, 8)
-        yy -= 12
-    _texto(c, x + 18, yy, "Dirección:", NEGRITA, 8, NAVY)
+    yy = y - 14
+    for dx, etiqueta, valor in ((16, "Código Cliente:", cab["codigo_cliente"]), (190, "Ticket:", cab["ticket"]), (330, "Ejecutivo de Ventas:", cab["ejecutivo"])):
+        _texto(c, x + dx, yy, etiqueta, NEGRITA, 7.5, NAVY)
+        _texto(c, x + dx + c.stringWidth(etiqueta, NEGRITA, 7.5) + 4, yy, valor, NORMAL, 7.5)
+    yy -= 10.5
+    _texto(c, x + 16, yy, "Cliente / Proyecto:", NEGRITA, 7.5, NAVY)
+    for l in lineas_cliente:
+        _texto(c, x + 16 + 84, yy, l, NEGRITA, 7.5)
+        yy -= 10.5
+    _texto(c, x + 16, yy, "Dirección:", NEGRITA, 7.5, NAVY)
     for l in lineas_dir:
-        _texto(c, x + 18 + 48, yy, l, NORMAL, 8)
-        yy -= 12
-    return y - h - 12
+        _texto(c, x + 16 + 84, yy, l, NORMAL, 7.5)
+        yy -= 10.5
+    return y - h - 9
 
 
 # --------------------------------------------------------------------------- página 1: capítulos y totales
 
 COLUMNAS = (("Código", 58, "i"), ("Descripción", 258, "i"), ("U.M.", 40, "c"), ("Cant.", 46, "d"), ("Precio Unit.", 66, "d"), ("Subtotal", 72, "d"))
-ALTO_TOTALES = 132
+ALTO_TOTALES = 100
+ROTULOS = {"MATERIALES / MATERIA PRIMA": "Materiales / Materia Prima", "MANO DE OBRA E INSTALACIÓN": "Mano de Obra e Instalación"}
 
 
 def _encabezado_tabla(c: canvas.Canvas, y: float) -> float:
     c.saveState()
     c.setFillColor(NAVY)
-    c.rect(M, y - 16, CW, 16, stroke=0, fill=1)
+    c.rect(M, y - 15, CW, 15, stroke=0, fill=1)
     c.restoreState()
     x = M
     for nombre, ancho, alinear in COLUMNAS:
-        _texto(c, x + (ancho - 6 if alinear == "d" else ancho / 2 if alinear == "c" else 6), y - 11, nombre, NEGRITA, 7.5, white, alinear)
+        _texto(c, x + (ancho - 6 if alinear == "d" else ancho / 2 if alinear == "c" else 6), y - 10.5, nombre, NEGRITA, 7.5, white, alinear)
         x += ancho
-    return y - 16
+    return y - 15
 
 
 def _capitulo(c: canvas.Canvas, y: float, i: int, capitulo: dict[str, Any], tot: dict[str, Any], sim: str, nueva_pagina: Any) -> float:
     titulo = f"CAPÍTULO {i + 1}: {capitulo['titulo']}"
     lineas = capitulo["lineas"]
-    if y - 18 - 16 - 22 < M + 30:
+    if y - 14 - 15 - 20 < M + 24:
         y = nueva_pagina()
-    _texto(c, M, y - 10, titulo, NEGRITA, 9.5, NAVY)
-    y = _encabezado_tabla(c, y - 16)
+    _texto(c, M, y - 9, titulo, NEGRITA, 9, NAVY)
+    y = _encabezado_tabla(c, y - 14)
     for j, l in enumerate(lineas):
         desc = _renglones(l["descripcion"], NORMAL, 7.5, COLUMNAS[1][1] - 12)
-        h = max(17, 5 + 9.5 * len(desc) + 3)
-        if y - h < M + 30 + 22:
+        h = max(15, 4 + 9.5 * len(desc) + 2)
+        if y - h < M + 24 + 17:
             y = nueva_pagina()
-            _texto(c, M, y - 10, f"{titulo} (continúa)", NEGRITA, 9.5, NAVY)
-            y = _encabezado_tabla(c, y - 16)
+            _texto(c, M, y - 9, f"{titulo} (continúa)", NEGRITA, 9, NAVY)
+            y = _encabezado_tabla(c, y - 14)
         if j % 2:
             c.saveState()
             c.setFillColor(FILA_ALT)
@@ -190,7 +210,7 @@ def _capitulo(c: canvas.Canvas, y: float, i: int, capitulo: dict[str, Any], tot:
             px = x + (ancho - 6 if alinear == "d" else ancho / 2 if alinear == "c" else 6)
             if valor is None:
                 for k, parte in enumerate(desc):
-                    _texto(c, px, y - 11 - 9.5 * k, parte, NORMAL, 7.5)
+                    _texto(c, px, y - 10.5 - 9.5 * k, parte, NORMAL, 7.5)
             else:
                 _texto(c, px, centro, valor, NEGRITA if nombre in ("Código", "Subtotal") else NORMAL, 7.5, alinear=alinear)
             x += ancho
@@ -201,46 +221,42 @@ def _capitulo(c: canvas.Canvas, y: float, i: int, capitulo: dict[str, Any], tot:
         c.restoreState()
         y -= h
     if not lineas:
-        _texto(c, M + 6, y - 12, "Sin líneas", NORMAL, 7.5, TENUE)
-        y -= 18
+        _texto(c, M + 6, y - 11, "Sin líneas", NORMAL, 7.5, TENUE)
+        y -= 16
     c.saveState()
     c.setFillColor(SUBTOTAL)
-    c.rect(M, y - 17, CW, 17, stroke=0, fill=1)
+    c.rect(M, y - 15, CW, 15, stroke=0, fill=1)
     c.restoreState()
-    _texto(c, M + 64, y - 11.5, f"Subtotal {capitulo['titulo']}", NEGRITA, 7.5, NAVY)
-    _texto(c, M + CW - 6, y - 11.5, _dinero(sim, tot["capitulos"][i]), NEGRITA, 7.5, NAVY, "d")
-    return y - 17 - 16
+    _texto(c, M + 64, y - 10.5, f"Subtotal {capitulo['titulo']}", NEGRITA, 7.5, NAVY)
+    _texto(c, M + CW - 6, y - 10.5, _dinero(sim, tot["capitulos"][i]), NEGRITA, 7.5, NAVY, "d")
+    return y - 15 - 10
 
 
 def _bloque_final(c: canvas.Canvas, y: float, datos: dict[str, Any], tot: dict[str, Any], sim: str) -> None:
-    """Notas a la izquierda y, a la derecha, UN solo cuadro con los tres capítulos, el subtotal directo, los imprevistos y el total general."""
+    """Notas a la izquierda y, a la derecha, UN solo cuadro con los capítulos, el subtotal directo, los imprevistos y el total general."""
     h = ALTO_TOTALES
     ancho_r = 252
     x_r = M + CW - ancho_r
-    ancho_n = CW - ancho_r - 14
-    # notas
-    _caja(c, M, y - h, ancho_n, h, relleno=GRIS, borde=BORDE)
+    ancho_n = CW - ancho_r - 12
+    _caja(c, M, y - h, ancho_n, h, relleno=GRIS, borde=BORDE)                         # notas
     c.saveState()
     p = c.beginPath()
     p.roundRect(M, y - h, ancho_n, h, RADIO)
     c.clipPath(p, stroke=0, fill=0)
     c.setFillColor(NAVY)
-    c.rect(M, y - 22, ancho_n, 22, stroke=0, fill=1)
+    c.rect(M, y - 20, ancho_n, 20, stroke=0, fill=1)
     c.restoreState()
-    _texto(c, M + 12, y - 14.5, "NOTAS Y CONDICIONES COMERCIALES", NEGRITA, 8, white)
-    yy = y - 38
-    for l in _renglones(datos["notas"], NORMAL, 8, ancho_n - 24)[:8]:
-        _texto(c, M + 12, yy, l, NORMAL, 8)
-        yy -= 11
-    # cuadro único de totales
-    _caja(c, x_r, y - h, ancho_r, h, relleno=white, borde=BORDE)
-    nombres = [t["titulo"].capitalize().replace("Materiales / materia prima", "Materiales / Materia Prima").replace("Mano de obra e instalación", "Mano de Obra e Instalación")
-               .replace("Logística y desplazamientos", "Logística y Desplazamientos") for t in datos["capitulos"]]
-    yy = y - 18
-    for nombre, valor in zip(nombres, tot["capitulos"]):
-        _texto(c, x_r + 14, yy, f"{nombre}:", NORMAL, 8, TENUE)
+    _texto(c, M + 12, y - 13.5, "NOTAS Y CONDICIONES COMERCIALES", NEGRITA, 7.5, white)
+    yy = y - 33
+    for l in _renglones(datos["notas"], NORMAL, 7.5, ancho_n - 24)[:6]:
+        _texto(c, M + 12, yy, l, NORMAL, 7.5)
+        yy -= 10
+    _caja(c, x_r, y - h, ancho_r, h, relleno=white, borde=BORDE)                      # el cuadro único de totales
+    yy = y - 15
+    for capitulo, valor in zip(datos["capitulos"], tot["capitulos"]):
+        _texto(c, x_r + 14, yy, f"{ROTULOS.get(capitulo['titulo'], capitulo['titulo'])}:", NORMAL, 8, TENUE)
         _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, valor), NORMAL, 8, TENUE, "d")
-        yy -= 14
+        yy -= 13
     c.saveState()
     c.setStrokeColor(BORDE)
     c.setLineWidth(0.8)
@@ -249,10 +265,10 @@ def _bloque_final(c: canvas.Canvas, y: float, datos: dict[str, Any], tot: dict[s
     yy -= 5
     _texto(c, x_r + 14, yy, "Subtotal Directo:", NEGRITA, 8.5, NAVY)
     _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["subtotal_directo"]), NEGRITA, 8.5, NAVY, "d")
-    yy -= 14
+    yy -= 13
     _texto(c, x_r + 14, yy, f"Imprevistos / Admin ({tot['imprevistos_pct']:g}%):", NORMAL, 8, TENUE)
     _texto(c, x_r + ancho_r - 14, yy, _dinero(sim, tot["imprevistos"]), NORMAL, 8, TENUE, "d")
-    alto_total = 34                                                       # la barra del total, pegada abajo y recortada con las esquinas del cuadro
+    alto_total = 28                                                       # la barra del total, pegada abajo y recortada con las esquinas del cuadro
     c.saveState()
     p = c.beginPath()
     p.roundRect(x_r, y - h, ancho_r, h, RADIO)
@@ -262,8 +278,8 @@ def _bloque_final(c: canvas.Canvas, y: float, datos: dict[str, Any], tot: dict[s
     c.setFillColor(NARANJA)
     c.rect(x_r, y - h, 6, alto_total, stroke=0, fill=1)
     c.restoreState()
-    _texto(c, x_r + 20, y - h + 13, "TOTAL GENERAL:", NEGRITA, 10.5, white)
-    _texto(c, x_r + ancho_r - 14, y - h + 13, _dinero(sim, tot["total"]), NEGRITA, 10.5, white, "d")
+    _texto(c, x_r + 20, y - h + 10.5, "TOTAL GENERAL:", NEGRITA, 10, white)
+    _texto(c, x_r + ancho_r - 14, y - h + 10.5, _dinero(sim, tot["total"]), NEGRITA, 10, white, "d")
     _caja(c, x_r, y - h, ancho_r, h, borde=BORDE)                          # the border again over the bar
 
 
@@ -388,18 +404,11 @@ def construir_pdf(registro: dict[str, Any], mapa: bytes | None) -> bytes:
         c.showPage()
         return _cabecera(c, PH - M, "PRESUPUESTO DE OBRA & BOM", numero)
 
-    y = _cabecera(c, PH - M, "PRESUPUESTO DE OBRA & BOM", numero)
-    x0 = M + LOGO_ANCHO + 16                                              # info card, under the blue box
-    _caja(c, x0, y - 40, PW - M - x0, 40, relleno=white, borde=BORDE)
-    for (xx, etiqueta, valor), fila in (((x0 + 14, "Fecha:", cab["fecha"]), 0), ((x0 + 150, "Depto.:", cab["depto"]), 0), ((x0 + 245, "Moneda:", cab["moneda"]), 0),
-                                        ((x0 + 14, "Empresa:", cab["empresa"]), 1), ((x0 + 150, "Tarifario:", cab["tarifario"]), 1)):
-        _texto(c, xx, y - 15 - 15 * fila, etiqueta, NEGRITA, 7.5, NAVY)
-        _texto(c, xx + c.stringWidth(etiqueta, NEGRITA, 7.5) + 4, y - 15 - 15 * fila, valor, NORMAL, 7.5)
-    y -= 52
+    y = _cabecera(c, PH - M, "PRESUPUESTO DE OBRA & BOM", numero, cab)
     y = _datos_cliente(c, y, cab)
     for i, capitulo in enumerate(datos["capitulos"]):
         y = _capitulo(c, y, i, capitulo, tot, sim, nueva_pagina)
-    if y - ALTO_TOTALES < M + 28:                                         # the closing block never splits: it goes whole to the next page
+    if y - ALTO_TOTALES < M + 24:                                         # the closing block never splits: it goes whole to the next page
         y = nueva_pagina()
     _bloque_final(c, y, datos, tot, sim)
     c.showPage()

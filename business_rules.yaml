@@ -555,7 +555,6 @@ route_calibration:
 #   empresa / tarifario / moneda: texto de la cabecera; simbolo: antes de cada monto
 #   proyecto: lo que sigue al cliente en «Cliente / Proyecto» (se corrige a mano en cada presupuesto)
 #   imprevistos_pct: «Imprevistos / Admin» sobre el subtotal directo
-#   logistica_prefijos: las líneas de MANO DE OBRA cuya descripción empieza así van al capítulo 3 (Logística y desplazamientos)
 #   codigo_sin_catalogo: código de una línea que el catálogo (hoja COSTOS) no trae
 #   aprobador / cargo: la firma de «Aprobado Equipos y Sistemas»
 bom:
@@ -565,7 +564,6 @@ bom:
   simbolo: "C$"
   proyecto: "Instalacion de UM a cliente final"
   imprevistos_pct: 10
-  logistica_prefijos: ["Desplazamiento"]
   codigo_sin_catalogo: "PC0000"
   aprobador: "Ing. Otto Shaffer Díaz"
   cargo: "Gerente General Equipos y Sistemas S.A"

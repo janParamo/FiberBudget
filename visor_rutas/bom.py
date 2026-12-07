@@ -1,4 +1,4 @@
-"""Formato BOM del presupuesto de fibra: los mismos datos del presupuesto del visor en el formato nuevo (cabecera, 3 capítulos, totales y anexo técnico con el mapa).
+"""Formato BOM del presupuesto de fibra: los mismos datos del presupuesto del visor en el formato nuevo (cabecera, 2 capítulos, totales y anexo técnico con el mapa).
 
 Cada presupuesto del visor tiene su BOM en la tabla redes.presupuesto_bom (migración 045):
   - se hace SOLO a partir del Excel del presupuesto (`leer_excel`): al generar el presupuesto, o la primera vez que se abre uno viejo del historial;
@@ -22,14 +22,14 @@ from visor_rutas import almacen_archivos
 
 log = logging.getLogger(__name__)
 
-CAPITULOS = ("MATERIALES / MATERIA PRIMA", "MANO DE OBRA E INSTALACIÓN", "LOGÍSTICA Y DESPLAZAMIENTOS")
+CAPITULOS = ("MATERIALES / MATERIA PRIMA", "MANO DE OBRA E INSTALACIÓN")        # el desplazamiento es una línea más de la mano de obra
 MAX_LINEAS = 200
 LOGO = Path(__file__).resolve().parents[1] / "templates" / "ideay_logo.png"
 CAMPOS_CABECERA = ("fecha", "depto", "moneda", "empresa", "tarifario", "codigo_cliente", "ticket", "ejecutivo", "cliente", "proyecto", "direccion")
 CAMPOS_ANEXO = ("origen_mf", "origen_nodo", "coordenada_cliente", "punto_conexion", "elaborado_por", "contacto", "telefono")
 CAMPOS_APROBACION = ("equipos_nombre", "equipos_cargo", "cliente_nombre", "cliente_cargo")
 DEFECTOS = {"empresa": "IDEAY", "tarifario": "PRECIARIO PAGO FIJO", "moneda": "Córdobas (C$ NIO)", "simbolo": "C$", "proyecto": "Instalacion de UM a cliente final",
-            "imprevistos_pct": 10, "logistica_prefijos": ["Desplazamiento"], "codigo_sin_catalogo": "PC0000", "aprobador": "Ing. Otto Shaffer Díaz",
+            "imprevistos_pct": 10, "codigo_sin_catalogo": "PC0000", "aprobador": "Ing. Otto Shaffer Díaz",
             "cargo": "Gerente General Equipos y Sistemas S.A", "notas": "Precios base en Córdobas (NIO). Validez de presupuesto: 30 días calendario.\nSujeto a verificación en sitio."}
 
 
@@ -94,14 +94,21 @@ def _cantidad(valor: Any, campo: str, tope: float = 1e9) -> float:
     return round(n, 4)
 
 
+def _dos_capitulos(capitulos: Any) -> Any:
+    """Los BOM hechos cuando había un capítulo 3 (logística): sus líneas pasan al final del capítulo 2."""
+    if isinstance(capitulos, list) and len(capitulos) == 3 and all(isinstance(c, dict) and isinstance(c.get("lineas"), list) for c in capitulos):
+        return [capitulos[0], {**capitulos[1], "lineas": capitulos[1]["lineas"] + capitulos[2]["lineas"]}]
+    return capitulos
+
+
 def normalizar(datos: Any) -> dict[str, Any]:
     """Los datos como los manda la página, limpios y con la forma exacta del formato (BomError con una frase si algo no sirve)."""
     if not isinstance(datos, dict):
         raise BomError("Los datos del presupuesto no son válidos")
     cab, anexo, apro = (datos.get(k) if isinstance(datos.get(k), dict) else {} for k in ("cabecera", "anexo", "aprobacion"))
-    capitulos = datos.get("capitulos")
+    capitulos = _dos_capitulos(datos.get("capitulos"))
     if not isinstance(capitulos, list) or len(capitulos) != len(CAPITULOS):
-        raise BomError("El formato tiene tres capítulos: materiales, mano de obra y logística")
+        raise BomError("El formato tiene dos capítulos: materiales y mano de obra")
     limpios = []
     for titulo, capitulo in zip(CAPITULOS, capitulos):
         lineas = capitulo.get("lineas") if isinstance(capitulo, dict) else None
@@ -168,8 +175,7 @@ def _extraer_mapa(xlsx: Path) -> bytes | None:
 
 
 def leer_excel(xlsx: Path) -> tuple[dict[str, Any], bytes | None, list[str]]:
-    """(datos del BOM, mapa, avisos) de un Excel de presupuesto del visor. Las líneas son las de MANO DE OBRA y MATERIALES con cantidad mayor que 0; las de mano de obra
-    que empiezan con un prefijo de logística («Desplazamiento a…») pasan al capítulo 3. Los valores son los que dejó LibreOffice al calcular."""
+    """(datos del BOM, mapa, avisos) de un Excel de presupuesto del visor. Las líneas son las de MANO DE OBRA (con el desplazamiento) y MATERIALES con cantidad mayor que 0. Los valores son los que dejó LibreOffice al calcular."""
     import main
     from openpyxl import load_workbook
     from excel_generator import _client_name_cell, _comment_cell, _normalized
@@ -191,8 +197,7 @@ def leer_excel(xlsx: Path) -> tuple[dict[str, Any], bytes | None, list[str]]:
             return None                                          # a formula nobody calculated (the Excel was never opened by LibreOffice / Excel)
         return pres_v.cell(fila, columna).value
 
-    prefijos = [_normalized(p) for p in cfg["logistica_prefijos"]]
-    capitulos: list[list[dict[str, Any]]] = [[], [], []]
+    capitulos: list[list[dict[str, Any]]] = [[], []]
     actual = None
     sin_calcular = 0
     for fila in range(1, pres_f.max_row + 1):
@@ -215,8 +220,7 @@ def leer_excel(xlsx: Path) -> tuple[dict[str, Any], bytes | None, list[str]]:
         precio = _numero(leer(fila, 8))
         if precio is None:
             sin_calcular += 1
-        capitulo = 2 if actual == 1 and any(_normalized(descripcion).startswith(p) for p in prefijos) else actual
-        capitulos[capitulo].append({"codigo": codigo if codigo and _normalized(codigo) != "verificar" else cfg["codigo_sin_catalogo"],
+        capitulos[actual].append({"codigo": codigo if codigo and _normalized(codigo) != "verificar" else cfg["codigo_sin_catalogo"],
                                     "descripcion": descripcion, "unidad": str(leer(fila, 6) or "und").strip() or "und", "cantidad": round(cantidad, 4), "precio": round(precio or 0.0, 2)})
     if sin_calcular:
         avisos.append("El Excel no tiene todos los valores calculados (falta LibreOffice o abrirlo en Excel): al guardarlo con sus valores, vuelva a subirlo para rehacer este formato")
@@ -258,7 +262,7 @@ def _numero_pres(fila: dict[str, Any]) -> str:
 
 
 def _registro(fila: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    datos = fila["datos"]
+    datos = {**fila["datos"], "capitulos": _dos_capitulos(fila["datos"].get("capitulos"))}
     return {"archivo": fila["archivo"], "numero": _numero_pres(fila), "datos": datos, "totales": totales(datos), "editado": fila["editado"], "editado_por": fila["editado_por"],
             "modificado": fila["modificado_en"].isoformat(timespec="seconds"), "tiene_mapa": bool(fila.get("tiene_mapa")), "persistido": True,
             "regenerado": False, "reemplazo_ediciones": False, "avisos": [], **extra}

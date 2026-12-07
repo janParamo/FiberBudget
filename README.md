@@ -1066,12 +1066,11 @@ La ventana de un nodo (botón del nodo en el editor de mufa) es **el rack**: `vi
 
 ## Formato BOM del presupuesto (fibra)
 
-Cada presupuesto del visor tiene también su **formato BOM** (el formato nuevo, hoy solo para el área de fibra): cabecera (empresa, tarifario, cliente, ticket, dirección…), tres capítulos
-(**1 materiales**, **2 mano de obra e instalación**, **3 logística y desplazamientos**), totales (subtotal directo, imprevistos / admin y total general) y una segunda página con el anexo técnico,
+Cada presupuesto del visor tiene también su **formato BOM** (el formato nuevo, hoy solo para el área de fibra): cabecera (empresa, tarifario, cliente, ticket, dirección…), dos capítulos
+(**1 materiales**, **2 mano de obra e instalación**, donde también va el desplazamiento), totales (subtotal directo, imprevistos / admin y total general) y una segunda página con el anexo técnico,
 el mapa de la ruta y las firmas. Código: `visor_rutas/bom.py` (datos, base de datos), `bom_pdf.py` (el PDF) y `web/bom.js` (la pantalla). Pruebas: `Pruebas/test_bom.py`, `Pruebas/test_visor_pagina_bom.py`.
 
-- **De dónde sale**: SOLO del Excel del presupuesto. Las líneas con cantidad mayor que 0 de MATERIALES y de MANO DE OBRA pasan al formato; las de mano de obra que empiezan con un prefijo de
-  `bom.logistica_prefijos` (por defecto «Desplazamiento») van al capítulo 3. El código es el de la plantilla (columna CODIGO) y, si el catálogo no lo trae, `bom.codigo_sin_catalogo` (`PC0000`). Lo fijo
+- **De dónde sale**: SOLO del Excel del presupuesto. Las líneas con cantidad mayor que 0 de MATERIALES y de MANO DE OBRA (incluido «Desplazamiento a…») pasan al formato. Los BOM hechos antes, con un capítulo 3 de logística, se leen con esas líneas al final del capítulo 2. El código es el de la plantilla (columna CODIGO) y, si el catálogo no lo trae, `bom.codigo_sin_catalogo` (`PC0000`). Lo fijo
   (empresa, tarifario, moneda, proyecto, imprevistos 10 %, firma de «Aprobado Equipos y Sistemas», notas) está en la sección `bom:` de `business_rules.yaml`. La dirección se lee del comentario del ticket.
   **El total del BOM no es el del Excel**: se calcula de sus líneas (subtotal directo + imprevistos), sin Alcaldía ni el «costo total» de la plantilla.
 - **Dónde se guarda**: tabla `redes.presupuesto_bom` (migración 045), una fila por Excel del almacén `visor`, con el número `PRES-<año>-<consecutivo>`, los datos (`jsonb`), el mapa, el md5 del Excel del que salió y el PDF ya hecho.

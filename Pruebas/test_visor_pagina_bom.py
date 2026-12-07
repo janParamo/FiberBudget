@@ -17,8 +17,7 @@ BOM = {"archivo": "T-1_Casa.xlsx", "numero": "PRES-2026-001", "editado": False, 
                               "ticket": "GWN-693-46893", "ejecutivo": "Faviola Garcia", "cliente": "Multitrans Casa Gerencia", "proyecto": "Instalacion de UM a cliente final",
                               "direccion": "Las colinas, Managua"},
                  "capitulos": [{"titulo": "MATERIALES / MATERIA PRIMA", "lineas": [{"codigo": "PC04628", "descripcion": "FIBRA OPTICA 24 Hilos ADSS", "unidad": "mts", "cantidad": 650, "precio": 14.46}]},
-                               {"titulo": "MANO DE OBRA E INSTALACIÓN", "lineas": [{"codigo": "PC306", "descripcion": "Empalme de fibra optica", "unidad": "und", "cantidad": 5, "precio": 258.2}]},
-                               {"titulo": "LOGÍSTICA Y DESPLAZAMIENTOS", "lineas": []}],
+                               {"titulo": "MANO DE OBRA E INSTALACIÓN", "lineas": [{"codigo": "PC306", "descripcion": "Empalme de fibra optica", "unidad": "und", "cantidad": 5, "precio": 258.2}]}],
                  "anexo": {"origen_mf": "MF AHORRA MAS", "origen_nodo": "OTL - LAS COLINAS", "punto_conexion": "12.09, -86.23", "coordenada_cliente": "12.09, -86.23",
                            "elaborado_por": "Javier Gomez", "contacto": "Carla Perez", "telefono": "88764532"},
                  "aprobacion": {"equipos_nombre": "Ing. Otto Shaffer Díaz", "equipos_cargo": "Gerente General", "cliente_nombre": "C26786 Multitrans", "cliente_cargo": "Cliente"}}}
@@ -57,7 +56,7 @@ async def _recorrido():
         assert await p.evaluar("document.querySelector('[data-s=cabecera][data-k=cliente]').value") == "Multitrans Casa Gerencia"
         assert await p.evaluar("document.querySelector('[data-s=cabecera][data-k=empresa]').value") == "IDEAY"
         texto = await p.evaluar("document.querySelector('.bom').innerText")
-        assert "PRES-2026-001" in texto and "Hecho desde el Excel" in texto and "CAPÍTULO 3: LOGÍSTICA Y DESPLAZAMIENTOS" in texto
+        assert "PRES-2026-001" in texto and "Hecho desde el Excel" in texto and "CAPÍTULO 2: MANO DE OBRA E INSTALACIÓN" in texto and "CAPÍTULO 3" not in texto
         assert "C$ 9,399.00" in texto and "C$ 1,291.00" in texto and "C$ 10,690.00" in texto and "C$ 1,069.00" in texto and "C$ 11,759.00" in texto      # lines, direct subtotal, 10 %, total
         assert await p.evaluar("document.querySelector('[data-bom=guardar]').disabled") is True                  # nothing changed yet
         await p.esperar("document.querySelector('.bom-mapa img')", 10)                                           # the route map of the annex
@@ -92,7 +91,7 @@ async def _recorrido():
         await p.evaluar("document.querySelector('[data-bom=guardar]').click(); true")
         await p.esperar("window.__guardado !== null && document.querySelector('.bom-etiqueta.editado')", 10)
         g = await p.evaluar("window.__guardado")
-        assert g["cabecera"]["direccion"] == "Altamira, Managua" and [len(c["lineas"]) for c in g["capitulos"]] == [2, 0, 0]
+        assert g["cabecera"]["direccion"] == "Altamira, Managua" and [len(c["lineas"]) for c in g["capitulos"]] == [2, 0]
         assert g["capitulos"][0]["lineas"][1]["descripcion"] == "Caja de empalme" and g["capitulos"][0]["lineas"][0]["cantidad"] == "700"
         assert await p.evaluar("document.querySelector('[data-bom=guardar]').disabled") is True and "Corregido a mano" in await p.evaluar("document.querySelector('.bom').innerText")
         # the PDF now is asked (it is made from what is saved)

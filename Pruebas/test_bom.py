@@ -90,10 +90,10 @@ def _poner_mapa(xlsx: Path) -> None:
 def test_reads_the_three_chapters_with_the_values_of_the_excel(entorno):
     bom, carpeta, _ = entorno
     datos, mapa, avisos = bom.leer_excel(hacer_excel(carpeta))
-    materiales, mano, logistica = (c["lineas"] for c in datos["capitulos"])
+    materiales, mano = (c["lineas"] for c in datos["capitulos"])
     assert [l["descripcion"] for l in materiales] == ["FIBRA OPTICA 24 Hilos ADSS SingleMode Span 150 m", "Por utilizacion de Postes de UF (Por primera Vez)"]
-    assert [l["descripcion"] for l in mano] == ["Instalacion de Fibra Optica Area ADSS (24H - 48H)", "Empalme de fibra optica cables de Red Backbone (core/troncal)"]
-    assert [l["descripcion"] for l in logistica] == ["Desplazamiento a Masaya / 54 km"]               # a labour line of travel goes to chapter 3; the one with 0 is left out
+    assert [l["descripcion"] for l in mano] == ["Instalacion de Fibra Optica Area ADSS (24H - 48H)", "Empalme de fibra optica cables de Red Backbone (core/troncal)",
+                                                 "Desplazamiento a Masaya / 54 km"]                                    # the travel is one more line of the labour chapter; the one with 0 is left out
     assert materiales[1]["codigo"] == "PC0000"                                                         # the catalogue has no code: the placeholder of the format
     assert materiales[0]["codigo"] == "PC04628" and materiales[0]["unidad"] == "mts" and materiales[0]["cantidad"] == 650 and materiales[0]["precio"] == 14.46
     c = datos["cabecera"]
@@ -109,7 +109,7 @@ def test_totals_match_the_format_of_the_example(entorno):
     bom, carpeta, _ = entorno
     datos = bom.normalizar(bom.leer_excel(hacer_excel(carpeta))[0])
     t = bom.totales(datos)
-    assert t["lineas"][0] == [9399.0, 3873.72] and t["capitulos"] == [13272.72, 7618.0 + 1291.0, 1098.73]
+    assert t["lineas"][0] == [9399.0, 3873.72] and t["capitulos"] == [13272.72, 7618.0 + 1291.0 + 1098.73]
     assert t["subtotal_directo"] == 13272.72 + 8909.0 + 1098.73 and t["imprevistos_pct"] == 10
     assert t["imprevistos"] == round(t["subtotal_directo"] * 0.10, 2) and t["total"] == round(t["subtotal_directo"] + t["imprevistos"], 2)
 
@@ -137,7 +137,7 @@ def test_manual_corrections_are_kept_until_the_excel_changes(entorno):
     del datos["capitulos"][1]["lineas"][1]                                                                 # a line that is not used
     guardado = bom.guardar_edicion(xlsx, datos, "7")
     assert guardado["editado"] and guardado["editado_por"] == "7" and guardado["numero"] == inicial["numero"]
-    assert guardado["totales"]["lineas"][0] == [9750.0, 3873.72, 200.0] and len(guardado["datos"]["capitulos"][1]["lineas"]) == 1
+    assert guardado["totales"]["lineas"][0] == [9750.0, 3873.72, 200.0] and len(guardado["datos"]["capitulos"][1]["lineas"]) == 2
     releido = bom.obtener(xlsx)                                                                            # same Excel: the corrections are still there
     assert releido["datos"]["cabecera"]["direccion"] == "Otra dirección" and releido["editado"] and not releido["regenerado"]
     hacer_excel(carpeta, cantidad_fibra=700)                                                               # the Excel changed and was uploaded again
@@ -160,12 +160,28 @@ def test_what_does_not_make_sense_is_refused_with_a_sentence(entorno):
     probar(lambda d: d["capitulos"][0]["lineas"].append({"descripcion": "  ", "cantidad": 1, "precio": 1}), "no tiene descripción")
     probar(lambda d: d["capitulos"][0]["lineas"][0].update(cantidad="-3"), "número válido")
     probar(lambda d: d["capitulos"][0]["lineas"][0].update(precio="abc"), "número válido")
-    probar(lambda d: d["capitulos"].pop(), "tres capítulos")
+    probar(lambda d: d["capitulos"].pop(), "dos capítulos")
     probar(lambda d: d.update(imprevistos_pct=150), "entre 0 y 100")
-    probar(lambda d: d["capitulos"][2]["lineas"].extend({"descripcion": "x", "cantidad": 1, "precio": 1} for _ in range(201)), "hasta 200")
+    probar(lambda d: d["capitulos"][1]["lineas"].extend({"descripcion": "x", "cantidad": 1, "precio": 1} for _ in range(201)), "hasta 200")
     with pytest.raises(bom.BomError, match="ábralo primero"):
         bom.guardar_edicion(carpeta / "no_existe.xlsx", datos)
     assert bom.obtener(xlsx)["datos"]["capitulos"][0]["lineas"][0]["cantidad"] == 650               # nothing refused changed anything
+
+
+def test_a_bom_saved_with_three_chapters_is_read_with_two(entorno):
+    """The BOM made when there was a chapter 3 (logistics): its lines go to the end of the labour chapter, and the totals do not change."""
+    from psycopg.types.json import Jsonb
+    bom, carpeta, con = entorno
+    xlsx = hacer_excel(carpeta)
+    inicial = bom.obtener(xlsx)
+    viejo = bom.normalizar(inicial["datos"])
+    viejo["capitulos"] = [viejo["capitulos"][0], {"titulo": "MANO DE OBRA E INSTALACIÓN", "lineas": viejo["capitulos"][1]["lineas"][:2]},
+                          {"titulo": "LOGÍSTICA Y DESPLAZAMIENTOS", "lineas": viejo["capitulos"][1]["lineas"][2:]}]
+    con.execute("UPDATE redes.presupuesto_bom SET datos = %s WHERE archivo = %s", (Jsonb(viejo), inicial["archivo"]))
+    leido = bom.obtener(xlsx)
+    assert len(leido["datos"]["capitulos"]) == 2 and leido["datos"]["capitulos"][1]["lineas"][2]["descripcion"] == "Desplazamiento a Masaya / 54 km"
+    assert leido["totales"]["total"] == inicial["totales"]["total"]
+    assert len(bom.guardar_edicion(xlsx, viejo)["datos"]["capitulos"]) == 2                                # and saving the old shape also works
 
 
 def test_a_budget_without_database_is_still_shown_but_cannot_be_saved(entorno, monkeypatch):
@@ -199,7 +215,7 @@ def test_the_pdf_has_the_content_of_the_format_and_is_kept_until_something_chang
     contenido, nombre = bom.pdf(xlsx)
     paginas = _textos(contenido)
     assert len(paginas) == 2 and nombre.startswith("PRES-") and nombre.endswith("_T-1_Casa_Perez.pdf")
-    assert "PRESUPUESTO DE OBRA & BOM" in paginas[0] and "CAPÍTULO 3: LOGÍSTICA Y DESPLAZAMIENTOS" in paginas[0] and "Desplazamiento a Masaya" in paginas[0]
+    assert "PRESUPUESTO DE OBRA & BOM" in paginas[0] and "CAPÍTULO 2: MANO DE OBRA E INSTALACIÓN" in paginas[0] and "CAPÍTULO 3" not in paginas[0] and "Desplazamiento a Masaya" in paginas[0]
     assert "TOTAL GENERAL" in paginas[0] and "Página 1 de 2" in paginas[0] and "Página 2 de 2" in paginas[1]
     assert "Instalacion de UM a cliente final" in paginas[1] and "ANEXO TÉCNICO Y RUTA PROYECTADA" in paginas[1] and "Faviola Garcia" in paginas[1] and "Ing. Otto Shaffer Díaz" in paginas[1]
     hechos = []

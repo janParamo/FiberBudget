@@ -1,6 +1,6 @@
 /* Formato BOM del presupuesto de fibra (pestaña «Formato BOM» del resultado del presupuesto; servidor: visor_rutas/bom.py).
  *
- * Es el mismo presupuesto en el formato nuevo: cabecera, tres capítulos (materiales, mano de obra, logística), totales y anexo técnico con el mapa. Sale solo del
+ * Es el mismo presupuesto en el formato nuevo: cabecera, dos capítulos (materiales y mano de obra, con el desplazamiento), totales y anexo técnico con el mapa. Sale solo del
  * Excel; aquí se puede corregir a mano (cualquier dato, cambiar o borrar una línea, agregar otra) y «Guardar cambios» lo deja en la base. Si el Excel cambia y se vuelve a
  * subir, el formato se rehace desde el Excel (y se avisa que se reemplazó lo corregido a mano). Los totales se calculan siempre de las líneas.
  *
