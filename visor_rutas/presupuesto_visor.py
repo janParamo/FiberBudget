@@ -28,7 +28,7 @@ import main
 import red_fibra_pg
 import routing
 from excel_generator import _normalized, _safe_file_stem
-from presupuesto import seleccionar_tecnologia
+from presupuesto import seleccionar_tecnologia, usa_adss
 from visor_rutas import almacen_archivos
 from visor_rutas.calculo import CoordenadaInvalida, parsear_coordenadas
 
@@ -512,7 +512,7 @@ def supuestos_estimacion(metraje_final_m: float, rules: dict[str, Any]) -> dict[
     return {
         "service_type": config["servicio_hasta_umbral"] if hasta else config["servicio_sobre_umbral"],
         "bandwidth": config["bandwidth"], "medium": config["medium"], "technology": tecnologia,
-        "cable": "ADSS" if (rules["cable"].get("solo_adss") or not hasta) else "Flat", "metraje_final_m": round(float(metraje_final_m), 1),
+        "cable": "ADSS" if usa_adss(float(metraje_final_m), config["bandwidth"], rules) else "Flat", "metraje_final_m": round(float(metraje_final_m), 1),
         "umbral_m": umbral, "cliente": config["cliente"],
     }
 

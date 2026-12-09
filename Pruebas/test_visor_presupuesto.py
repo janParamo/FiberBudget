@@ -146,15 +146,15 @@ def test_estimate_defaults_from_visor_estimacion(entorno):
     main, pv, _, _ = entorno
     rules = main.load_rules(main.settings.rules_path)
     assert rules["visor_estimacion"]["bandwidth"] == "10 Mbps"
-    hasta = pv.supuestos_estimacion(600, rules)
-    sobre = pv.supuestos_estimacion(600.5, rules)
+    hasta = pv.supuestos_estimacion(200, rules)
+    sobre = pv.supuestos_estimacion(200.5, rules)
     assert (hasta["service_type"], hasta["cable"], hasta["technology"], hasta["bandwidth"]) == (
-        "Residencial", "ADSS", "gpon", "10 Mbps")                  # ADSS even up to 600 m: only GPON routes are in use
+        "Residencial", "Flat", "gpon", "10 Mbps")                  # up to 200 m: Flat
     assert (sobre["service_type"], sobre["cable"]) == ("Empresarial", "ADSS")
     propio = {**rules, "visor_estimacion": {**rules["visor_estimacion"], "bandwidth": "200 Mbps",
                                             "servicio_hasta_umbral": "Corporativo"}}
     otro = pv.supuestos_estimacion(100, propio)
-    assert (otro["service_type"], otro["bandwidth"], otro["technology"]) == ("Corporativo", "200 Mbps", "metro")   # above the Metro threshold (100 Mbps)
+    assert (otro["service_type"], otro["bandwidth"], otro["technology"], otro["cable"]) == ("Corporativo", "200 Mbps", "metro", "ADSS")   # above 100 Mbps: Metro and ADSS
 
 
 def test_estimate_reuses_the_viewer_route_without_calling_google_again(entorno):

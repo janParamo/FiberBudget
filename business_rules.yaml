@@ -79,6 +79,9 @@ route:
   adss_install_row_label: "Instalacion de Fibra Optica Area ADSS (24H - 48H)"
   safety_margin: 0.0
   slack_per_endpoint_m: 0
+  # The fibre is bought and installed in round metres (rule of 2026-12-09): the final metres go UP to the next multiple of this, no decimals
+  # (67 -> 70, 145 -> 150, 16/17/18/19 -> 20). Everything that uses the final metres (quantities, cable choice, the viewer) sees the rounded figure.
+  metraje_multiplo_m: 10
   reserve_interval_m: 300
   reserve_percent: 0.20
   connection_reserve_m: 35
@@ -108,11 +111,13 @@ poles:
   existing_pole_search_buffer_m: 25
 
 cable:
-  adss_threshold_m: 600
-  # Every route is GPON now (2026-10-23): the cable is ALWAYS the ADSS 24-48H one, whatever the length. The current template (templates/Plantilla.xlsx)
-  # has no Flat row at all (neither the 6H-12H labor row, nor the 12-hilos material, nor the FTTH clamp), so nothing about Flat is written.
-  # false brings back the old choice (Flat up to adss_threshold_m) but needs a template that still has those rows.
-  solo_adss: true
+  # Cable choice (rule of 2026-12-09, it replaces "always ADSS"): up to adss_threshold_m of final metres the Flat cable (6H-12H: «Instalacion de Fibra Optica Aerea
+  # ADSS-FLAT/FTTH (6H - 12H)» and «FIBRA OPTICA 12 Hilos ADSS Flat…», with the S staples); above it, or when the bandwidth is above adss_bandwidth_mbps, the
+  # ADSS 24H-48H one (no S staples). The template has ONE aerial row and ONE fibre row, both ADSS: with Flat they are renamed to the Flat labels (main.relabel_fibra),
+  # whose prices COSTOS gives by that name. solo_adss: true brings back "always ADSS".
+  adss_threshold_m: 200
+  adss_bandwidth_mbps: 100
+  solo_adss: false
   adss_material_label: "FIBRA OPTICA 24 Hilos ADSS SingleMode Span 150 m"
   flat_material_label: "FIBRA OPTICA 12 Hilos ADSS Flat SingleMode Span 100 m"
   clevis_label: "Clevis tipo D Chico"
@@ -129,13 +134,24 @@ cable:
   fiber_material_from_install:
     "FIBRA OPTICA 24 Hilos ADSS SingleMode Span 150 m":
       same_as_install: "Instalacion de Fibra Optica Area ADSS (24H - 48H)"
+    "FIBRA OPTICA 12 Hilos ADSS Flat SingleMode Span 100 m":
+      same_as_install: "Instalacion de Fibra Optica Aerea ADSS-FLAT/FTTH (6H - 12H)"
   # MATERIALES rows set by cable type; they may replace the template's formula for that row (documented exception): a number is written as is,
   # same_as / same_as_install write a live formula (times: N multiplies it).
-  #   ADSS (always): the template computes the hanging hardware itself (2026-10-23): Clevis tipo D Chico, Cinta Band It and Hebilla Band It = one per
-  #         installation of herraje (=G19+G20+G21: poles that already stand + new 8 m + new 9 m), and the green preformed = TWICE the buckle (=G37*2).
-  #         Those formulas are kept as they are, the S clamp one too (2 x buckle, as the template has it and as it is used today): nothing is written there.
+  #   adss: the template's own formulas for Clevis, Cinta and Hebilla Band It (one per installation of herraje) and the green preformed (twice the buckle) are kept;
+  #         the S staples are removed (0).
+  #   flat: no ADSS hardware (Clevis, Cinta, Hebilla and green preformed in 0); the S staples are twice the poles used (existing herraje + new 8 m + new 9 m).
   hardware_by_cable_type:
-    adss: {}
+    adss:
+      "Grapa Metalica en S": 0
+    flat:
+      "Clevis tipo D Chico": 0
+      "Cinta Band It 3/4\" (50mts)": 0
+      "Hebilla Band It 3/4": 0
+      "Preformada Punto Verde ADSS 11.7 mm / 12.8 mm": 0
+      "Grapa Metalica en S":
+        same_as_install: ["Instalacion de herraje en poste existente", "Instalacion de poste metalico tipo tuvo 8 mt.", "Instalacion de poste metalico tipo tuvo 9 mt."]
+        times: 2
 
 splice:
   backbone_splice_row_label: "Empalme de fibra optica cables de Red Backbone (core/troncal)"

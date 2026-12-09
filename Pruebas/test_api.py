@@ -105,13 +105,13 @@ def test_success_generates_excel(client):
     }]
     assert os.path.basename(data["excel_path"]) == f"Juan_Pérez_Ferretería_{data['budget_id']}.xlsx"
     assert "Instalacion de Fibra Optica Aerea ADSS-FLAT/FTTH (6H - 12H)" not in data["budget"]["quantities"]   # solo_adss: no Flat row
-    assert data["budget"]["quantities"]["Instalacion de Fibra Optica Area ADSS (24H - 48H)"] == 2305
+    assert data["budget"]["quantities"]["Instalacion de Fibra Optica Area ADSS (24H - 48H)"] == 2310
     assert os.path.exists(data["excel_path"])
 
     workbook = load_workbook(data["excel_path"], data_only=False)
     budget_sheet = workbook["Presupuesto"]
     assert budget_sheet["G12"].value == 0
-    assert budget_sheet["G13"].value == 2305
+    assert budget_sheet["G13"].value == 2310
     assert budget_sheet["G14"].value == 0
     assert budget_sheet["G20"].value == 1
     # Fiber material = aerial installation only (duct ignored): Flat <- G12, ADSS 24H <- G13.

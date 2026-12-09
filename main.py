@@ -564,13 +564,22 @@ def hardware_fibra(rules: dict[str, Any], cable_key: str, hay_ducto: bool) -> di
     """The MATERIALES rules of the fibre and the hanging hardware for the cable type used. The fibre material is what is installed: the aerial
     row, and also the duct row when the route goes through wells (only for the material of the cable type used)."""
     cable = rules["cable"]
-    fibra = {etiqueta: dict(valor) if isinstance(valor, dict) else valor for etiqueta, valor in cable.get("fiber_material_from_install", {}).items()}
+    etiqueta = cable["flat_material_label"] if cable_key == "flat" else cable["adss_material_label"]
+    fibra = {k: dict(v) if isinstance(v, dict) else v for k, v in cable.get("fiber_material_from_install", {}).items() if k == etiqueta}      # the row that is NOT used is not in the sheet
     ducto = rules["route"].get("duct_install_row_label")
     if hay_ducto and ducto:
-        etiqueta = cable["flat_material_label"] if cable_key == "flat" else cable["adss_material_label"]
         if isinstance(fibra.get(etiqueta), dict) and "same_as_install" in fibra[etiqueta]:
             fibra[etiqueta] = {"same_as_install": [fibra[etiqueta]["same_as_install"], ducto]}
     return {**fibra, **cable.get("hardware_by_cable_type", {}).get(cable_key, {})}
+
+
+def relabel_fibra(rules: dict[str, Any], cable_key: str) -> dict[str, str]:
+    """The template has ONE aerial installation row and ONE fibre row, both ADSS (24H-48H). With the Flat cable they are renamed to the Flat ones
+    ("Instalacion de Fibra Optica Aerea ADSS-FLAT/FTTH (6H - 12H)", "FIBRA OPTICA 12 Hilos ADSS Flat…"): the prices are looked up by that name in COSTOS."""
+    if cable_key != "flat":
+        return {}
+    cable, route = rules["cable"], rules["route"]
+    return {route["adss_install_row_label"]: route["aerial_install_row_label"], cable["adss_material_label"]: cable["flat_material_label"]}
 
 
 def _generar_presupuesto_con(req: TicketRequest, visio_con: Any, *, output_dir: Path | None = None,
@@ -768,7 +777,7 @@ def _generar_presupuesto_con(req: TicketRequest, visio_con: Any, *, output_dir: 
     required_poles = existing_poles + quantities[new_pole_label]
     final_distance_m = calcular_metraje_final(route.distance_m, rules)
     reserve_m = round(final_distance_m - route.distance_m, 2)
-    materials = calcular_materiales(final_distance_m, required_poles, rules, existing_poles=existing_poles)
+    materials = calcular_materiales(final_distance_m, required_poles, rules, existing_poles=existing_poles, bandwidth=req.bandwidth)
     log.info("Route audit: raw_distance_m=%.2f reserve_m=%.2f final_distance_m=%.2f",
              route.distance_m, reserve_m, final_distance_m)
     log.info(
@@ -846,6 +855,7 @@ def _generar_presupuesto_con(req: TicketRequest, visio_con: Any, *, output_dir: 
         "quantities": quantities,
         "materials": {**equipment, **pole_material},
         "hardware": hardware_fibra(rules, materials["cable_key"], bool(duct_spans)),
+        "relabel": relabel_fibra(rules, materials["cable_key"]),
         "route_fields": {
             "origin_node": "",          # only the node's traffic origin goes in the Excel, never the mufa's (rule of 2026-10-20)
             "traffic_node": traffic_node,

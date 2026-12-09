@@ -2,7 +2,7 @@ import pytest
 import yaml
 from pathlib import Path
 
-from presupuesto import (calcular_equipos, calcular_materiales, calcular_metraje_final,
+from presupuesto import (calcular_equipos, calcular_materiales, calcular_metraje_final, redondear_metraje,
                          calcular_presupuesto, count_new_poles_by_gaps, count_turns,
                          seleccionar_tecnologia)
 
@@ -97,8 +97,8 @@ def test_poles_ignore_coiled_reserve():
     production_rules = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
     quantities = calcular_presupuesto(55, STRAIGHT, production_rules,
                                       existing_pole_positions_m=[0.0, 16.72, 45.56])
-    assert quantities[production_rules["route"]["adss_install_row_label"]] == 150      # every route is ADSS 24-48H now (cable.solo_adss)
-    assert ROUTE_LABEL not in quantities
+    assert quantities[production_rules["route"]["aerial_install_row_label"]] == 150      # up to 200 m: Flat 6H-12H (the template row is renamed in main.py)
+    assert production_rules["route"]["adss_install_row_label"] not in quantities
     assert quantities[production_rules["poles"]["new_pole_row_label"]] == 0
     assert quantities[production_rules["poles"]["existing_pole_row_label"]] == 3
 
@@ -108,14 +108,14 @@ def test_reserve_is_added_every_300m():
     production_rules = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
     quantities = calcular_presupuesto(18000, STRAIGHT, production_rules)
     assert ROUTE_LABEL not in quantities
-    assert quantities[production_rules["route"]["adss_install_row_label"]] == 21635
+    assert quantities[production_rules["route"]["adss_install_row_label"]] == 21640      # the final metres go up to a multiple of 10
 
 
 def test_reserve_uses_ceil_at_boundary_and_partial_segment():
     rules_path = Path(__file__).parents[1] / "business_rules.yaml"
     production_rules = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
-    assert calcular_metraje_final(300, production_rules) == 395
-    assert calcular_metraje_final(301, production_rules) == 456
+    assert calcular_metraje_final(300, production_rules) == 400
+    assert calcular_metraje_final(301, production_rules) == 460
 
 
 def test_materials_use_adss_hardware_for_long_routes():
@@ -126,7 +126,7 @@ def test_materials_use_adss_hardware_for_long_routes():
     assert materials["quantities"]["Clevis tipo D Chico"] == 20
     assert materials["quantities"]['Cinta Band It 3/4" (50mts)'] == 20
     assert materials["quantities"]["Hebilla Band It 3/4"] == 20
-    assert materials["quantities"]["Grapa Metalica en S"] == 40      # the template's formula, untouched: twice the buckles
+    assert materials["quantities"]["Grapa Metalica en S"] == 0       # the ADSS cable has no S staples
     assert materials["quantities"]["Grapa p/ cable fibra FTTH"] == 0
     assert materials["quantities"]["Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"] == 40      # twice the buckles
 
@@ -138,8 +138,8 @@ def test_hardware_internal_count_is_per_pole_and_the_green_preformed_is_twice_th
     materials = calcular_materiales(500, 18, production_rules, existing_poles=10)          # 10 existing + 8 new
     q = materials["quantities"]
     assert (q["Clevis tipo D Chico"], q['Cinta Band It 3/4" (50mts)'], q["Hebilla Band It 3/4"]) == (18, 18, 18)
-    assert q["Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"] == 36 and q["Grapa Metalica en S"] == 36
-    assert materials["cable_type"] == "ADSS 24 hilos"                                      # even 500 m: only GPON routes are in use
+    assert q["Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"] == 36 and q["Grapa Metalica en S"] == 0
+    assert materials["cable_type"] == "ADSS 24 hilos"                                      # above 200 m
     production_rules["cable"]["hardware_poles"] = "existing"
     assert calcular_materiales(500, 18, production_rules, existing_poles=10)["quantities"]["Hebilla Band It 3/4"] == 10
 
@@ -149,22 +149,32 @@ def test_only_gpon_and_only_adss_can_be_switched_off():
     assert seleccionar_tecnologia("500 Mbps", "gpon", "", rules) == ("gpon", "request")                          # Fibra Metro is back (2026-11-17)
     rules["equipment"]["solo_gpon"] = True                                                                        # the old switch still forces GPON
     assert seleccionar_tecnologia("500 Mbps", "metro", "Instalar por Metro", rules) == ("gpon", "solo_gpon")
-    assert calcular_materiales(100, 5, rules)["cable_key"] == "adss"
+    rules["cable"]["solo_adss"] = True
+    assert calcular_materiales(100, 5, rules)["cable_key"] == "adss"                       # solo_adss: always ADSS
     rules["equipment"]["solo_gpon"] = False
     rules["cable"]["solo_adss"] = False
     assert seleccionar_tecnologia("500 Mbps", None, "", rules) == ("metro", "bandwidth")
     assert calcular_materiales(100, 5, rules)["cable_key"] == "flat" and calcular_materiales(1000, 5, rules)["cable_key"] == "adss"
+    assert calcular_materiales(200, 5, rules)["cable_key"] == "flat" and calcular_materiales(210, 5, rules)["cable_key"] == "adss"
+    assert calcular_materiales(100, 5, rules, bandwidth="100 Mbps")["cable_key"] == "flat"       # above 100 Mbps it is ADSS, not at 100
+    assert calcular_materiales(100, 5, rules, bandwidth="150 Mbps")["cable_key"] == "adss"
+
+
+def test_final_metres_are_round_tens_never_decimals():
+    rules = _production_rules()
+    assert [redondear_metraje(m, rules) for m in (16, 17.2, 19, 20, 67, 145, 150.1, 0)] == [20, 20, 20, 20, 70, 150, 160, 0]
+    rules["route"]["metraje_multiplo_m"] = 0
+    assert redondear_metraje(67.5, rules) == 67.5                                          # without the rule they are left as they are
 
 
 def test_materials_use_flat_grasps_for_short_routes():
     rules_path = Path(__file__).parents[1] / "business_rules.yaml"
     production_rules = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
-    production_rules["cable"]["solo_adss"] = False             # the old choice (Flat up to 600 m), still available
-    materials = calcular_materiales(500, 8, production_rules)
+    materials = calcular_materiales(150, 8, production_rules)
     assert materials["cable_type"] == "Flat"
-    # Flat: S clamps and as many FTTH clamps; the green preformed is ADSS only.
+    # Flat: the S staples (twice per pole); no ADSS hardware.
     assert materials["quantities"]["Grapa Metalica en S"] == 16
-    assert materials["quantities"]["Grapa p/ cable fibra FTTH"] == 16
+    assert materials["quantities"]["Hebilla Band It 3/4"] == 0
     assert materials["quantities"]["Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"] == 0
 
 

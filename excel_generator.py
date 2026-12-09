@@ -702,8 +702,19 @@ def generar_excel(data: dict[str, Any], rules: dict[str, Any], template_path: Pa
 
     budget_sheet = wb["Presupuesto"]
     quantities = data.get("quantities", {})
+    # Rows that change their name (ADSS aerial installation / fibre -> the Flat ones): the label is rewritten in the sheet, so what follows finds the row by its new name.
+    renamed_cells: dict[str, str] = {}
+    for old_label, new_label in (data.get("relabel") or {}).items():
+        row = _find_exact_label_row(budget_sheet, old_label, column=5)
+        if row is None:
+            if _find_exact_label_row(budget_sheet, new_label, column=5) is None:
+                raise ValueError(f"Row to rename not found in column E: {old_label}")
+            continue
+        budget_sheet.cell(row, 5).value = new_label
+        renamed_cells[f"E{row}"] = new_label
     assignments_by_sheet = {"Presupuesto": _quantity_assignments(
         budget_sheet, quantities, set(rules.get("manual_zero_row_labels", [])))}
+    assignments_by_sheet["Presupuesto"].update(renamed_cells)
     # Anchor cells only; the title formulas read the client name from that one cell.
     client_name_cell, comment_cell = _client_name_cell(budget_sheet), _comment_cell(budget_sheet)
     assignments_by_sheet["Presupuesto"][client_name_cell] = data["client_name"]
@@ -733,7 +744,7 @@ def generar_excel(data: dict[str, Any], rules: dict[str, Any], template_path: Pa
         assignments_by_sheet["Presupuesto"][prepared_by_cell] = data.get("prepared_by", PREPARED_BY)
 
     _validate_labor_assignments(assignments_by_sheet["Presupuesto"],
-                                {client_name_cell, comment_cell} | ({prepared_by_cell} - {None}))
+                                {client_name_cell, comment_cell} | set(renamed_cells) | ({prepared_by_cell} - {None}))
     material_cells, missing_materials = _material_assignments(budget_sheet, data.get("materials", {}))
     assignments_by_sheet["Presupuesto"].update(material_cells)
     if missing_materials:

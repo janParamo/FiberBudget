@@ -222,9 +222,29 @@ def calcular_metraje_final(distance_m: float, rules: dict[str, Any]) -> float:
     periodic_reserve_m = (math.ceil(distance_m / reserve_interval_m) * reserve_interval_m * reserve_percent
                  if reserve_interval_m > 0 and reserve_percent > 0 else 0)
     fixed_reserve_m = float(route.get("connection_reserve_m", 0))
-    return round(distance_m * (1 + route.get("safety_margin", 0))
-                 + periodic_reserve_m + fixed_reserve_m
-                 + 2 * route.get("slack_per_endpoint_m", 0), 6)
+    total = round(distance_m * (1 + route.get("safety_margin", 0))
+                  + periodic_reserve_m + fixed_reserve_m
+                  + 2 * route.get("slack_per_endpoint_m", 0), 6)
+    return redondear_metraje(total, rules)
+
+
+def redondear_metraje(metros: float, rules: dict[str, Any]) -> float:
+    """The fibre is bought and installed in round metres: no decimals and up to the next multiple of route.metraje_multiplo_m (67 -> 70, 145 -> 150,
+    16..19 -> 20). Without the rule the metres are left as they are."""
+    multiplo = float((rules.get("route") or {}).get("metraje_multiplo_m") or 0)
+    if multiplo <= 0:
+        return metros
+    return float(math.ceil(round(metros / multiplo, 6)) * multiplo)
+
+
+def usa_adss(final_m: float, bandwidth: str, rules: dict[str, Any]) -> bool:
+    """ADSS 24H-48H cable (and its hardware) or the Flat 6H-12H one: ADSS when `cable.solo_adss`, when the final metres pass cable.adss_threshold_m, or when the
+    bandwidth is above cable.adss_bandwidth_mbps; otherwise Flat (the staples «Grapa Metalica en S»)."""
+    cable = rules.get("cable", {})
+    if cable.get("solo_adss") or final_m > cable.get("adss_threshold_m", float("inf")):
+        return True
+    umbral = cable.get("adss_bandwidth_mbps")
+    return umbral is not None and _bandwidth_value(str(bandwidth or "")) > float(umbral)
 
 
 def calcular_presupuesto(
@@ -261,16 +281,22 @@ def calcular_presupuesto(
     route_quantity = math.ceil(final_distance_m)
     flat_install_label = route["aerial_install_row_label"]
     adss_install_label = route.get("adss_install_row_label")
-    use_adss = bool(rules.get("cable", {}).get("solo_adss")) or final_distance_m > rules.get("cable", {}).get("adss_threshold_m", float("inf"))
+    use_adss = usa_adss(final_distance_m, bandwidth, rules)
     # Where the route goes through wells the cable is installed in duct: those metres go to the duct row, the rest stays aerial.
     duct_quantity = min(route_quantity, math.ceil(sum(b - a for a, b in duct_spans))) if duct_spans else 0
     if duct_spans and not tramos_aereos(distance_m, duct_spans):
         duct_quantity = route_quantity                  # all in duct: the reserves too (nothing is left on poles)
+    elif duct_quantity:
+        duct_quantity = min(route_quantity, int(redondear_metraje(duct_quantity, rules)))      # round metres here too
     aerial_quantity = route_quantity - duct_quantity
-    if not rules.get("cable", {}).get("solo_adss"):       # solo_adss: the template has no Flat row to write
-        quantities[flat_install_label] = 0 if use_adss else aerial_quantity
-    if adss_install_label:
-        quantities[adss_install_label] = aerial_quantity if use_adss else 0
+    # The template has ONE aerial row (ADSS 24H-48H): with the Flat cable it is renamed to the Flat one (main.py `relabel`), so only the label in use is written.
+    if use_adss:
+        if adss_install_label:
+            quantities[adss_install_label] = aerial_quantity
+        else:
+            quantities[flat_install_label] = aerial_quantity
+    else:
+        quantities[flat_install_label] = aerial_quantity
     if route.get("duct_install_row_label"):
         quantities[route["duct_install_row_label"]] = duct_quantity
 
@@ -389,23 +415,22 @@ def calcular_equipos(technology: str, odf_rack_ports: int | None, rules: dict[st
     return items
 
 
-def calcular_materiales(distance_m: float, total_poles: int, rules: dict[str, Any], existing_poles: int | None = None) -> dict[str, Any]:
-    """Select cable and hanging hardware quantities from the route length.
+def calcular_materiales(distance_m: float, total_poles: int, rules: dict[str, Any], existing_poles: int | None = None, bandwidth: str = "") -> dict[str, Any]:
+    """Select cable and hanging hardware quantities from the route length (and the bandwidth: see `usa_adss`).
 
     Hardware (clevis, band, buckle) is one per installation of "herraje en poste existente" when cable.hardware_poles is "existing" (pass
-    `existing_poles`), else one per pole of the route; the green preformed (ADSS) is TWICE the buckles. With cable.solo_adss the cable is ADSS
-    whatever the length."""
+    `existing_poles`), else one per pole of the route; the green preformed (ADSS) is TWICE the buckles. The Flat cable has no ADSS hardware: it uses
+    the S staples, twice per pole."""
     cable = rules["cable"]
-    adss = bool(cable.get("solo_adss")) or distance_m > cable["adss_threshold_m"]
+    adss = usa_adss(distance_m, bandwidth, rules)
     pole_count = max(0, int(existing_poles if cable.get("hardware_poles") == "existing" and existing_poles is not None else total_poles))
-    # One clamp type per support point (see cable.hardware_by_cable_type).
     quantities = {
-        cable["clevis_label"]: pole_count,
-        cable["band_label"]: pole_count,
-        cable["buckle_label"]: pole_count,
-        cable["s_clamp_label"]: pole_count * 2,                     # the template's own formula: twice the buckles, ADSS or Flat
-        cable["ftth_clamp_label"]: 0 if adss else pole_count * 2,   # Flat: as many as S clamps
-        cable["green_preformed_label"]: pole_count * 2 if adss else 0,   # ADSS only: twice the buckles
+        cable["clevis_label"]: pole_count if adss else 0,
+        cable["band_label"]: pole_count if adss else 0,
+        cable["buckle_label"]: pole_count if adss else 0,
+        cable["s_clamp_label"]: 0 if adss else pole_count * 2,
+        cable["ftth_clamp_label"]: 0,
+        cable["green_preformed_label"]: pole_count * 2 if adss else 0,
     }
     return {
         "cable_key": "adss" if adss else "flat",
