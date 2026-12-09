@@ -30,18 +30,18 @@
 
     /** Enter / double click on an existing mufa of the map (KMZ, Visio nodes): its migrated editor
      *  (migración Visio, fase 5); if it was not migrated (or the module is off), its Visio diagram. */
-    async abrirMufaExistente(nombre, lat, lon) {
+    async abrirMufaExistente(nombre, lat, lon, descripcion) {
       if (this.disponible && window.EditorMufa) {
         const r = await this.llamar("mufa_existente", { nombre, lat: lat ?? null, lon: lon ?? null });
         if (r.ok && r.mufa) { window.EditorMufa.abrir(r.mufa.id, r.mufa.nombre); return true; }
       }
-      if (window.visor) window.visor.abrirDiagramaPorNombre(nombre, lat ?? null, lon ?? null);
+      if (window.visor) window.visor.abrirDiagramaPorNombre(nombre, lat ?? null, lon ?? null, descripcion);
       return false;
     },
 
     /** "Entrar a la mufa" (popup, double click or Enter on a mufa of the KMZ): its editor; when the migration does not have it,
      *  offers to create an empty mufa at that point (linked to it by name and position); declining shows its Visio diagram. */
-    async entrarMufa(nombre, lat, lon) {
+    async entrarMufa(nombre, lat, lon, descripcion) {
       if (this.disponible && window.EditorMufa) {
         const r = await this.llamar("mufa_existente", { nombre, lat: lat ?? null, lon: lon ?? null });
         if (r.ok && r.mufa) { window.EditorMufa.abrir(r.mufa.id, r.mufa.nombre); return true; }
@@ -53,7 +53,7 @@
           return false;
         }
       }
-      if (window.visor) window.visor.abrirDiagramaPorNombre(nombre, lat ?? null, lon ?? null);
+      if (window.visor) window.visor.abrirDiagramaPorNombre(nombre, lat ?? null, lon ?? null, descripcion);
       return false;
     },
 

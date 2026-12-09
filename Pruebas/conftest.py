@@ -70,3 +70,13 @@ def _sin_almacen_real(monkeypatch, request):
     except Exception:                                               # noqa: BLE001
         return
     monkeypatch.setattr(almacen_archivos, "ACTIVO", False)
+
+
+@pytest.fixture(autouse=True)
+def _sin_reenlazar_real(monkeypatch):
+    """When the importer of diagrams ends, the app re-links the migrated mufas on the REAL database: no test touches it."""
+    try:
+        from visor_rutas.redes import vincular_visio
+    except Exception:                                               # noqa: BLE001
+        return
+    monkeypatch.setattr(vincular_visio, "reenlazar_tras_importar", lambda: None)

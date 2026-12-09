@@ -177,6 +177,13 @@ def _leer_salida(proceso: subprocess.Popen) -> None:
         _trabajo["fin"] = dt.datetime.now().isoformat(timespec="seconds")
         _trabajo["codigo"] = proceso.returncode
     log.info("Diagramas Visio: el importador terminó con código %s", proceso.returncode)
+    if proceso.returncode == 0:                    # the import renumbers the Visio nodes: the migrated mufas keep pointing to the right ones by their stable key
+        from visor_rutas.redes import vincular_visio
+        resultado = vincular_visio.reenlazar_tras_importar()
+        if resultado:
+            log.info("Diagramas Visio: mufas re-enlazadas %s", resultado)
+            with _candado:
+                _trabajo["lineas"].append(f"Mufas re-enlazadas con los nodos nuevos: {resultado['corregidas']} (ya estaban bien {resultado['ya_bien']}, asignadas a mano {resultado['a_mano']})")
 
 
 def actualizar_diagramas(con: Any, actor: dict[str, Any]) -> dict[str, Any]:

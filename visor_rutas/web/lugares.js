@@ -420,8 +420,8 @@
   /** Enter (or double click) on a mufa of the KMZ: its editor; if the migration does not have it, offers an empty one. */
   function entrarMufa(it) {
     const [lat, lon] = it.orig.ll || [null, null];
-    if (window.Redes) window.Redes.entrarMufa(it.orig.n, lat, lon);
-    else if (window.visor) window.visor.abrirDiagramaPorNombre(it.orig.n, lat, lon);
+    if (window.Redes) window.Redes.entrarMufa(it.orig.n, lat, lon, it.orig.d);
+    else if (window.visor) window.visor.abrirDiagramaPorNombre(it.orig.n, lat, lon, it.orig.d);
   }
 
   function htmlPopup(it, ll) {

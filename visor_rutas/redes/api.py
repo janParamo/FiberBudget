@@ -14,7 +14,7 @@ from typing import Any, Callable, Iterator
 
 import psycopg
 
-from visor_rutas.redes import (actualizar_red, actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, pendientes, planificacion, problemas,
+from visor_rutas.redes import (actualizar_red, actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, vincular_visio, pendientes, planificacion, problemas,
                                proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, nodo, rack, splitters, trazado, usuarios, verificar)
 
 log = logging.getLogger(__name__)
@@ -170,6 +170,8 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "visio_estado": actualizar_visio.estado,
     "visio_subir": actualizar_visio.subir_visio,
     "visio_actualizar": actualizar_visio.actualizar_diagramas,
+    "reenlazar_visio": vincular_visio.reenlazar,                  # fixes the Visio node numbers kept by the migrated mufas (a re-import renumbers them)
+    "mufa_visio_kmz": vincular_visio.mufa_visio_kmz,              # a KMZ mufa -> its Visio node by name without MF/MUFA, comment and diagram texts
     "visio_progreso": actualizar_visio.progreso,
     "comparar_red_presupuesto": actualizar_red.comparar,
     "sincronizar_red_presupuesto": actualizar_red.sincronizar,
@@ -210,9 +212,9 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
 # What the role «tecnico» (the crews) may call here: who it is. Everything else of the network module is closed to it; the field app has its own endpoints.
 PERMITIDOS_TECNICO = {"estado"}
 # guest: the map, the routes and the budgets and nothing else: of the network module only who it is, the search box and what the map shows of the KMZ (read only).
-PERMITIDOS_GUEST = {"estado", "buscar_elementos", "mufa_existente", "estilos_kmz", "cambios_kmz", "capa_importados_kmz"}
+PERMITIDOS_GUEST = {"estado", "buscar_elementos", "mufa_existente", "mufa_visio_kmz", "estilos_kmz", "cambios_kmz", "capa_importados_kmz"}
 # prueba: read only in everything (it tests the endpoints without risk): these are the methods that only read.
-SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "auditoria", "proyectos", "proyecto", "historial_proyecto", "usuarios_asignables", "geocodificar", "red_proyecto", "mufa", "mufa_existente",
+SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "auditoria", "proyectos", "proyecto", "historial_proyecto", "usuarios_asignables", "geocodificar", "red_proyecto", "mufa", "mufa_existente", "mufa_visio_kmz",
                 "red_de_mufas", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "acometida_mufas", "nodo", "nodo_imagen", "tablero_migracion", "correcciones_migracion", "exportar_correcciones", "trazar_hilo", "diagramas", "problemas", "problema",
                 "foto_problema", "historial_problema", "referencias_proyecto", "pendientes", "historial_pendiente", "respaldos", "lugares", "lugar", "adjunto_lugar", "compartidos_lugares",
                 "exportar_lugares_kmz", "cambios_kmz", "importaciones_kmz", "importacion_kmz", "mapa_importacion_kmz", "capa_importados_kmz", "estilos_kmz", "estado_actualizar_red",

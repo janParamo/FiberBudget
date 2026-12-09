@@ -1358,7 +1358,7 @@
 
   /** Enter / double click on an EXISTING mufa of the network (KMZ "Lugares" or Visio nodes):
    *  its Visio diagram in the panel, with the same viewer as the search box (selector if several). */
-  async function abrirDiagramaPorNombre(nombre, lat, lon) {
+  async function abrirDiagramaPorNombre(nombre, lat, lon, descripcion) {
     const limpio = String(nombre || "").trim();
     if (!limpio) return;
     mensaje(`Buscando el diagrama de ${limpio}…`, "cargando");
@@ -1373,7 +1373,13 @@
     try { res = await api.buscar_mufa(buscado); } catch (e) { res = { ok: false, error: String(e) }; }
     if (!res.ok) { mensaje(res.error, "error"); return; }
     const normal = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-    const m = await elegirMufa(res.resultados, { nombre: buscado, nodo_id: nodoId, lat: lat ?? null, lon: lon ?? null }, normal);
+    let m = await elegirMufa(res.resultados, { nombre: buscado, nodo_id: nodoId, lat: lat ?? null, lon: lon ?? null }, normal);
+    if (!m && window.Redes && window.Redes.disponible) {          // the KMZ writes «MF X» and the Visio «MUFA X IDEAY»: by the words of the name, the comment («aparece en diagrama…») and the texts of the diagrams
+      try {
+        const r = await window.Redes.llamar("mufa_visio_kmz", { nombre: limpio, descripcion: descripcion || null, lat: lat ?? null, lon: lon ?? null });
+        if (r.ok && r.nodo) m = r.nodo;
+      } catch (e) { /* without the network module there is no second try */ }
+    }
     if (!m) { mensaje(`${limpio}: no está en los diagramas Visio`, "error"); return; }
     if (!m.diagramas) { mensaje(`${m.nombre}: no tiene diagrama Visio`, "error"); return; }
     seleccionarMufa(m, lat != null && lon != null ? { lat, lon } : null);
@@ -2717,7 +2723,7 @@
   window.visor = {
     get mapa() { return mapa; }, get datos() { return datos; }, get medidas() { return medidas.length; },
     get estimacion() { return estim.estado; }, mostrarVista: (nombre) => mostrarVista(nombre),
-    get midiendo() { return med.activo; }, abrirDiagramaPorNombre: (nombre, lat, lon) => abrirDiagramaPorNombre(nombre, lat, lon),
+    get midiendo() { return med.activo; }, abrirDiagramaPorNombre: (nombre, lat, lon, descripcion) => abrirDiagramaPorNombre(nombre, lat, lon, descripcion),
     rellenarPresupuestoDeTicket: (s) => rellenarPresupuestoDeTicket(s),
     iconosVisor: { catalogo: CATALOGO_ICONOS, personalizados: () => ({ ...personalizados }), aplicar: (m) => aplicarIconosVisor(m),
                    html: (id) => (personalizados[id] ? window.Iconos.svg({ ...personalizados[id], escala: 1, opacidad: 1 }, 26) : ICONOS[id].options.html) },
