@@ -78,23 +78,51 @@ def reenlazar_tras_importar() -> dict[str, Any] | None:
 def _reenlazar(con: Any, aplicar: bool) -> dict[str, Any]:
     nodos = con.execute("SELECT id, nombre, nombre_normalizado, lat, lon, zona FROM red_fibra.nodos").fetchall()
     por_clave = {clave_nodo(n): n for n in nodos}
+    por_nombre: dict[str, list[dict[str, Any]]] = {}
+    for n in nodos:
+        por_nombre.setdefault(_plano(n["nombre"]), []).append(n)
     filas = con.execute(
-        "SELECT e.id, e.ref_visio ->> 'clave' AS clave, e.ref_visio ->> 'nodo_id' AS nodo_id, e.ref_visio ->> 'nombre_visio' AS nombre_visio "
+        "SELECT e.id, e.ref_visio ->> 'clave' AS clave, e.ref_visio ->> 'nodo_id' AS nodo_id, e.ref_visio ->> 'nombre_visio' AS nombre_visio, "
+        "ST_Y(e.ubicacion::geometry) AS lat, ST_X(e.ubicacion::geometry) AS lon "
         "FROM redes.elementos e WHERE e.borrado_en IS NULL AND e.ref_visio ? 'clave' AND e.ref_visio ? 'nodo_id' "
-        "AND coalesce((e.ref_visio ->> 'sin_visio')::boolean, false) = false").fetchall()
-    cuenta = {"revisadas": len(filas), "ya_bien": 0, "corregidas": 0, "a_mano": 0, "sin_nodo": 0}
+        "AND coalesce((e.ref_visio ->> 'sin_visio')::boolean, false) = false ORDER BY e.id").fetchall()
+    cuenta = {"revisadas": len(filas), "ya_bien": 0, "corregidas": 0, "por_nombre": 0, "a_mano": 0, "ambiguas": 0, "sin_nodo": 0}
     cambios: list[tuple[int, str, int]] = []
+    usados: set[int] = set()
+    pendientes = []
     for f in filas:
         n = por_clave.get(f["clave"])
         if n is None:
-            cuenta["sin_nodo"] += 1
+            pendientes.append(f)
         elif str(n["id"]) == str(f["nodo_id"]):
             cuenta["ya_bien"] += 1
+            usados.add(n["id"])
         elif _plano(f["nombre_visio"]) not in (_plano(n["nombre"]), _plano(n["nombre_normalizado"])):
             cuenta["a_mano"] += 1                         # una persona la asignó a otra mufa del Visio: no se toca
         else:
             cuenta["corregidas"] += 1
             cambios.append((f["id"], n["nombre"], n["id"]))
+            usados.add(n["id"])
+    # la clave ya no coincide (el nombre o la coordenada cambiaron en la actualización): por el nombre del Visio guardado, y entre varios iguales el más cercano (hasta 300 m)
+    for f in pendientes:
+        iguales = [n for n in por_nombre.get(_plano(f["nombre_visio"]), []) if n["id"] not in usados]
+        if not iguales:
+            cuenta["sin_nodo"] += 1
+            continue
+        elegido = None
+        if len(iguales) == 1 and (iguales[0]["lat"] is None or f["lat"] is None or _metros(f["lat"], f["lon"], iguales[0]["lat"], iguales[0]["lon"]) <= RADIO_EXACTO_M):
+            elegido = iguales[0]
+        elif f["lat"] is not None:
+            cerca = sorted((_metros(f["lat"], f["lon"], n["lat"], n["lon"]), n["id"], n) for n in iguales if n["lat"] is not None)
+            if cerca and cerca[0][0] <= RADIO_NOMBRE_M and (len(cerca) == 1 or cerca[1][0] - cerca[0][0] > 20):
+                elegido = cerca[0][2]
+        if elegido is None:
+            cuenta["ambiguas"] += 1
+            continue
+        usados.add(elegido["id"])
+        cuenta["por_nombre"] += 1
+        if str(elegido["id"]) != str(f["nodo_id"]):
+            cambios.append((f["id"], elegido["nombre"], elegido["id"]))
     if aplicar and cambios:
         with con.transaction():
             for elemento_id, nombre, nodo_id in cambios:

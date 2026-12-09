@@ -81,3 +81,15 @@ def test_kmz_mufa_to_visio_node(visio, admin):
     n = buscar(nombre="MF DANIEL PEREZ", lat=12.2001, lon=-86.2001)
     assert (n["id"], n["metodo"]) == (13, "texto_diagrama")
     assert not buscar(nombre="MF NO EXISTE", lat=12.2, lon=-86.2)
+
+
+def test_relink_by_name_when_the_key_changed(visio, admin):
+    con = visio
+    # the update moved the node 4 decimals away: the saved key no longer exists, the saved Visio name does
+    e = _elemento(con, admin, "MUFA EL BALCON", {"clave": "MUFA EL BALCON|12.1000,-86.1000", "nodo_id": 3, "nombre_visio": "MUFA EL BALCON"})
+    antes = vincular_visio.reenlazar(con, admin, aplicar=False)
+    assert antes["por_nombre"] == 1 and _nodo_de(con, e) == "3"
+    vincular_visio.reenlazar(con, admin)
+    assert _nodo_de(con, e) == "13"
+    f = _elemento(con, admin, "OTRA", {"clave": "OTRA|1,1", "nodo_id": 99, "nombre_visio": "MUFA QUE YA NO EXISTE"})
+    assert vincular_visio.reenlazar(con, admin)["sin_nodo"] == 1 and _nodo_de(con, f) == "99"
