@@ -184,3 +184,22 @@ def mufa_visio_kmz(con: Any, actor: dict[str, Any], *, nombre: str, descripcion:
         return {"nodo": None}
     columnas = ("id", "nombre", "tipo", "zona", "lat", "lon", "fuente_coord", "notas", "diagramas", "metodo", "distancia_m")
     return {"nodo": {k: nodo.get(k) for k in columnas}}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python -m visor_rutas.redes.vincular_visio [--aplicar]`: cuenta (o corrige) las mufas cuyo nodo del Visio quedó desfasado. Sin --aplicar no escribe nada."""
+    import argparse
+    from visor_rutas.redes import db
+    ap = argparse.ArgumentParser(description=main.__doc__)
+    ap.add_argument("--aplicar", action="store_true", help="escribe las correcciones (sin esto solo cuenta)")
+    args = ap.parse_args(argv)
+    con = db.conectar()
+    try:
+        print(_reenlazar(con, args.aplicar))
+    finally:
+        con.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
