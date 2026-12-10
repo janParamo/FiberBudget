@@ -401,10 +401,12 @@
     g.on("dragmove", () => { c.x = g.x(); c.y = g.y(); dibujarConexiones(); });
     g.on("dragend", () => { c.movido = true; actualizarBarra(); setTimeout(dibujar, 0); });   // the clients without a place of their own go with the cable
     g.on("click", (e) => { if (e.target.name() !== "puerto") seleccionar({ tipo: "cable", id: c.id }, e.evt.ctrlKey); });
-    // the cable tooltip (5.1): over its frame, its header and its buffer bars
-    const delCable = (e) => ["marco", "cabecera", "barra"].includes(e.target.name());
-    g.on("mouseover", (e) => { if (delCable(e) && !st.arrastre) tooltip(htmlCable(c)); });
-    g.on("mouseout", (e) => { if (delCable(e)) tooltip(null); });
+    // the cable tooltip (5.1): only over its title (not over the frame or the bars, where the pointer goes to choose a fibre), and after a short pause
+    const delCable = (e) => ["cabecera"].includes(e.target.name());
+    let espera = 0;
+    g.on("mouseover", (e) => { if (delCable(e) && !st.arrastre) { clearTimeout(espera); espera = setTimeout(() => { if (!st.arrastre) tooltip(htmlCable(c)); }, 450); } });
+    g.on("mouseout", (e) => { if (delCable(e)) { clearTimeout(espera); tooltip(null); } });
+    g.on("dragstart", () => { clearTimeout(espera); tooltip(null); });
     st.capa.add(g);
   }
 
@@ -2033,20 +2035,36 @@
     const d = st.nodo;
     if (!d || !st.nodoPuertos) return;
     let k = 0;
-    const poli = (a, b, color) => {
+    const poli = (a, b, color, ancho = 2.5) => {
       const mx = (a.x + b.x) / 2;
       if (enOla()) {                                                       // «sueltos»: the links of the node flow as waves too (a gentle S when both ends are at about the same height)
         const alcance = Math.max(50, Math.min(260, Math.abs(b.x - a.x) * 0.5)), onda = Math.abs(b.y - a.y) < 40 ? 10 * (k++ % 2 ? -1 : 1) : 0;
-        st.capaLineas.add(new Konva.Line({ points: [a.x, a.y, a.x + alcance, a.y - onda, b.x - alcance, b.y + onda, b.x, b.y], bezier: true, stroke: color, strokeWidth: 2.5, lineCap: "round", listening: false, name: "enlace-nodo" }));
+        st.capaLineas.add(new Konva.Line({ points: [a.x, a.y, a.x + alcance, a.y - onda, b.x - alcance, b.y + onda, b.x, b.y], bezier: true, stroke: color, strokeWidth: ancho, lineCap: "round", listening: false, name: "enlace-nodo" }));
         return;
       }
-      st.capaLineas.add(new Konva.Line({ points: [a.x, a.y, mx, a.y, mx, b.y, b.x, b.y], stroke: color, strokeWidth: 2.5, lineJoin: "round", listening: false, name: "enlace-nodo" }));
+      st.capaLineas.add(new Konva.Line({ points: [a.x, a.y, mx, a.y, mx, b.y, b.x, b.y], stroke: color, strokeWidth: ancho, lineJoin: "round", listening: false, name: "enlace-nodo" }));
     };
+    const media = (l) => l.reduce((m, q) => m + q, 0) / l.length;
+    const patch = new Map(), plegados = new Map();                          // OLT↔ODF links per pair of cards, and the fibres of a CLOSED buffer per ODF: each group is drawn as ONE line (the ports are seen opening the buffer)
     d.enlaces.forEach((e) => {
       const o = st.nodoPuertos.get(`olt:${e.olt_id}:${e.olt_puerto}`), f = e.odf_id ? st.nodoPuertos.get(`odf:${e.odf_id}:${e.odf_puerto}`) : null, c = e.hilo_id ? posicion(`h:${e.hilo_id}`) : null;
-      if (o && f) poli({ x: o.der, y: o.y }, { x: f.izq, y: f.y }, "#1f6feb");
+      if (o && f) { const k2 = `${e.olt_id}:${e.odf_id}`; if (!patch.has(k2)) patch.set(k2, []); patch.get(k2).push({ o, f }); }
       const desde = f ? { x: f.der, y: f.y } : o ? { x: o.der, y: o.y } : null;
-      if (desde && c) poli(desde, c, "#2e9d4a");
+      if (!desde || !c) return;
+      const [cab, fib] = e.hilo_id ? fibraPorId(e.hilo_id) : [];
+      if (cab && fib && estaPlegado(cab, bufferDe(cab, fib.numero))) {
+        const k2 = `${e.odf_id || `o${e.olt_id}`}:${cab.id}:${bufferDe(cab, fib.numero)}`;
+        if (!plegados.has(k2)) plegados.set(k2, []);
+        plegados.get(k2).push({ desde, c });
+      } else poli(desde, c, "#2e9d4a");
+    });
+    patch.forEach((l) => {
+      if (l.length === 1) { poli({ x: l[0].o.der, y: l[0].o.y }, { x: l[0].f.izq, y: l[0].f.y }, "#1f6feb"); return; }
+      poli({ x: Math.max(...l.map((q) => q.o.der)), y: media(l.map((q) => q.o.y)) }, { x: Math.min(...l.map((q) => q.f.izq)), y: media(l.map((q) => q.f.y)) }, "#1f6feb", 4.5);
+    });
+    plegados.forEach((l) => {
+      if (l.length === 1) { poli(l[0].desde, l[0].c, "#2e9d4a"); return; }
+      poli({ x: Math.max(...l.map((q) => q.desde.x)), y: media(l.map((q) => q.desde.y)) }, { x: l[0].c.x, y: media(l.map((q) => q.c.y)), salida: l[0].c.salida }, "#2e9d4a", 4.5);
     });
   }
 

@@ -121,6 +121,16 @@ async def _lienzo_del_nodo(con_, admin, ids):
         assert await p.evaluar(st + ".capaLineas.find('.enlace-nodo').every((l) => !l.bezier() && l.points().length === 8)") is True
         await p.evaluar("(() => { const s = document.getElementById('mu-hilos-vista'); s.value = 'sueltos'; s.dispatchEvent(new Event('change')); return true; })()")
         assert await p.evaluar(st + ".capa.find('.nodo-olt')[0].find('Circle').filter((c) => c.stroke() === '#29b6f6').length") == 7        # one fibre less is free
+        # three more links in the same buffer: OLT↔ODF is ONE line (a bundle); the fibres are one line each while the buffer is open and ONE line when it is closed
+        for i, num in enumerate((1, 2, 3)):
+            hh = await p.evaluar(st + ".cables[0].fibras.find((f) => f.numero === %d).id" % num)
+            nodo.guardar_enlace(con_, admin, nodo_id=ids["n"], olt_id=olt["id"], olt_puerto=4 + i, odf_id=odf["id"], odf_puerto=6 + i, hilo_id=hh)
+        await p.evaluar("window.Nodo.abrir(%d); true" % ids["n"])
+        await p.esperar(st + ".capaLineas.find('.enlace-nodo').length === 5", 10)                  # 1 bundle OLT↔ODF + 4 fibres
+        await p.evaluar("document.getElementById('mu-plegar').click(); true")
+        await p.esperar(st + ".capaLineas.find('.enlace-nodo').length === 2", 10)                  # 1 bundle OLT↔ODF + 1 bundle ODF↔closed buffer
+        await p.evaluar("document.getElementById('mu-desplegar').click(); true")
+        await p.esperar(st + ".capaLineas.find('.enlace-nodo').length === 5", 10)
         assert await p.errores() == []
 
 
