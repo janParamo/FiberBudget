@@ -138,17 +138,12 @@ cable:
       same_as_install: "Instalacion de Fibra Optica Aerea ADSS-FLAT/FTTH (6H - 12H)"
   # MATERIALES rows set by cable type; they may replace the template's formula for that row (documented exception): a number is written as is,
   # same_as / same_as_install write a live formula (times: N multiplies it).
-  #   adss: the template's own formulas for Clevis, Cinta and Hebilla Band It (one per installation of herraje) and the green preformed (twice the buckle) are kept;
-  #         the S staples are removed (0).
-  #   flat: no ADSS hardware (Clevis, Cinta, Hebilla and green preformed in 0); the S staples are twice the poles used (existing herraje + new 8 m + new 9 m).
+  #   both cables keep the template's own formulas for Clevis, Cinta and Hebilla Band It (one per installation of herraje) and the green preformed (twice the buckle);
+  #   the only difference is the S staples: adss has none (0), flat has twice the poles used (existing herraje + new 8 m + new 9 m).
   hardware_by_cable_type:
     adss:
       "Grapa Metalica en S": 0
     flat:
-      "Clevis tipo D Chico": 0
-      "Cinta Band It 3/4\" (50mts)": 0
-      "Hebilla Band It 3/4": 0
-      "Preformada Punto Verde ADSS 11.7 mm / 12.8 mm": 0
       "Grapa Metalica en S":
         same_as_install: ["Instalacion de herraje en poste existente", "Instalacion de poste metalico tipo tuvo 8 mt.", "Instalacion de poste metalico tipo tuvo 9 mt."]
         times: 2

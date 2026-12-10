@@ -419,18 +419,18 @@ def calcular_materiales(distance_m: float, total_poles: int, rules: dict[str, An
     """Select cable and hanging hardware quantities from the route length (and the bandwidth: see `usa_adss`).
 
     Hardware (clevis, band, buckle) is one per installation of "herraje en poste existente" when cable.hardware_poles is "existing" (pass
-    `existing_poles`), else one per pole of the route; the green preformed (ADSS) is TWICE the buckles. The Flat cable has no ADSS hardware: it uses
-    the S staples, twice per pole."""
+    `existing_poles`), else one per pole of the route; the green preformed (ADSS) is TWICE the buckles. Both cables carry that hardware; only the Flat one
+    adds the S staples, twice per pole."""
     cable = rules["cable"]
     adss = usa_adss(distance_m, bandwidth, rules)
     pole_count = max(0, int(existing_poles if cable.get("hardware_poles") == "existing" and existing_poles is not None else total_poles))
     quantities = {
-        cable["clevis_label"]: pole_count if adss else 0,
-        cable["band_label"]: pole_count if adss else 0,
-        cable["buckle_label"]: pole_count if adss else 0,
+        cable["clevis_label"]: pole_count,
+        cable["band_label"]: pole_count,
+        cable["buckle_label"]: pole_count,
         cable["s_clamp_label"]: 0 if adss else pole_count * 2,
         cable["ftth_clamp_label"]: 0,
-        cable["green_preformed_label"]: pole_count * 2 if adss else 0,
+        cable["green_preformed_label"]: pole_count * 2,
     }
     return {
         "cable_key": "adss" if adss else "flat",

@@ -172,10 +172,10 @@ def test_materials_use_flat_grasps_for_short_routes():
     production_rules = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
     materials = calcular_materiales(150, 8, production_rules)
     assert materials["cable_type"] == "Flat"
-    # Flat: the S staples (twice per pole); no ADSS hardware.
+    # Flat: the S staples (twice per pole) and, like ADSS, the clevis, band, buckle and green preformed.
     assert materials["quantities"]["Grapa Metalica en S"] == 16
-    assert materials["quantities"]["Hebilla Band It 3/4"] == 0
-    assert materials["quantities"]["Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"] == 0
+    assert materials["quantities"]["Hebilla Band It 3/4"] == 8
+    assert materials["quantities"]["Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"] == 16
 
 
 def test_fixed_events_scale_by_route_mufas_and_new_connection():

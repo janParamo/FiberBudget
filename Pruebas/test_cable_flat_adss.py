@@ -32,7 +32,7 @@ def _fila(hoja, etiqueta):
     return next(r for r in range(1, hoja.max_row + 1) if hoja.cell(r, 5).value == etiqueta)
 
 
-def test_short_route_is_flat_with_s_staples_and_the_adss_items_gone():
+def test_short_route_is_flat_with_s_staples_and_the_same_hardware_as_adss():
     cable, final, hoja = _excel(100)
     assert cable == "flat" and final == 200                                    # 100 m + 60 m of reserve + 35 m = 195 -> 200 (200 is still Flat)
     assert hoja["E12"].value == FLAT_MO and hoja["G12"].value == 200 and hoja["E34"].value == FLAT_MAT
@@ -40,7 +40,7 @@ def test_short_route_is_flat_with_s_staples_and_the_adss_items_gone():
     assert ADSS_MO not in etiquetas and ADSS_MAT not in etiquetas
     assert hoja[f"G{_fila(hoja, 'Grapa Metalica en S')}"].value == "=(G19+G20+G21)*2"            # twice the poles used
     for etiqueta in ("Clevis tipo D Chico", 'Cinta Band It 3/4" (50mts)', "Hebilla Band It 3/4", "Preformada Punto Verde ADSS 11.7 mm / 12.8 mm"):
-        assert hoja[f"G{_fila(hoja, etiqueta)}"].value == 0, etiqueta
+        assert str(hoja[f"G{_fila(hoja, etiqueta)}"].value).startswith("="), etiqueta           # like ADSS: the template's own formulas stay
 
 
 def test_long_route_is_adss_without_s_staples():
