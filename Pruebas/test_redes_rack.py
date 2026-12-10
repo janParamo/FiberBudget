@@ -330,3 +330,79 @@ def test_a_connection_can_be_marked_as_failing_and_back(zona):
     with pytest.raises(NoEncontrado):
         rack.marcar_enlace(con, admin, nodo_id=nid, enlace_id=999999, en_falla=True)
     assert "marcar_enlace" in api.METODOS
+
+
+# --------------------------------------------------------------------------- front / back faces of the ODF ports
+def test_the_tia_598_colours_give_the_tube_and_the_fibre_of_every_fibre_of_a_cable():
+    assert rack.tubo_de(1) == {"tubo": 1, "tubo_color": "azul", "hilo_en_tubo": 1, "hilo_color": "azul"}
+    assert rack.tubo_de(13) == {"tubo": 2, "tubo_color": "naranja", "hilo_en_tubo": 1, "hilo_color": "azul"}          # port 13: orange tube, blue fibre
+    assert rack.tubo_de(12)["hilo_color"] == "aqua" and rack.tubo_de(48) == {"tubo": 4, "tubo_color": "marrón", "hilo_en_tubo": 12, "hilo_color": "aqua"}
+    assert [rack.tubo_de(n)["hilo_color"] for n in range(1, 13)] == ["azul", "naranja", "verde", "marrón", "gris", "blanco", "rojo", "negro", "amarillo", "violeta", "rosa", "aqua"]
+
+
+def test_each_odf_port_has_a_front_and_a_back_face_that_are_independent(zona):
+    con, admin, p, ids = zona
+    r, odf, olt, troncal, cat = _montar(con, admin, ids)
+    assert len(troncal["fibras"]) == 48 and troncal["fibras"][12]["tubo_color"] == "naranja"
+    caras = r["caras_odf"][str(odf["id"])]
+    assert len(caras) == 48 and caras[0] == {"numero": 1, "frente": None, "trasera": None}
+    # a patch cord only: front taken, back free
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "olt", "id": olt["id"], "puertos": "1"}, b={"tipo": "odf", "id": odf["id"], "puertos": "1"})
+    # a splice of the port 13 only: back taken, front free (they live in their own faces)
+    r = rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": odf["id"], "puertos": "13"}, b={"tipo": "hilos", "cable_id": troncal["id"], "hilos": "13"})
+    c = {x["numero"]: x for x in r["caras_odf"][str(odf["id"])]}
+    assert c[1]["frente"]["tipo"] == "patchcord" and c[1]["frente"]["destino"] == {"equipo": olt["id"], "nombre": "OLT Granada", "puerto": 1} and c[1]["trasera"] is None
+    assert c[13]["frente"] is None and c[13]["trasera"]["tipo"] == "empalme" and (c[13]["trasera"]["tubo"], c[13]["trasera"]["tubo_color"], c[13]["trasera"]["hilo"], c[13]["trasera"]["hilo_color"]) == (2, "naranja", 1, "azul")
+    # the other face of port 1 is completed in the same link: the patch cord stays
+    r = rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": odf["id"], "puertos": "1"}, b={"tipo": "hilos", "cable_id": troncal["id"], "hilos": "1"})
+    c = {x["numero"]: x for x in r["caras_odf"][str(odf["id"])]}
+    assert c[1]["frente"] is not None and c[1]["trasera"]["hilo_numero"] == 1 and c[1]["trasera"]["destino"]
+    # one face takes one connection, and a fibre goes to one port only
+    with pytest.raises(DatosInvalidos, match="ya está conectado"):
+        rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "olt", "id": olt["id"], "puertos": "2"}, b={"tipo": "odf", "id": odf["id"], "puertos": "1"})            # the front of port 1 is taken
+    with pytest.raises(DatosInvalidos, match="ya está conectado"):
+        rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": odf["id"], "puertos": "2"}, b={"tipo": "hilos", "cable_id": troncal["id"], "hilos": "1"})      # fibre 1 is spliced to port 1
+    with pytest.raises(DatosInvalidos, match="ya está conectado"):
+        rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": odf["id"], "puertos": "1"}, b={"tipo": "hilos", "cable_id": troncal["id"], "hilos": "2"})      # the back of port 1 is taken
+    # taking one face away leaves the other; with nothing left the link goes
+    r = rack.quitar_cara(con, admin, nodo_id=ids["n"], odf_id=odf["id"], puerto=1, cara="trasera")
+    c = {x["numero"]: x for x in r["caras_odf"][str(odf["id"])]}
+    assert c[1]["frente"] is not None and c[1]["trasera"] is None and len(r["enlaces"]) == 2
+    r = rack.quitar_cara(con, admin, nodo_id=ids["n"], odf_id=odf["id"], puerto=1, cara="frente")
+    assert {x["numero"]: x for x in r["caras_odf"][str(odf["id"])]}[1] == {"numero": 1, "frente": None, "trasera": None} and len(r["enlaces"]) == 1
+    with pytest.raises(NoEncontrado):
+        rack.quitar_cara(con, admin, nodo_id=ids["n"], odf_id=odf["id"], puerto=1, cara="frente")
+    with pytest.raises(DatosInvalidos):
+        rack.quitar_cara(con, admin, nodo_id=ids["n"], odf_id=odf["id"], puerto=13, cara="lado")
+
+
+def test_the_odf_that_was_joined_to_an_olt_and_a_fibre_before_keeps_both_faces(zona):
+    """Links made before the two faces existed (one row with OLT, ODF and fibre): the OLT side is the front, the fibre side is the back; nothing is lost."""
+    con, admin, p, ids = zona
+    r, odf, olt, troncal, cat = _montar(con, admin, ids)
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "olt", "id": olt["id"], "puertos": "3"}, b={"tipo": "odf", "id": odf["id"], "puertos": "5"})
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": odf["id"], "puertos": "5"}, b={"tipo": "hilos", "cable_id": troncal["id"], "hilos": "7"})
+    r = rack.leer(con, admin, nodo_id=ids["n"])
+    assert len(r["enlaces"]) == 1
+    c = {x["numero"]: x for x in r["caras_odf"][str(odf["id"])]}[5]
+    assert c["frente"]["destino"]["puerto"] == 3 and (c["trasera"]["hilo_numero"], c["trasera"]["tubo"], c["trasera"]["hilo"]) == (7, 1, 7)
+
+
+def test_the_cable_is_spliced_one_to_one_following_the_tia_598_code(zona):
+    con, admin, p, ids = zona
+    r, odf, olt, troncal, cat = _montar(con, admin, ids)
+    r = rack.empalmar_1a1(con, admin, nodo_id=ids["n"], odf_id=odf["id"], cable_id=troncal["id"])
+    assert r["resumen"]["empalmes"] == 48 and len(r["enlaces"]) == 48
+    c = {x["numero"]: x["trasera"] for x in r["caras_odf"][str(odf["id"])]}
+    assert (c[1]["tubo_color"], c[1]["hilo_color"]) == ("azul", "azul") and (c[13]["tubo_color"], c[13]["hilo_color"]) == ("naranja", "azul") and c[48]["hilo_numero"] == 48
+    assert all(c[n]["hilo_numero"] == n for n in range(1, 49))
+    r = rack.empalmar_1a1(con, admin, nodo_id=ids["n"], odf_id=odf["id"], cable_id=troncal["id"])              # again: nothing changes
+    assert len(r["enlaces"]) == 48
+    # a splice edited by hand is respected: the automatic one then refuses (all or nothing)
+    rack.quitar_cara(con, admin, nodo_id=ids["n"], odf_id=odf["id"], puerto=2, cara="trasera")
+    rack.quitar_cara(con, admin, nodo_id=ids["n"], odf_id=odf["id"], puerto=3, cara="trasera")
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "odf", "id": odf["id"], "puertos": "2"}, b={"tipo": "hilos", "cable_id": troncal["id"], "hilos": "3"})
+    with pytest.raises(DatosInvalidos, match="ya está conectado"):
+        rack.empalmar_1a1(con, admin, nodo_id=ids["n"], odf_id=odf["id"], cable_id=troncal["id"])
+    assert {x["numero"]: x["trasera"] for x in rack.leer(con, admin, nodo_id=ids["n"])["caras_odf"][str(odf["id"])]}[2]["hilo_numero"] == 3
+    assert "quitar_cara" in api.METODOS and "empalmar_1a1" in api.METODOS

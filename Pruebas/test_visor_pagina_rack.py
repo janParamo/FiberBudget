@@ -9,6 +9,7 @@ from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
 from test_redes_lienzo import zona  # noqa: F401  (fixture)
 from visor_rutas.redes import nodo, rack, usuarios
 
+CAPTURAS = __import__("pathlib").Path(__import__("os").environ.get("RACK_CAPTURAS", __import__("tempfile").gettempdir()))
 pytestmark = pytest.mark.skipif(not hay_edge(), reason="necesita Edge y la librería websockets")
 
 
@@ -204,17 +205,19 @@ async def _conexiones(zona_):
         await p.evaluar("document.querySelector('[data-rk-accion=\"quitar-conexion\"]').click(); true")
         await p.esperar("window.Rack._st.datos.enlaces.length === 0", 10)
         assert con.execute("SELECT count(*) AS n FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchone()["n"] == 0
-        # ---- from an ODF port onto a fibre of the cable of the node (automatic cable: multihilo)
-        await p.evaluar("document.querySelector('[data-rk-cable=\"\"]').click(); window.Rack._enfocar('olt', %d); true" % olt["id"])
-        await p.evaluar("(() => { const c = window.Rack._st.datos.cables[0], z = document.getElementById('rk-lienzo').getBoundingClientRect(), v = window.Rack._st.vista; v.x = 10; v.k = 1.4; v.y = z.height - 9 * 40 * v.k - 120; window.Rack._zoom(1.0001); return true; })()")
-        hilo_clave = await p.evaluar("document.querySelector('[data-rk-hilo]').dataset.rkHilo")
+        # ---- from an ODF port onto a fibre of the cable of the node, seen from behind (automatic cable: multihilo)
+        await p.evaluar("document.querySelector('[data-rk-cable=\"\"]').click(); window.Rack._st.duracion = 0; window.Rack._cara('trasera').then(() => true)")
+        await p.esperar("window.Rack._st.cara === 'trasera' && document.querySelectorAll('#rk-mundo-tras [data-rk-hilo]').length > 0", 10)
+        hilo_clave = await p.evaluar("document.querySelector('#rk-mundo-tras [data-rk-hilo]').dataset.rkHilo")
         enlace = await p.evaluar("window.Rack._conectar({tipo: 'odf', id: %d, numero: 9}, {tipo: 'hilos', cable_id: Number(%r.split(':')[0]), numero: 1}).then((r) => r && r.enlaces.length)" % (odf["id"], hilo_clave))
         assert enlace == 1
         fila = dict(con.execute("SELECT odf_puerto, tipo_cable_id, tipo_cable_hilo_id FROM redes.nodo_enlaces WHERE borrado_en IS NULL").fetchone())
         assert fila == {"odf_puerto": 9, "tipo_cable_id": None, "tipo_cable_hilo_id": claves["multihilo"]}
-        await p.esperar("document.querySelectorAll('#rk-lineas .rk-linea').length === 1", 5)                          # the line towards the cable on the right
+        await p.esperar("document.querySelectorAll('#rk-lineas-tras .rk-linea').length === 1", 5)                      # the splice towards the cable of the back
         await p.evaluar("window.Rack._quitarConexion(window.Rack._st.datos.enlaces[0].id); true")
         await p.esperar("window.Rack._st.datos.enlaces.length === 0", 10)
+        await p.evaluar("window.Rack._cara('frente').then(() => true)")
+        await p.esperar("window.Rack._st.cara === 'frente' && document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 2", 10)
         # ---- several at once with ranges: 1-3 of the OLT with 5-7 of the ODF, and it can be undone
         await p.evaluar("document.getElementById('rk-varios').click(); true")
         await p.esperar("document.getElementById('rk-dialogo') !== null", 5)
@@ -252,9 +255,12 @@ async def _panel_de_hilos(zona_):
         await _abrir(p, ids)
         await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 1", 10)
         # the cable of the node is not equipment: its fibres are a block in the duct at the right of the rack, take no U and the whole rack stays free for equipment
-        info = await p.evaluar("""(() => { const c = window.Rack._st.datos.cables[0], t = document.querySelector('#rk-mundo [data-rk-tarjeta]'), m = t.getAttribute('transform').match(/translate\(([\d.]+),([\d.]+)\)/);
+        assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-tarjeta]').length") == 0                  # (the front only has the patch cords: the cable is behind)
+        await p.evaluar("window.Rack._st.duracion = 0; window.Rack._cara('trasera').then(() => true)")
+        await p.esperar("window.Rack._st.cara === 'trasera' && document.querySelectorAll('#rk-mundo-tras [data-rk-tarjeta]').length === 1", 10)
+        info = await p.evaluar("""(() => { const c = window.Rack._st.datos.cables[0], t = document.querySelector('#rk-mundo-tras [data-rk-tarjeta]'), m = t.getAttribute('transform').match(/translate\\(([\\d.]+),([\\d.]+)\\)/);
           return {x: Number(m[1]), y: Number(m[2]), hilos: t.querySelectorAll('[data-rk-hilo]').length, fibras: c.fibras.length}; })()""")
-        assert info["hilos"] == info["fibras"] and info["x"] > 54 + 440 and 34 <= info["y"] < 34 + 42 * 40            # at the right of the equipment column, inside the rack
+        assert info["hilos"] == info["fibras"] and info["x"] < 54 and 34 <= info["y"] < 34 + 42 * 40                   # at the LEFT of the equipment column (the rack seen from behind), inside the rack
         assert "paneles" not in await p.evaluar("window.Rack._st.datos")
         assert await p.evaluar("window.Rack._st.datos.racks[0].libres_u") == 41
         assert await p.errores() == []
@@ -453,5 +459,82 @@ def test_the_3d_view_is_a_box_with_depth_that_turns_with_the_mouse_and_goes_back
             assert await p.evaluar("document.getElementById('rk-3d-escena').style.transform") != antes
             await p.evaluar("document.getElementById('rk-3d').click(); true")
             assert await p.evaluar("document.getElementById('rk-3d-escena').innerHTML") == ""
+            assert await p.errores() == []
+    asyncio.run(ir())
+
+
+def test_the_rack_turns_180_degrees_between_its_front_and_its_back(zona):
+    """Front: the patch cords OLT↔ODF. Back: the ODF mirrored (port 1 at the right, numbers readable), the cable of 48 fibres in tubes of TIA-598 colours and the splices to the rear of the ports."""
+    con, admin, proy, ids = zona
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF Rama", puertos=48)
+    nodo.guardar_olt(con, admin, nodo_id=ids["n"], nombre="OLT RAMA", puertos=8)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+    datos = rack.leer(con, admin, nodo_id=ids["n"])
+    odf = next(e for e in datos["racks"][0]["equipos"] if e["tipo"] == "odf")
+    olt = next(e for e in datos["racks"][0]["equipos"] if e["tipo"] == "olt")
+    rack.conectar_rango(con, admin, nodo_id=ids["n"], a={"tipo": "olt", "id": olt["id"], "puertos": "1"}, b={"tipo": "odf", "id": odf["id"], "puertos": "1"})
+
+    async def ir():
+        async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+            await _abrir(p, ids)
+            await p.esperar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length === 2", 10)
+            await p.evaluar("window.Rack._ajustar(); true")
+            assert "Vista frontal" in await p.evaluar("document.querySelector('#rk-mundo .rk-titulo').textContent") and "· 42 U ·" in await p.evaluar("document.querySelector('#rk-mundo .rk-titulo').textContent")
+            assert await p.evaluar("document.getElementById('rk-empalmar').hidden") is True
+            # front: only the patch cord; no cable, no fibres
+            assert await p.evaluar("document.querySelectorAll('#rk-lineas .rk-linea').length") == 1 and await p.evaluar("document.querySelectorAll('[data-rk-hilo], [data-rk-tarjeta]').length") == 0
+            # ---- the button turns the rack: while it turns nothing can be dragged, and the angle goes through the middle (ease in/out) in about 700 ms
+            await p.evaluar("window.__giro = []; (function m() { const f = document.getElementById('rk-svg').style.transform; if (f) window.__giro.push(f); if (window.Rack._st.animando || !window.__giro.length) requestAnimationFrame(m); })(); true")
+            await p.evaluar("document.getElementById('rk-cara-trasera').click(); true")
+            await p.esperar("window.Rack._st.animando === true", 3)
+            assert await p.evaluar("document.getElementById('rk-lienzo').classList.contains('rk-girando')") is True
+            await p.evaluar("document.getElementById('rk-cara-frente').click(); true")                                  # (ignored while it turns)
+            await p.esperar("window.Rack._st.animando === false", 5)
+            assert await p.evaluar("window.Rack._st.cara") == "trasera"
+            angulos = [float(x.split("(")[1].split("deg")[0]) for x in await p.evaluar("window.__giro")]
+            assert len(angulos) >= 5 and 0 < min(angulos) < 90 < max(angulos) <= 180 and angulos == sorted(angulos)       # a smooth turn, not a jump
+            assert await p.evaluar("document.getElementById('rk-svg').style.transform") == "" and await p.evaluar("document.getElementById('rk-svg').classList.contains('rk-inactiva')") is True
+            # ---- back: same rack, the title says so; the ODF is mirrored with readable numbers; the OLT has no PON ports; the cable is a card with its 4 tubes
+            titulo = await p.evaluar("document.querySelector('#rk-mundo-tras .rk-titulo').textContent")
+            assert titulo.endswith("· 42 U · Vista trasera")
+            assert await p.evaluar("document.querySelectorAll('#rk-mundo [data-rk-equipo]').length") == 0 and await p.evaluar("document.querySelectorAll('#rk-mundo-tras [data-rk-equipo]').length") == 2
+            await p.evaluar("window.Rack._enfocar('odf', %d); true" % odf["id"])
+            xs = await p.evaluar("(() => { const m = {}; document.querySelectorAll('#rk-mundo-tras [data-rk-equipo=\"odf:%d\"] [data-rk-puerto]').forEach((g) => { m[g.dataset.rkPuerto] = Number(g.querySelector('rect').getAttribute('x')); }); return m; })()" % odf["id"])
+            assert len(xs) == 48 and xs["1"] > xs["2"] > xs["12"] and xs["13"] == xs["1"]                                 # port 1 is the rightmost of its row, the next row starts under it
+            assert await p.evaluar("document.querySelector('#rk-mundo-tras [data-rk-equipo=\"odf:%d\"] [data-rk-puerto=\"7\"] text').textContent" % odf["id"]) == "7"        # readable, not mirrored
+            assert await p.evaluar("document.querySelectorAll('#rk-mundo-tras [data-rk-equipo=\"olt:%d\"] [data-rk-puerto]').length" % olt["id"]) == 0
+            assert await p.evaluar("document.querySelectorAll('#rk-lineas-tras .rk-linea').length") == 0                  # the patch cord is not drawn here
+            tarjeta = await p.evaluar("(() => { const t = document.querySelector('#rk-mundo-tras [data-rk-tarjeta]'); return {titulo: t.querySelector('.rk-cable-titulo').textContent, tubos: t.querySelectorAll('[data-rk-tubo]').length, hilos: t.querySelectorAll('[data-rk-hilo]').length, tub2: t.querySelector('[data-rk-tubo$=\":2\"] rect').getAttribute('fill')}; })()")
+            assert tarjeta["titulo"] == "Cable 48H → Mufa MF Uno" and tarjeta["tubos"] == 4 and tarjeta["hilos"] == 48 and tarjeta["tub2"].lower() == "#f28c28"
+            assert (await p.evaluar("document.querySelector('#rk-mundo-tras [data-rk-hilo$=\":13\"] circle').getAttribute('fill')")).lower() == "#1f5fd1"       # fibre 13 = first of tube 2 = blue
+            # ---- «Empalmar 1:1 automáticamente»
+            assert await p.evaluar("document.getElementById('rk-empalmar').hidden") is False
+            await p.evaluar("document.getElementById('rk-empalmar').click(); true")
+            await p.esperar("window.Rack._st.datos.enlaces.filter((e) => e.hilo_id).length === 48 && document.querySelectorAll('#rk-lineas-tras .rk-linea').length === 48", 15)
+            assert sorted((f["odf_puerto"], f["hilo"]) for f in con.execute("SELECT odf_puerto, h.numero AS hilo FROM redes.nodo_enlaces e JOIN redes.hilos h ON h.id = e.hilo_id WHERE e.borrado_en IS NULL").fetchall()) == [(n, n) for n in range(1, 49)]
+            assert await p.evaluar("window.Rack._st.datos.enlaces.filter((e) => e.olt_id).length") == 1                  # the patch cord is still there
+            await p.evaluar("window.Rack._ajustar(); true")
+            await p.captura(CAPTURAS / "rack_trasera.png")
+            # ---- the tooltip with the whole path, from the back and from the front
+            await p.evaluar("window.Rack._enfocar('odf', %d); window.Rack._st.vista.x -= 330; window.Rack._zoom(1.0001); true" % odf["id"])        # (port 1 is at the far right of the mirrored panel: bring it in)
+            a = await p.evaluar("(() => { const b = document.querySelector('#rk-mundo-tras [data-rk-equipo=\"odf:%d\"] [data-rk-puerto=\"1\"]').getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()" % odf["id"])
+            await p.enviar("Input.dispatchMouseEvent", type="mouseMoved", x=a["x"] + 40, y=a["y"] + 40)
+            await p.enviar("Input.dispatchMouseEvent", type="mouseMoved", x=a["x"], y=a["y"])
+            try:
+                await p.esperar("!document.getElementById('rk-ruta').hidden", 5)
+            except TimeoutError:
+                raise AssertionError("punto=%r bajo=%r" % (a, await p.evaluar("(() => { const e = document.elementFromPoint(%f, %f); return e ? e.outerHTML.slice(0, 200) + ' | ' + (e.closest('[data-rk-puerto]') || {}).outerHTML : null; })()" % (a["x"], a["y"]))))
+            texto = await p.evaluar("document.getElementById('rk-ruta').textContent")
+            bajo = await p.evaluar("(() => { const e = document.elementFromPoint(%f, %f), g = e && e.closest('[data-rk-puerto]'); return [e && e.tagName + '#' + e.id + '.' + (e.getAttribute('class') || ''), g && g.dataset.rkPuerto, document.getElementById('rk-lienzo').getBoundingClientRect().right]; })()" % (a["x"], a["y"]))
+            assert texto == "OLT RAMA PON 1 → ODF Rama 1 (frente) → ODF Rama 1 (trasera) → Tubo azul / Hilo azul → Mufa MF Uno", (bajo, a)
+            # ---- a splice is removed alone (the patch cord stays), and it can be done again by hand: one fibre to one port only
+            await p.evaluar("window.Rack._quitarConexion(window.Rack._st.datos.enlaces.find((e) => e.odf_puerto === 1).id); true")
+            await p.esperar("window.Rack._st.datos.enlaces.filter((e) => e.hilo_id).length === 47 && window.Rack._st.datos.enlaces.filter((e) => e.olt_id).length === 1", 10)
+            # ---- back to the front
+            await p.evaluar("document.getElementById('rk-cara-frente').click(); true")
+            await p.esperar("window.Rack._st.cara === 'frente' && window.Rack._st.animando === false", 5)
+            await p.captura(CAPTURAS / "rack_frente.png")
+            assert await p.evaluar("document.querySelectorAll('#rk-mundo-tras [data-rk-equipo]').length") == 0 and await p.evaluar("document.querySelectorAll('#rk-lineas .rk-linea').length") == 1
+            assert "Vista frontal" in await p.evaluar("document.querySelector('#rk-mundo .rk-titulo').textContent")
             assert await p.errores() == []
     asyncio.run(ir())

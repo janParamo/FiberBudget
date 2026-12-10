@@ -22,6 +22,19 @@
 .rk-lienzo { position: relative; overflow: hidden; background: radial-gradient(circle at 50% 0%, #1a2236, #0b0f18); cursor: grab; touch-action: none; user-select: none; }
 .rk-lienzo:active { cursor: grabbing; }
 .rk-lienzo svg { display: block; }
+/* front / back: the two faces of the rack are two svgs that turn 180° around the vertical axis (rotateY, driven from rack.js); the one that is not shown keeps its gradients but is invisible */
+.rk-lienzo { perspective: 1700px; }
+.rk-lienzo > svg { position: absolute; left: 0; top: 0; backface-visibility: hidden; }
+.rk-lienzo > svg.rk-inactiva { visibility: hidden; pointer-events: none; }
+.rk-lienzo.rk-girando { pointer-events: none; }
+.rk-caras { display: inline-flex; gap: 0; margin-left: 8px; }
+.rk-caras .btn { border-radius: 0; }
+.rk-caras .btn:first-child { border-radius: 6px 0 0 6px; }
+.rk-caras .btn:last-child { border-radius: 0 6px 6px 0; }
+.rk-caras .btn[aria-pressed="true"] { background: #2563eb; color: #fff; border-color: #2563eb; }
+.rk-ruta { position: absolute; z-index: 5; max-width: 520px; padding: 6px 9px; border-radius: 6px; background: rgba(8, 12, 20, .96); color: #e2e8f0; font-size: 12px; line-height: 1.4; border: 1px solid #334155; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.rk-ruta b { color: #fbbf24; }
+.rk-ruta .falta { color: #f87171; }
 .rk-equipo { cursor: grab; } .rk-equipo:hover > rect:first-of-type { filter: brightness(1.05); }
 .rk-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(15, 20, 32, .85); border: 1px solid var(--borde); }
 .rk-zoom .lz-zb { min-width: 32px; }

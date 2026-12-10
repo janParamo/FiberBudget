@@ -13,6 +13,9 @@ sus U y las conexiones. Reutiliza los ODF, las OLT y los enlaces de `nodo.py` (n
   marcar_enlace       marca una conexión «en falla» (parpadeo rojo en el rack) o que funciona (parpadeo verde)
   conectar_rango      une varios puertos / hilos de un lado con otros tantos del otro indicando los números («1-12», «1,3,5-8»), como en continuidad
   desconectar_rango   quita esas conexiones
+  caras_odf           las dos caras de cada puerto de ODF: `frente` (patch cord a la OLT) y `trasera` (empalme con un hilo del cable, con su tubo y colores TIA-598)
+  quitar_cara         quita solo una cara de un puerto de ODF (el patch cord o el empalme), sin tocar la otra
+  empalmar_1a1        empalma automáticamente el puerto N del ODF con el hilo N del cable (TIA-598: puerto 13 = tubo naranja, hilo azul)
 """
 import re
 from typing import Any
@@ -24,6 +27,15 @@ from visor_rutas.redes.db import DatosInvalidos, NoEncontrado
 MAX_LISTA = 576
 UNIDADES_POR_OMISION = 42
 TIPOS = {"odf": ("nodo_odfs", "ODF"), "olt": ("nodo_olts", "OLT")}
+TIA_598 = ["azul", "naranja", "verde", "marrón", "gris", "blanco", "rojo", "negro", "amarillo", "violeta", "rosa", "aqua"]   # the colour code of tubes and fibres, in order, repeated every 12
+HILOS_POR_TUBO = 12
+
+
+def tubo_de(numero: int) -> dict[str, Any]:
+    """The tube and the colours of fibre `numero` (1-based) of a cable: fibre 13 = tube 2 (orange), fibre 1 of it (blue)."""
+    i = int(numero) - 1
+    tubo, pos = i // HILOS_POR_TUBO, i % HILOS_POR_TUBO
+    return {"tubo": tubo + 1, "tubo_color": TIA_598[tubo % 12], "hilo_en_tubo": pos + 1, "hilo_color": TIA_598[pos]}
 
 
 # --------------------------------------------------------------------------- los números de un rango: «1-12», «1,3,5-8», «12-9»
@@ -121,7 +133,11 @@ def leer(con: Any, actor: dict[str, Any], *, nodo_id: int) -> dict[str, Any]:
         ocupadas = {u for e in r["equipos"] for u in range(e["rack_u"], e["rack_u"] + e["alto_u"])}
         r["libres_u"] = r["unidades"] - len(ocupadas)
     base = nodo_.leer(con, actor, nodo_id=n["id"])
-    return {"nodo": base["nodo"], "racks": racks, "sin_colocar": [e for e in equipos if e["rack_id"] is None], "enlaces": base["enlaces"], "cables": base["cables"], **catalogo(con, actor)}            # «cables»: those of the node (to the mufas); «tipos_cable»: the catalogue
+    for c in base["cables"]:
+        for f in c["fibras"]:
+            f.update(tubo_de(f["numero"]))
+    return {"nodo": base["nodo"], "racks": racks, "sin_colocar": [e for e in equipos if e["rack_id"] is None], "enlaces": base["enlaces"], "cables": base["cables"],
+            "caras_odf": caras_odf(base["enlaces"], base["cables"], equipos), **catalogo(con, actor)}            # «cables»: those of the node (to the mufas); «tipos_cable»: the catalogue
 
 
 def guardar_rack(con: Any, actor: dict[str, Any], *, nodo_id: int, rack_id: Any = None, nombre: Any = None, unidades: Any = None, eliminar: bool = False) -> dict[str, Any]:
@@ -472,4 +488,74 @@ def desconectar_rango(con: Any, actor: dict[str, Any], *, nodo_id: int, lado: An
             quitados += 1
     r = leer(con, actor, nodo_id=n["id"])
     r["resumen"] = {"quitados": quitados}
+    return r
+
+
+# --------------------------------------------------------------------------- las dos caras de un puerto de ODF
+def caras_odf(enlaces: list[dict[str, Any]], cables: list[dict[str, Any]], equipos: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """{odf_id: [{numero, frente, trasera}]} for every port of every ODF. `frente`: {tipo: "patchcord", destino: {equipo: olt_id, nombre, puerto}} when the port goes to an OLT port, else None;
+    `trasera`: {tipo: "empalme", cable, cable_id, tubo, hilo, ...} when it is spliced to a fibre of a cable, else None. Both live in the same row of `nodo_enlaces`, one per face: a face is
+    taken by at most one connection (the unique indexes of the table) and a fibre goes to one port only."""
+    olts = {e["id"]: e["nombre"] for e in equipos if e["tipo"] == "olt"}
+    fibras = {(c["id"], f["numero"]): (c, f) for c in cables for f in c["fibras"]}
+    por_puerto = {(x["odf_id"], x["odf_puerto"]): x for x in enlaces if x["odf_id"]}
+    salida = {}
+    for o in (e for e in equipos if e["tipo"] == "odf"):
+        puertos = []
+        for numero in range(1, o["puertos"] + 1):
+            x = por_puerto.get((o["id"], numero))
+            frente = trasera = None
+            if x and x["olt_id"]:
+                frente = {"tipo": "patchcord", "enlace_id": x["id"], "destino": {"equipo": x["olt_id"], "nombre": olts.get(x["olt_id"], ""), "puerto": x["olt_puerto"]}}
+            if x and x["hilo_id"] and (x["cable_id"], x["hilo_numero"]) in fibras:
+                c, f = fibras[(x["cable_id"], x["hilo_numero"])]
+                trasera = {"tipo": "empalme", "enlace_id": x["id"], "cable": c["nombre"], "cable_id": c["id"], "hilo_numero": f["numero"], "tubo": f["tubo"], "tubo_color": f["tubo_color"],
+                           "hilo": f["hilo_en_tubo"], "hilo_color": f["hilo_color"], "destino": c["otro"]["nombre"]}
+            puertos.append({"numero": numero, "frente": frente, "trasera": trasera})
+        salida[str(o["id"])] = puertos
+    return salida
+
+
+def quitar_cara(con: Any, actor: dict[str, Any], *, nodo_id: int, odf_id: int, puerto: int, cara: str) -> dict[str, Any]:
+    """Takes away one face of an ODF port: «frente» (the patch cord to the OLT) or «trasera» (the splice to the fibre). The other face stays; a link left with nothing else is deleted."""
+    if cara not in ("frente", "trasera"):
+        raise DatosInvalidos({"cara": "la cara es «frente» o «trasera»"})
+    n = nodo_._nodo(con, actor, nodo_id, editar=True)
+    with con.transaction():
+        fila = con.execute("SELECT * FROM redes.nodo_enlaces WHERE odf_id = %s AND odf_puerto = %s AND nodo_id = %s AND borrado_en IS NULL FOR UPDATE", (int(odf_id or 0), int(puerto or 0), n["id"])).fetchone()
+        if fila is None:
+            raise NoEncontrado("Ese puerto no tiene conexiones")
+        quedan = fila["hilo_id"] if cara == "frente" else fila["olt_id"]
+        tenia = fila["olt_id"] if cara == "frente" else fila["hilo_id"]
+        if tenia is None:
+            raise NoEncontrado(f"Ese puerto no tiene {'patch cord' if cara == 'frente' else 'empalme'}")
+        antes = _describir(con, fila)
+        if quedan is None:
+            con.execute("UPDATE redes.nodo_enlaces SET borrado_en = now(), actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE id = %s", (actor["id"], fila["id"]))
+            repositorio.registrar(con, actor["id"], "nodo_enlace", fila["id"], "eliminar", {"conexión": [antes, None]}, proyecto_id=n["proyecto_id"])
+        else:
+            con.execute("UPDATE redes.nodo_enlaces SET " + ("olt_id = NULL, olt_puerto = NULL" if cara == "frente" else "hilo_id = NULL") + ", actualizado_en = now(), actualizado_por = %s, version = version + 1 WHERE id = %s", (actor["id"], fila["id"]))
+            repositorio.registrar(con, actor["id"], "nodo_enlace", fila["id"], "editar", {"conexión": [antes, _describir(con, con.execute("SELECT * FROM redes.nodo_enlaces WHERE id = %s", (fila["id"],)).fetchone())]}, proyecto_id=n["proyecto_id"])
+    return leer(con, actor, nodo_id=n["id"])
+
+
+def empalmar_1a1(con: Any, actor: dict[str, Any], *, nodo_id: int, odf_id: int, cable_id: int, tipo_cable_id: Any = None) -> dict[str, Any]:
+    """Splices port N of the ODF with fibre N of the cable (as many as both have): with a 48-fibre cable port 1 = blue tube / blue fibre, port 13 = orange tube / blue fibre… All or nothing:
+    if a port or a fibre already has another splice nothing changes and the conflicts are listed (a splice that is already that very one is left as it is)."""
+    n = nodo_._nodo(con, actor, nodo_id, editar=True)
+    odf = con.execute("SELECT id, puertos FROM redes.nodo_odfs WHERE id = %s AND nodo_id = %s AND borrado_en IS NULL", (int(odf_id or 0), n["id"])).fetchone()
+    if odf is None:
+        raise NoEncontrado("El ODF ya no existe en este nodo")
+    cable = con.execute("SELECT id, hilos FROM redes.cables WHERE id = %s AND borrado_en IS NULL AND (origen_id = %s OR destino_id = %s)", (int(cable_id or 0), n["id"], n["id"])).fetchone()
+    if cable is None:
+        raise DatosInvalidos({"cable": "el cable no es de este nodo"})
+    cuantos = min(odf["puertos"], con.execute("SELECT count(*) AS c FROM redes.hilos WHERE cable_id = %s AND borrado_en IS NULL", (cable["id"],)).fetchone()["c"])
+    if cuantos < 1:
+        raise DatosInvalidos({"cable": "el cable no tiene hilos"})
+    tc = tipo_cable_id
+    if tc is None:
+        f = con.execute("SELECT id FROM redes.tipos_cable WHERE clave = 'multihilo' AND borrado_en IS NULL").fetchone()
+        tc = f["id"] if f else None
+    r = conectar_rango(con, actor, nodo_id=n["id"], a={"tipo": "odf", "id": odf["id"], "puertos": f"1-{cuantos}"}, b={"tipo": "hilos", "cable_id": cable["id"], "hilos": f"1-{cuantos}"}, tipo_cable_id=tc)
+    r["resumen"]["empalmes"] = cuantos
     return r

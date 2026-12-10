@@ -72,6 +72,8 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "marcar_enlace": rack.marcar_enlace,
     "conectar_rango": rack.conectar_rango,
     "desconectar_rango": rack.desconectar_rango,
+    "quitar_cara": rack.quitar_cara,
+    "empalmar_1a1": rack.empalmar_1a1,
     "crear_acometida": acometidas.crear,                      # a new cable (2…96 fibres) from the mufa, drawn as a small card
     "acometida_mufas": acometidas.mufas_para_conectar,
     "actualizar_acometida": acometidas.actualizar,
