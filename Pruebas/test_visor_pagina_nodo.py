@@ -116,6 +116,10 @@ async def _lienzo_del_nodo(con_, admin, ids):
         await p.evaluar("window.Nodo.abrir(%d); true" % ids["n"])                      # (the node window reads it again and tells the drawing)
         await p.esperar("window.Nodo && !document.getElementById('modal-nodo').hidden", 10)
         await p.esperar(st + ".capaLineas.find('.enlace-nodo').length === 2", 10)
+        assert await p.evaluar(st + ".vistaHilos") == "sueltos" and await p.evaluar(st + ".capaLineas.find('.enlace-nodo').every((l) => l.bezier() && l.points().length === 8)") is True        # waves, not right angles
+        await p.evaluar("(() => { const s = document.getElementById('mu-hilos-vista'); s.value = 'rectos'; s.dispatchEvent(new Event('change')); return true; })()")
+        assert await p.evaluar(st + ".capaLineas.find('.enlace-nodo').every((l) => !l.bezier() && l.points().length === 8)") is True
+        await p.evaluar("(() => { const s = document.getElementById('mu-hilos-vista'); s.value = 'sueltos'; s.dispatchEvent(new Event('change')); return true; })()")
         assert await p.evaluar(st + ".capa.find('.nodo-olt')[0].find('Circle').filter((c) => c.stroke() === '#29b6f6').length") == 7        # one fibre less is free
         assert await p.errores() == []
 

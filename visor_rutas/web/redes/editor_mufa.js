@@ -2032,8 +2032,14 @@
   function lineasNodo() {
     const d = st.nodo;
     if (!d || !st.nodoPuertos) return;
+    let k = 0;
     const poli = (a, b, color) => {
       const mx = (a.x + b.x) / 2;
+      if (enOla()) {                                                       // «sueltos»: the links of the node flow as waves too (a gentle S when both ends are at about the same height)
+        const alcance = Math.max(50, Math.min(260, Math.abs(b.x - a.x) * 0.5)), onda = Math.abs(b.y - a.y) < 40 ? 10 * (k++ % 2 ? -1 : 1) : 0;
+        st.capaLineas.add(new Konva.Line({ points: [a.x, a.y, a.x + alcance, a.y - onda, b.x - alcance, b.y + onda, b.x, b.y], bezier: true, stroke: color, strokeWidth: 2.5, lineCap: "round", listening: false, name: "enlace-nodo" }));
+        return;
+      }
       st.capaLineas.add(new Konva.Line({ points: [a.x, a.y, mx, a.y, mx, b.y, b.x, b.y], stroke: color, strokeWidth: 2.5, lineJoin: "round", listening: false, name: "enlace-nodo" }));
     };
     d.enlaces.forEach((e) => {
