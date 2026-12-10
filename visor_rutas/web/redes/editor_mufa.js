@@ -37,7 +37,7 @@
     sucios: new Set(), temporal: 0, pilas: { deshacer: [], rehacer: [] },
     seleccion: [], stage: null, capa: null, capaLineas: null, puertos: new Map(), arrastre: null, quill: null,
     formulario: null, notaEditando: null, maximizado: false, colorPor: "hilo",
-    vistaHilos: leerPref("mufa-hilos") === "sueltos" ? "sueltos" : "rectos",        // how the connections are drawn: «rectos» (right-angled lines) or «sueltos» (flowing waves, like loose cables)
+    vistaHilos: leerPref("mufa-hilos") === "rectos" ? "rectos" : "sueltos",        // how the connections are drawn: «sueltos» (flowing waves, like loose cables; the default) or «rectos» (right-angled lines)
     plegados: new Set(),                                                              // buffers drawn closed («cableId:número de buffer»); remembered for each mufa
     hoverHilo: null,                                                                  // the fibre under the mouse: it and where it goes light up
   };
@@ -390,7 +390,7 @@
       }
       dibujarTubo(g, c, b, n, fibrasDelBuffer.map(([f]) => f), y, alto, plegado, barraX, circuloX, etiquetaX, izq);
       if (plegado) {
-        dibujarBufferPlegado(g, c, b, n, fibrasDelBuffer.map(([f]) => f), y, barraX, circuloX, izq);
+        dibujarBufferPlegado(g, c, b, n, fibrasDelBuffer.map(([f]) => f), y, etiquetaX, izq);
       } else {
         fibrasDelBuffer.forEach(([f, i]) => dibujarFibra(g, c, f, barraX, circuloX, y + FILA_PLEGADA + i * FILA + 4, izq));
       }
@@ -435,24 +435,13 @@
   const esClaro = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 150; };
   const CONTORNO = "#262626";
 
-  /** The tube of the buffer (rounded, with a gradient and a highlight so it looks like a real one) with its number on the cap, and the header pill beside it: «▾ Buffer 2 · 4 hilos · 1 conectados».
-   *  A click on the tube or on the pill closes / opens it. */
+  /** The header of the buffer: a horizontal pill «▾ Buffer 2 · 8 hilos» with the colour of the buffer, open or closed (there is no vertical tube any more: the fibres of an open buffer are
+   *  horizontal bars under it, each one «Hilo N»). A click on the pill closes / opens the buffer. */
   function dibujarTubo(g, c, b, n, fibras, y, alto, plegado, barraX, circuloX, etiquetaX, izq) {
-    const color = TIA[b % 12], ancho = 16, x = barraX - 3;
+    const color = TIA[b % 12];
     const conectados = fibras.filter((f) => ocupado(`h:${f.id}`)).length;
-    const tubo = new Konva.Rect({ x, y: y - 6, width: ancho, height: alto, cornerRadius: 8, name: "barra", hitStrokeWidth: 8,
-                                  fillLinearGradientStartPoint: { x: 0, y: 0 }, fillLinearGradientEndPoint: { x: ancho, y: 0 },
-                                  fillLinearGradientColorStops: [0, mezclar(color, "#ffffff", 0.55), 0.4, color, 1, mezclar(color, "#000000", 0.35)],
-                                  stroke: CONTORNO, strokeWidth: 1.3, shadowColor: "#000", shadowBlur: 4, shadowOpacity: 0.25, shadowOffsetX: 1 });
     const alternar = (e) => { e.cancelBubble = true; alternarBuffer(c, b); };
-    tubo.on("click tap", alternar);
-    tubo.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tooltip(`Clic: ${plegado ? "abrir" : "cerrar"} el buffer ${b + 1}`); });
-    tubo.on("mouseleave", () => { st.stage.container().style.cursor = ""; tooltip(null); });
-    g.add(tubo);
-    g.add(new Konva.Rect({ x: x + 3.5, y: y - 6 + 6, width: 2.5, height: Math.max(4, alto - 12), cornerRadius: 2, fill: "#ffffff", opacity: 0.4, listening: false }));      // the gloss
-    g.add(new Konva.Text({ x, y: y - 6 + 7, width: ancho, align: "center", text: String(b + 1), fontSize: 11, fontStyle: "bold", listening: false,
-                           fill: esClaro(color) ? "#111" : "#fff" }));                                                                                                       // the number on the cap
-    // the header pill, on the label side, tied to the tube
+    // the header pill, on the label side
     const largo = ANCHO_ETIQUETA - 22, px = izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaX, py = y - 6 + 3;
     const pastilla = new Konva.Group({ x: px, y: py, name: "cabecera-buffer" });
     pastilla.add(new Konva.Rect({ width: largo, height: FILA_PLEGADA - 6, cornerRadius: 10, fill: plegado ? "#e9f0ff" : "#f4f7fc", stroke: plegado ? "#6f9be0" : "#c5d0e2", strokeWidth: 1 }));
@@ -467,32 +456,25 @@
     g.add(pastilla);
   }
 
-  /** A closed buffer: the fibres of its tube peek out as a thin bundle (their own colours, outlined so a white one is seen) and end at one anchor circle, where the lines of
-   *  their connections end too. They cannot be joined from here: the buffer is opened (a click on the tube, the pill or the anchor) when a fibre has to be joined. */
-  function dibujarBufferPlegado(g, c, b, n, fibras, y, barraX, circuloX, izq) {
-    const cy = y - 6 + FILA_PLEGADA / 2;
-    const conectados = fibras.filter((f) => ocupado(`h:${f.id}`)).length;
-    const idx = b % 12;
-    const desde = izq ? barraX + 13 : barraX - 3, hasta = izq ? circuloX - 11 : circuloX + 11;
-    const visibles = fibras.slice(0, 12), paso = visibles.length > 1 ? Math.min(3, 16 / (visibles.length - 1)) : 0;
-    const alto = (visibles.length - 1) * paso + 4;                       // a flat ribbon: the fibres side by side, straight, each with its colour and a contour
-    g.add(new Konva.Rect({ x: Math.min(desde, hasta), y: cy - alto / 2 - 1.5, width: Math.abs(hasta - desde), height: alto + 3, cornerRadius: 2, fill: "#fff", stroke: CONTORNO, strokeWidth: 1, opacity: 0.9, listening: false }));
-    visibles.forEach((f, i) => {
-      const dy = (i - (visibles.length - 1) / 2) * paso;
-      g.add(new Konva.Line({ points: [desde, cy + dy, hasta, cy + dy], stroke: TIA[colorHilo(c, f.numero)], strokeWidth: Math.max(1.4, paso - 0.6), listening: false }));
-    });
-    const ancla = new Konva.Group({ x: circuloX, y: cy, name: "ancla-buffer" });
-    ancla.add(new Konva.Circle({ radius: 11, fill: conectados ? "#fff7cc" : "#fff", stroke: TIA[idx] === "#ffffff" ? CONTORNO : TIA[idx], strokeWidth: 3,
-                                 shadowColor: "#000", shadowBlur: 4, shadowOpacity: 0.2 }));
-    ancla.add(new Konva.Text({ x: -11, y: -6, width: 22, align: "center", text: String(conectados), fontSize: 11, fontStyle: "bold", fill: "#111", listening: false }));
-    ancla.on("click tap", (e) => { e.cancelBubble = true; alternarBuffer(c, b); });
-    ancla.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tooltip(`<div class="mu-tt-titulo">Buffer ${b + 1}</div><div>${n} hilos · ${conectados} conectados</div><div class="mu-tt-sec">Clic: abrir el buffer para unir un hilo</div>`); });
-    ancla.on("mouseleave", () => { st.stage.container().style.cursor = ""; tooltip(null); });
-    g.add(ancla);
-    fibras.forEach((f) => {                                              // the lines of the connections of this buffer end at its anchor
-      const clave = `h:${f.id}`;
-      registrarPuerto(clave, g, circuloX + (izq ? 11 : -11), cy, { hilo: f.id }, izq ? 1 : -1, TIA[colorHilo(c, f.numero)]);
-      registrarPuerto(`${clave}:2`, g, circuloX + (izq ? 11 : -11), cy, { hilo: f.id }, izq ? 1 : -1, TIA[colorHilo(c, f.numero)]);
+  /** A closed buffer is only its header pill («▸ Buffer 1 · 8 hilos»): no tube, no ribbon, no counter. The connections of its fibres (drawn as waves) end at the edge of the pill that faces
+   *  them, one beside the other, each with the colour of its fibre. They cannot be joined from here: the buffer is opened (a click on the pill) when a fibre has to be joined. */
+  function dibujarBufferPlegado(g, c, b, n, fibras, y, etiquetaX, izq) {
+    const largo = ANCHO_ETIQUETA - 22, px = izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaX;
+    const borde = izq ? px + largo : px, centro = y - 6 + 3 + (FILA_PLEGADA - 6) / 2;       // the edge of the pill facing the connections, and its middle
+    const conectadas = fibras.filter((f) => ocupado(`h:${f.id}`));
+    const paso = conectadas.length > 1 ? Math.min(4.5, (FILA_PLEGADA - 12) / (conectadas.length - 1)) : 0;
+    const salida = izq ? 1 : -1;
+    const marcoX = izq ? -6 + anchoMarco(c) : -14;                         // the frame of the cable is drawn over the lines: its last stretch is drawn here, over the frame, up to the pill
+    fibras.forEach((f) => {
+      const k = conectadas.indexOf(f), dy = k < 0 ? 0 : (k - (conectadas.length - 1) / 2) * paso;
+      const color = TIA[colorHilo(c, f.numero)];
+      if (k >= 0) {
+        const cola = [marcoX, centro + dy, borde, centro + dy];
+        if (color.toLowerCase() === "#ffffff") g.add(new Konva.Line({ points: cola, stroke: CONTORNO, strokeWidth: 6, opacity: 0.55, lineCap: "round", listening: false, name: "cola-ola" }));
+        g.add(new Konva.Line({ points: cola, stroke: color, strokeWidth: 3, lineCap: "round", listening: false, name: "cola-ola" }));
+      }
+      registrarPuerto(`h:${f.id}`, g, borde, centro + dy, { hilo: f.id }, salida, color);
+      registrarPuerto(`h:${f.id}:2`, g, borde, centro + dy, { hilo: f.id }, salida, color);
     });
   }
 
@@ -541,7 +523,7 @@
   function dibujarFibra(g, c, f, barraX, cx, cy, izq) {
     const idx = colorHilo(c, f.numero);
     const estado = estadoHilo(f.id);
-    const desde = izq ? barraX + 10 : barraX, hasta = izq ? cx - 8 : cx + 8;
+    const desde = izq ? ANCHO_ETIQUETA - 6 : etiquetaDe(c), hasta = izq ? cx - 8 : cx + 8;          // from the edge of the bar «Hilo N» to its circle
     const opacidad = estado === "oscura" ? 0.5 : 1;
     g.add(new Konva.Line({ points: [desde, cy, hasta, cy], stroke: CONTORNO, strokeWidth: 5.2, opacity: 0.4 * opacidad, lineCap: "round", listening: false, name: "fibra-borde" }));      // a white fibre is seen
     const tallo = new Konva.Line({ points: [desde, cy, hasta, cy], stroke: TIA[idx], strokeWidth: 3, dash: estado === "oscura" ? [4, 3] : null, opacity: opacidad, hitStrokeWidth: 8, name: "fibra" });
@@ -586,7 +568,7 @@
     circulo.on("contextmenu", (e) => { e.evt.preventDefault(); e.cancelBubble = true; seleccionar({ tipo: "hilo", id: f.id }); menuHilo(e.evt, f); });
     circulo.on("mouseenter", () => { pasarSobreHilo(f.id); tooltip(htmlFibra(c, f)); });
     circulo.on("mouseleave", () => { pasarSobreHilo(null); tooltip(null); });
-    if (!esAco(c)) cajaDestinoHilo(g, c, f, cy, izq, idx);
+    if (!esAco(c)) cajaDestinoHilo(g, c, f, cy, izq, idx, estado);
   }
 
   // ------------------------------------------------------------------ clientes: tarjetas con sus hilos
@@ -803,23 +785,22 @@
   /** 5.3: a box with the destination at the end of every fibre in use (connected here or at the
    *  other end), as in reference image 08. Double click (or the fibre selected + Enter) opens
    *  the mufa at the other end. */
-  function cajaDestinoHilo(g, c, f, cy, izq, idx) {
+  const etiquetaDe = (c) => 60;                                         // where the label column starts on the side of the cable that has its points on the left
+  /** The fibre as a horizontal bar of its own colour: «Hilo 3», and when the fibre goes somewhere («Hilo 3 · → MF Otra · sin conectar allá»), under the pill of its buffer. */
+  function cajaDestinoHilo(g, c, f, cy, izq, idx, estado) {
     const aqui = !!ocupado(`h:${f.id}`);
-    if (!aqui && !f.lejos) return;
     const navegable = ["mufa", "nodo", "odf"].includes(c.otro.tipo);
     const alla = navegable ? (f.lejos || "sin conectar allá") : c.otro.tipo === "cliente" ? "cliente" : c.otro.tipo;
-    const texto = `${izq ? "←" : "→"} ${c.otro.nombre} · ${alla}`;
-    const ancho = ANCHO_ETIQUETA - 14;
-    const caja = new Konva.Group({ x: izq ? 0 : 60, y: cy - 8, name: "destino-hilo" });
-    caja.add(new Konva.Rect({ width: ancho, height: 16, fill: aqui ? "#f3f7ff" : "#f6f7f9", stroke: navegable ? "#9db8ea" : "#cfd6e0",
-                              cornerRadius: 3 }));
-    caja.add(new Konva.Rect({ x: izq ? ancho - 5 : 0, width: 5, height: 16, fill: TIA[idx], stroke: "#333", strokeWidth: 0.5 }));
-    caja.add(new Konva.Text({ x: izq ? 4 : 8, y: 3, width: ancho - 14, text: texto, fontSize: 10.5, wrap: "none", ellipsis: true,
-                              align: izq ? "right" : "left", fill: navegable ? "#1e429f" : "#374151", fontStyle: aqui ? "normal" : "italic" }));
+    const destino = aqui || f.lejos ? `${izq ? "←" : "→"} ${c.otro.nombre} · ${alla}` : "";
+    const largo = ANCHO_ETIQUETA - 22, color = estado === "oscura" ? "#d4d7dc" : TIA[idx];
+    const caja = new Konva.Group({ x: izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaDe(c), y: cy - 8, name: "destino-hilo", opacity: estado === "oscura" ? 0.6 : 1 });
+    caja.add(new Konva.Rect({ width: largo, height: 16, cornerRadius: 8, fill: color, stroke: CONTORNO, strokeWidth: 1, name: "barra-hilo" }));
+    caja.add(new Konva.Text({ x: 9, y: 3, width: largo - 18, align: izq ? "right" : "left", fontSize: 10.5, fontStyle: "bold", wrap: "none", ellipsis: true, listening: false,
+                              fill: esClaro(color) ? "#111" : "#fff", text: `Hilo ${f.numero}${destino ? ` · ${destino}` : ""}` }));
     caja.on("click", (e) => { e.cancelBubble = true; seleccionar({ tipo: "hilo", id: f.id }); });
-    caja.on("dblclick dbltap", (e) => { e.cancelBubble = true; navegar(c.otro); });
-    caja.on("mouseenter", () => { st.stage.container().style.cursor = navegable ? "pointer" : "default";
-                                  tooltip(htmlFibra(c, f) + (navegable ? `<div class="mu-tt-sec">Doble clic: abrir ${esc(c.otro.nombre)}</div>` : "")); });
+    caja.on("dblclick dbltap", (e) => { e.cancelBubble = true; if (navegable && destino) navegar(c.otro); });
+    caja.on("mouseenter", () => { st.stage.container().style.cursor = navegable && destino ? "pointer" : "default";
+                                  tooltip(htmlFibra(c, f) + (navegable && destino ? `<div class="mu-tt-sec">Doble clic: abrir ${esc(c.otro.nombre)}</div>` : "")); });
     caja.on("mouseleave", () => { st.stage.container().style.cursor = ""; tooltip(null); });
     g.add(caja);
   }

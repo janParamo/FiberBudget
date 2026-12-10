@@ -33,7 +33,7 @@ async def _acometida(mundo_):
         # drawn as a small card (narrow, green) with a button to open it, and without the boxes of destination of the fibres
         marco = await p.evaluar("(() => { const g = window.EditorMufa._st.capa.find('.cable').find((x) => x.getAttr('obj').id === window.EditorMufa._st.cables.find((c) => c.clase === 'acometida').id); const m = g.findOne('.marco'); return [m.width(), m.stroke()]; })()")
         assert marco == [150, "#2e9d4a"]
-        assert await p.evaluar("window.EditorMufa._st.capa.find('.destino-hilo').length") == 0                    # the other cables have none either (nothing is connected)
+        assert await p.evaluar("window.EditorMufa._st.capa.find('.destino-hilo').every((g) => /^Hilo \\d+$/.test(g.findOne('Text').text()))") is True      # the bars «Hilo N» have no destination (nothing is connected)
         # a client on one of its fibres, as on any other fibre
         hilo = await p.evaluar("window.EditorMufa._st.cables.find((x) => x.clase === 'acometida').fibras[0].id")
         await p.evaluar("(%s)(%d)" % (MENU_HILO, hilo))
