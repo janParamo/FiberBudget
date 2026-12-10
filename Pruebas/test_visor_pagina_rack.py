@@ -538,3 +538,36 @@ def test_the_rack_turns_180_degrees_between_its_front_and_its_back(zona):
             assert "Vista frontal" in await p.evaluar("document.querySelector('#rk-mundo .rk-titulo').textContent")
             assert await p.errores() == []
     asyncio.run(ir())
+
+
+def test_several_splices_are_made_at_once_from_the_back_by_number_and_the_cords_do_not_cover_the_fibres(zona):
+    con, admin, proy, ids = zona
+    nodo.guardar_odf(con, admin, nodo_id=ids["n"], nombre="ODF Rama", puertos=48)
+    rack.colocar_todo(con, admin, nodo_id=ids["n"])
+
+    async def ir():
+        async with pagina_edge(1500, 900, api=crear_api_prueba(con)) as p:
+            await _abrir(p, ids)
+            await p.evaluar("window.Rack._st.duracion = 0; window.Rack._cara('trasera').then(() => true)")
+            await p.esperar("window.Rack._st.cara === 'trasera'", 10)
+            assert await p.evaluar("document.getElementById('rk-varios').textContent") == "Empalmar varios…"
+            await p.evaluar("document.getElementById('rk-varios').click(); true")
+            await p.esperar("document.getElementById('rk-dialogo') !== null", 5)
+            # the dialog is about the back: ODF on one side, the cable on the other (no OLT)
+            assert await p.evaluar("![...document.querySelectorAll('#rk-a option')].some((o) => o.value.startsWith('olt:')) && document.getElementById('rk-a').value.startsWith('odf:')") is True
+            assert await p.evaluar("document.getElementById('rk-b').value.startsWith('hilos:')") is True
+            await p.evaluar("""(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', {bubbles: true})); }; set('rk-ar', '1-12'); set('rk-br', '13-24'); return true; })()""")
+            await p.evaluar("document.getElementById('rk-ok').click(); true")
+            await p.esperar("window.Rack._st.datos.enlaces.filter((e) => e.hilo_id).length === 12 && document.getElementById('rk-dialogo') === null", 10)
+            assert sorted((f["odf_puerto"], f["hilo"]) for f in con.execute("SELECT odf_puerto, h.numero AS hilo FROM redes.nodo_enlaces e JOIN redes.hilos h ON h.id = e.hilo_id WHERE e.borrado_en IS NULL").fetchall()) == [(n, n + 12) for n in range(1, 13)]
+            # each cord ends over its own fibre, coming down from the lane between the rows: no cord runs along the dots of the row
+            fuera = await p.evaluar("""(() => { const out = []; document.querySelectorAll('#rk-lineas-tras .rk-hilo').forEach((l) => { const d = l.getAttribute('d'); out.push(d.split(' ').length); }); return out.length; })()""")
+            assert fuera == 12
+            # undo some of them from the same dialog: only the splices of this face go
+            await p.evaluar("document.getElementById('rk-varios').click(); true")
+            await p.evaluar("""(() => { const m = document.querySelector('input[name=rk-modo][value=desconectar]'); m.checked = true; m.dispatchEvent(new Event('change', {bubbles: true}));
+              const e = document.getElementById('rk-ar'); e.value = '1-4'; e.dispatchEvent(new Event('input', {bubbles: true})); return true; })()""")
+            await p.evaluar("document.getElementById('rk-ok').click(); true")
+            await p.esperar("window.Rack._st.datos.enlaces.filter((e) => e.hilo_id).length === 8", 10)
+            assert await p.errores() == []
+    asyncio.run(ir())

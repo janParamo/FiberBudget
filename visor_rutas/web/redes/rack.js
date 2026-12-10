@@ -318,7 +318,7 @@
     const d = rk.datos;
     if (!d || !r) return [];
     const COLS = 12, cab = 26, sep = 14, filas = d.cables.map((c) => Math.max(1, Math.ceil(c.fibras.length / COLS))), total = filas.reduce((s, n) => s + n, 0);
-    const P = 9, CH = Math.max(P, Math.min(15, (r.unidades * UH - 8 - d.cables.length * (cab + sep)) / Math.max(1, total)));
+    const P = 9, CH = Math.max(16, Math.min(18, (r.unidades * UH - 8 - d.cables.length * (cab + sep)) / Math.max(1, total)))          // rows tall enough for a lane between them;
     const altos = d.cables.map((c, i) => cab + filas[i] * CH + 4 + sep), suma = altos.reduce((s, n) => s + n, 0), alto = r.unidades * UH;
     const tope = Math.max(0, ...r.equipos.map((e) => e.rack_u + e.alto_u - 1));                         // the blocks start at the height of the highest equipment (the cords stay short) and never leave the rack
     let y = Math.max(MARGEN + 18, Math.min(tope ? yDeU(r, tope, 1) : MARGEN + alto - suma, MARGEN + alto - suma));
@@ -371,7 +371,8 @@
         return;
       }
       const caja = x.hilo_id ? porCable.get(x.cable_id) : null, ph = caja ? centroHilo(caja, x.hilo_numero) : null;
-      if (ed && ph) salida.push({ id: x.id, a: centroPuertoTras(r, ed, x.odf_puerto), b: ph, ea: caja_de(r, ed), color: tuboDe(x.hilo_numero).hilo_hex, parte: "empalme" });
+      const i = caja ? caja.cable.fibras.findIndex((f) => f.numero === x.hilo_numero) : -1, gy = i < 0 ? null : caja.y + caja.g.y0 + Math.floor(i / caja.g.columnas) * caja.g.ch + 0.8 + (i % caja.g.columnas % 3) * 1.3;   // the lane over its row: the cord comes down to its fibre from there, never across the other fibres
+      if (ed && ph) salida.push({ id: x.id, a: centroPuertoTras(r, ed, x.odf_puerto), b: ph, gy, ea: caja_de(r, ed), color: tuboDe(x.hilo_numero).hilo_hex, parte: "empalme" });
     });
     return salida;
   }
@@ -395,7 +396,8 @@
     if (sg.eb) {
       const sb = salida(sg.b, sg.eb, sg.id + 1);
       pts.push({ x: lx, y: sb.y }, { x: sg.b.x, y: sb.y }, sg.b);
-    } else pts.push({ x: lx, y: sg.b.y }, sg.b);
+    } else if (sg.gy != null) pts.push({ x: lx, y: sg.gy }, { x: sg.b.x, y: sg.gy }, sg.b);
+    else pts.push({ x: lx, y: sg.b.y }, sg.b);
     return redondeada(pts);
   }
 
@@ -507,6 +509,7 @@
     $("rk-cara-frente").setAttribute("aria-pressed", String(rk.cara === "frente")); $("rk-cara-trasera").setAttribute("aria-pressed", String(rk.cara === "trasera"));
     $("rk-empalmar").hidden = !(puedeEditar() && rk.cara === "trasera");
     $("rk-empalmar").disabled = rk.animando;
+    $("rk-varios").textContent = rk.cara === "trasera" ? "Empalmar varios…" : "Conectar varios…";
   }
 
   function aplicarVista() {
@@ -983,9 +986,9 @@
     }
     return n;
   }
-  const opcionesLado = () => {
-    const d = rk.datos, eq = todosLosEquipos().map((e) => `<option value="${e.tipo}:${e.id}">${e.tipo.toUpperCase()} · ${esc(e.nombre)} (${e.puertos})</option>`);
-    return eq.join("") + d.cables.map((c) => `<option value="hilos:${c.id}">Cable · ${esc(c.nombre)} (${c.fibras.length} hilos)</option>`).join("");
+  const opcionesLado = (soloCara = null) => {
+    const d = rk.datos, eq = todosLosEquipos().filter((e) => !soloCara || (soloCara === "trasera" ? e.tipo === "odf" : true)).map((e) => `<option value="${e.tipo}:${e.id}">${e.tipo.toUpperCase()} · ${esc(e.nombre)} (${e.puertos})</option>`);
+    return eq.join("") + (soloCara === "frente" ? "" : d.cables.map((c) => `<option value="hilos:${c.id}">Cable · ${esc(c.nombre)} (${c.fibras.length} hilos)</option>`).join(""));
   };
   const ladoDe = (valor, rango) => { const [tipo, id] = valor.split(":"); return tipo === "hilos" ? { tipo, cable_id: Number(id), hilos: rango } : { tipo, id: Number(id), puertos: rango }; };
 
@@ -994,17 +997,21 @@
     cerrarVarios();
     const d = document.createElement("div");
     d.id = "rk-dialogo"; d.className = "rk-dialogo"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Conectar varios");
-    d.innerHTML = `<form><h3>Conectar o desconectar varios</h3>
+    d.innerHTML = `<form><h3>${tras() ? "Empalmar o quitar varios empalmes" : "Conectar o desconectar varios patch cords"}</h3>
+      <p class="nota">${tras() ? "Puerto del ODF ↔ hilo del cable, en continuidad: «1-12» con «1-12» empalma el 1 con el 1, el 2 con el 2… (también «1-12» con «13-24», o «1,3,5-8»)." : "Puerto de la OLT ↔ puerto del ODF, en continuidad: «1-8» con «1-8» une el 1 con el 1, el 2 con el 2…"}</p>
       <div class="rk-modo"><label><input type="radio" name="rk-modo" value="conectar" checked> Conectar</label><label><input type="radio" name="rk-modo" value="desconectar"> Desconectar</label></div>
-      <div class="rk-lados"><fieldset><legend>Lado A</legend><select id="rk-a" aria-label="Lado A">${opcionesLado()}</select><input id="rk-ar" type="text" placeholder="1-12" aria-label="Puertos o hilos del lado A" autocomplete="off"></fieldset>
-        <fieldset id="rk-lado-b"><legend>Lado B</legend><select id="rk-b" aria-label="Lado B">${opcionesLado()}</select><input id="rk-br" type="text" placeholder="1-12" aria-label="Puertos o hilos del lado B" autocomplete="off"></fieldset></div>
+      <div class="rk-lados"><fieldset><legend>Lado A</legend><select id="rk-a" aria-label="Lado A">${opcionesLado(rk.cara)}</select><input id="rk-ar" type="text" placeholder="1-12" aria-label="Puertos o hilos del lado A" autocomplete="off"></fieldset>
+        <fieldset id="rk-lado-b"><legend>Lado B</legend><select id="rk-b" aria-label="Lado B">${opcionesLado(rk.cara)}</select><input id="rk-br" type="text" placeholder="1-12" aria-label="Puertos o hilos del lado B" autocomplete="off"></fieldset></div>
       <label class="rk-cable-sel" id="rk-lado-cable">Cable <select id="rk-tc"><option value="">Automático</option>${rk.datos.tipos_cable.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}</select></label>
       <p id="rk-cuenta" class="nota"></p><p id="rk-error" class="rk-error" role="alert"></p>
       <div class="rk-acciones"><button type="submit" class="btn btn-primario" id="rk-ok">Conectar</button><button type="button" class="btn" id="rk-cancelar">Cancelar</button></div></form>`;
     $("rk-lienzo").parentNode.appendChild(d);
     const a = $("rk-a"), b = $("rk-b");
     if (b.options.length > 1) b.selectedIndex = b.options.length - 1;
-    if (rk.sel && rk.sel.tipo !== "conexion") a.value = `${rk.sel.tipo}:${rk.sel.id}`;
+    const elegidoOdf = rk.sel && rk.sel.tipo === "odf" && [...a.options].some((o) => o.value === `odf:${rk.sel.id}`);
+    if (tras()) { const o = [...a.options].find((x) => x.value.startsWith("odf:")); a.value = elegidoOdf ? `odf:${rk.sel.id}` : o ? o.value : a.value; const c = [...b.options].find((x) => x.value.startsWith("hilos:")); if (c) b.value = c.value; }       // behind: ODF ↔ cable
+    else if (rk.sel && rk.sel.tipo !== "conexion" && [...a.options].some((o) => o.value === `${rk.sel.tipo}:${rk.sel.id}`)) a.value = `${rk.sel.tipo}:${rk.sel.id}`;
+    else { const o = [...a.options].find((x) => x.value.startsWith("olt:")), q = [...b.options].find((x) => x.value.startsWith("odf:")); if (o) a.value = o.value; if (q) b.value = q.value; }
     const modo = () => d.querySelector('input[name="rk-modo"]:checked').value;
     const actualizar = () => {
       const desc = modo() === "desconectar", na = contarRango($("rk-ar").value), nb = contarRango($("rk-br").value);
@@ -1019,7 +1026,16 @@
       ev.preventDefault();
       const desc = modo() === "desconectar";
       $("rk-error").textContent = "";
-      const r = desc ? await Redes.llamar("desconectar_rango", { nodo_id: rk.nodoId, lado: ladoDe(a.value, $("rk-ar").value) })
+      let r;
+      if (desc && a.value.startsWith("odf:")) {                                                          // an ODF port has two faces: only the one that is shown goes
+        const [, odfId] = a.value.split(":"), quitados = [];
+        let ultimo = null;
+        for (const parte of $("rk-ar").value.replace(/\s+a\s+/g, "-").split(/[,;\s]+/).filter(Boolean)) {
+          const m = /^(\d+)(?:-(\d+))?$/.exec(parte), i0 = Number(m[1]), i1 = m[2] ? Number(m[2]) : i0;
+          for (let n = Math.min(i0, i1); n <= Math.max(i0, i1); n++) { const x = await Redes.llamar("quitar_cara", { nodo_id: rk.nodoId, odf_id: Number(odfId), puerto: n, cara: tras() ? "trasera" : "frente" }); if (x.ok) { ultimo = x; quitados.push(n); } }
+        }
+        r = ultimo ? { ...ultimo, resumen: { quitados: quitados.length } } : { ok: false, error: tras() ? "Esos puertos no tienen empalme" : "Esos puertos no tienen patch cord" };
+      } else r = desc ? await Redes.llamar("desconectar_rango", { nodo_id: rk.nodoId, lado: ladoDe(a.value, $("rk-ar").value) })
         : await Redes.llamar("conectar_rango", { nodo_id: rk.nodoId, a: ladoDe(a.value, $("rk-ar").value), b: ladoDe(b.value, $("rk-br").value), tipo_cable_id: $("rk-tc").value ? Number($("rk-tc").value) : cableParaConectar(a.value.startsWith("hilos") || b.value.startsWith("hilos")) });
       if (!r.ok) { $("rk-error").textContent = errores(r); return; }
       aplicar(r, true);

@@ -291,7 +291,8 @@
   const izqDe = (c) => (c.lado === "entrada") !== !!c.espejo;
   const ANCHO_ACO = 150;
   const esAco = (c) => c.clase === "acometida";
-  const anchoMarco = (c) => (esAco(c) ? ANCHO_ACO : ANCHO_ETIQUETA + 74);
+  const ACORTE = 22;                                                      // the stretch between the numbered circle and the bar «Hilo N» is half as long: the cable is that much narrower
+  const anchoMarco = (c) => (esAco(c) ? ANCHO_ACO : ANCHO_ETIQUETA + 74 - ACORTE);
 
   /** The button of a cable box that passes its connection points to the other side. */
   function botonEspejo(g, c, derecha) {
@@ -334,8 +335,8 @@
     const alto = altoCable(c);
     const aco = esAco(c);                                               // an acometida: a small card with its fibres, like a client with several fibres
     const barraX = aco ? (izq ? 70 : 46) : (izq ? ANCHO_ETIQUETA : 46);
-    const circuloX = aco ? (izq ? 110 : 8) : (izq ? ANCHO_ETIQUETA + 10 + 30 : 8);
-    const etiquetaX = izq ? 0 : 60;
+    const circuloX = aco ? (izq ? 110 : 8) : (izq ? ANCHO_ETIQUETA + 10 + 30 - ACORTE : 8);
+    const etiquetaX = izq ? 0 : aco ? 60 : 60 - ACORTE;
     g.add(new Konva.Rect({ x: izq ? -6 : -14, y: -6, width: anchoMarco(c), height: alto + 6, fill: aco ? "#f3fbf5" : "#fff", stroke: aco ? "#2e9d4a" : "#cfd6e0",
                            strokeWidth: aco ? 1.6 : 1, cornerRadius: 6, shadowColor: "#000", shadowOpacity: 0.08, shadowBlur: 6, name: "marco" }));
     if (aco) cabeceraAcometida(g, c, izq);
@@ -462,7 +463,7 @@
     const largo = ANCHO_ETIQUETA - 22, px = izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaX;
     const borde = izq ? px + largo : px, centro = y - 6 + 3 + (FILA_PLEGADA - 6) / 2;       // the edge of the pill facing the connections, and its middle
     const conectadas = fibras.filter((f) => ocupado(`h:${f.id}`));
-    const paso = conectadas.length > 1 ? Math.min(4.5, (FILA_PLEGADA - 12) / (conectadas.length - 1)) : 0;
+    const paso = conectadas.length > 1 ? Math.min(8, (FILA_PLEGADA - 8) / (conectadas.length - 1)) : 0;
     const salida = izq ? 1 : -1;
     const marcoX = izq ? -6 + anchoMarco(c) : -14;                         // the frame of the cable is drawn over the lines: its last stretch is drawn here, over the frame, up to the pill
     fibras.forEach((f) => {
@@ -551,7 +552,7 @@
     eventosPuerto(circulo, clave);
     if (st.conexiones.size && [...st.conexiones.values()].filter((x) => x.a.hilo === f.id || x.b.hilo === f.id).length >= 2) {
       // a tapped fibre (sangría): the same fibre has its second end on the other side of the cable box, with its own circle and number
-      const ox = izq ? -6 : ANCHO_ETIQUETA + 60, clave2 = `${clave}:2`;
+      const ox = izq ? -6 : ANCHO_ETIQUETA + 60 - ACORTE, clave2 = `${clave}:2`;
       circulo.stroke("#e11d1d"); circulo.strokeWidth(3);
       g.add(new Konva.Line({ points: izq ? [ox, cy, desde - 4, cy] : [ox, cy, desde + 4, cy], stroke: "#e11d1d", strokeWidth: 1.5, dash: [3, 3], listening: false }));
       const segundo = new Konva.Circle({ x: ox, y: cy, radius: 8, fill: TIA[idx], stroke: "#e11d1d", strokeWidth: 3, name: "puerto" });
@@ -785,7 +786,7 @@
   /** 5.3: a box with the destination at the end of every fibre in use (connected here or at the
    *  other end), as in reference image 08. Double click (or the fibre selected + Enter) opens
    *  the mufa at the other end. */
-  const etiquetaDe = (c) => 60;                                         // where the label column starts on the side of the cable that has its points on the left
+  const etiquetaDe = (c) => (esAco(c) ? 60 : 60 - ACORTE);                                         // where the label column starts on the side of the cable that has its points on the left
   /** The fibre as a horizontal bar of its own colour: «Hilo 3», and when the fibre goes somewhere («Hilo 3 · → MF Otra · sin conectar allá»), under the pill of its buffer. */
   function cajaDestinoHilo(g, c, f, cy, izq, idx, estado) {
     const aqui = !!ocupado(`h:${f.id}`);
@@ -903,7 +904,8 @@
   /** «Sueltos»: the connection as a flowing wave (a Bézier curve that leaves each port in the direction it faces), like a loose cable, instead of the right-angled path. */
   function rutaOla(p1, p2, carril = 0) {
     const alcance = Math.max(70, Math.min(280, Math.abs(p2.x - p1.x) * 0.55)) + Math.abs(carril) * 5;
-    return [p1.x, p1.y, p1.x + p1.salida * alcance, p1.y, p2.x + p2.salida * alcance, p2.y, p2.x, p2.y];
+    const casiRecta = Math.abs(p2.y - p1.y) < 40, onda = casiRecta ? 12 * (carril % 2 ? -1 : 1) : 0;         // at almost the same height a straight line would be drawn: it is bent into a gentle S so it still looks like a wave
+    return [p1.x, p1.y, p1.x + p1.salida * alcance, p1.y - onda, p2.x + p2.salida * alcance, p2.y + onda, p2.x, p2.y];
   }
   const enOla = () => st.vistaHilos === "sueltos";
 
@@ -927,7 +929,7 @@
     const p = st.puertos.get(clave);
     if (!p) return null;
     const izq = p.salida === 1;                                  // cable that arrives: its port faces right; the frame ends at -6 on the left
-    return { x: p.grupo.x() + (izq ? -6 : ANCHO_ETIQUETA + 60), y: p.grupo.y() + p.dy, salida: izq ? -1 : 1 };
+    return { x: p.grupo.x() + (izq ? -6 : ANCHO_ETIQUETA + 60 - ACORTE), y: p.grupo.y() + p.dy, salida: izq ? -1 : 1 };
   }
 
   function dibujarConexiones() {
