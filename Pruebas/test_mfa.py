@@ -259,3 +259,18 @@ def test_limitar_applies_per_user_and_per_ip():
     with pytest.raises(mfa.DemasiadasPeticiones):
         mfa.limitar(7, "10.0.0.2", "verificar")                                              # same user from another IP: still limited
     mfa.limitar(8, "10.0.0.2", "verificar")
+
+
+def test_the_clock_tolerance_is_one_interval_and_can_be_widened_with_mfa_ventana(monkeypatch):
+    import pyotp
+    secreto = pyotp.random_base32()
+    ahora = 1_800_000_000.0
+    codigo_de_hace_un_minuto = pyotp.TOTP(secreto).at(ahora - 60)
+    monkeypatch.delenv("MFA_VENTANA", raising=False)
+    assert mfa.ventana() == 1 and mfa._paso_valido(secreto, codigo_de_hace_un_minuto, None, ahora) is None        # a minute behind: refused
+    monkeypatch.setenv("MFA_VENTANA", "2")
+    assert mfa.ventana() == 2 and mfa._paso_valido(secreto, codigo_de_hace_un_minuto, None, ahora) is not None     # ±60 s: accepted
+    monkeypatch.setenv("MFA_VENTANA", "99")
+    assert mfa.ventana() == 4
+    monkeypatch.setenv("MFA_VENTANA", "x")
+    assert mfa.ventana() == 1

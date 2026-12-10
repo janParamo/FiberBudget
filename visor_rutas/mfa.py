@@ -30,7 +30,7 @@ log = logging.getLogger("mfa")
 
 EMISOR = "FiberBudget IDEAY"
 INTERVALO_S = 30
-VENTANA = 1                           # intervals before and after the current one that are still accepted
+VENTANA = 1                           # intervals before and after the current one that are still accepted (MFA_VENTANA in .env raises it: 2 = about ±60 s of clock drift)
 DIGITOS = 6
 CODIGOS_RECUPERACION = 10
 ROLES_OBLIGADOS_POR_DEFECTO = "super_administrador,administrador,editor"
@@ -64,6 +64,14 @@ class DemasiadasPeticiones(SinPermiso):
 def habilitado() -> bool:
     """MFA_HABILITADO (1/0, default 1). Read on every call: the emergency switch and the tests change it."""
     return os.getenv("MFA_HABILITADO", "1").strip().lower() not in ("0", "false", "no", "off", "")
+
+
+def ventana() -> int:
+    """Intervals of 30 s accepted before and after the current one: MFA_VENTANA (0 to 4), default VENTANA. A temporary help while a server clock is out of sync."""
+    try:
+        return max(0, min(4, int(os.getenv("MFA_VENTANA", VENTANA))))
+    except ValueError:
+        return VENTANA
 
 
 def roles_obligados() -> set[str]:
@@ -211,7 +219,7 @@ def _paso_valido(secreto: str, codigo: str, ultimo: int | None, ahora: float | N
     totp = pyotp.TOTP(secreto, digits=DIGITOS, interval=INTERVALO_S)
     actual = _paso_actual(ahora)
     encontrado: int | None = None
-    for paso in range(actual - VENTANA, actual + VENTANA + 1):
+    for paso in range(actual - ventana(), actual + ventana() + 1):
         if hmac.compare_digest(totp.at(paso * INTERVALO_S), codigo) and (ultimo is None or paso > ultimo):
             encontrado = paso if encontrado is None else max(encontrado, paso)
     return encontrado
