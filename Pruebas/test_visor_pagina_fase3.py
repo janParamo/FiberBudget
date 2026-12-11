@@ -32,7 +32,7 @@ def mundo(base_redes, con_redes):
 
 
 async def _filas(p):
-    return await p.evaluar("[...document.querySelectorAll('#lg-filas .lg-fila[data-ext]')].map(f => ({k: f.dataset.ml, texto: f.innerText.trim().replace(/\\s+/g, ' '), vacia: f.classList.contains('vacia')}))")
+    return await p.evaluar("[...document.querySelectorAll('#lg-filas .lg-fila[data-ext]')].map(f => ({k: f.dataset.ml, texto: f.innerText.replace('\\uD83D\\uDCCD Clientes', '').trim().replace(/\\s+/g, ' '), vacia: f.classList.contains('vacia')}))")
 
 
 async def _menu(p, fila, texto):
@@ -108,7 +108,7 @@ async def _recorrido_dueno(mundo, tmp_path):
         # ---- carpetas: la raíz, una carpeta y una subcarpeta (clic derecho)
         assert [f["texto"] for f in await _filas(p)] == ["▾ Mis lugares"]
         items = await _menu(p, "r", "Nueva carpeta")
-        assert [i[0] for i in items] == ["Nueva carpeta", "Importar KMZ…", "Encuadrar todo"]
+        assert [i[0] for i in items] == ["Nueva carpeta", "Importar KMZ…", "Encuadrar todo", "Generar coordenadas de clientes"]
         await _texto_pedido(p, "Visita Nandaime")
         await _esperar_carga(p, 1, 0)
         visita = consulta("SELECT id FROM redes.lugares_carpetas")[0]["id"]

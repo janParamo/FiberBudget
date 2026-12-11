@@ -289,7 +289,8 @@
     st.stage = new Konva.Stage({ container: $("lz-konva"), width: caja.clientWidth || 800, height: caja.clientHeight || 500, draggable: true, dragDistance: 4, dragButtons: [0, 1] });
     st.capaLineas = new Konva.Layer();
     st.capaCajas = new Konva.Layer();
-    st.stage.add(st.capaLineas, st.capaCajas);
+    st.capaArrastre = new Konva.Layer();                           // the box that is being dragged lives here alone, so each frame redraws one box and not the whole schema
+    st.stage.add(st.capaLineas, st.capaCajas, st.capaArrastre);
     st.stage.on("wheel", (e) => {                                  // as in Visio: the wheel scrolls, Ctrl + wheel zooms
       e.evt.preventDefault();
       if (e.evt.ctrlKey) {
@@ -324,7 +325,15 @@
     caja.style.setProperty("--lz-x", `${st.stage.x()}px`);
     caja.style.setProperty("--lz-y", `${st.stage.y()}px`);
     $("lz-zoom").textContent = `${k >= 0.1 ? Math.round(k * 100) : (k * 100).toFixed(1)} %`;
-    minimapa();
+    minimapaSuave();
+  }
+
+  /** The overview is redrawn at most every 80 ms while the view or a box moves (a big schema made every frame slow); the last position is always drawn. */
+  let miniUltimo = 0, miniPendiente = 0;
+  function minimapaSuave() {
+    const ahora = performance.now();
+    if (ahora - miniUltimo >= 80) { miniUltimo = ahora; minimapa(); return; }
+    if (!miniPendiente) miniPendiente = setTimeout(() => { miniPendiente = 0; miniUltimo = performance.now(); minimapa(); }, 80);
   }
 
   /** The overview: the whole schema small (boxes, cables) and the part that is on screen as a frame. A click or a drag over it goes there. */
@@ -561,7 +570,8 @@
     // A white card with the strip of its kind and its symbol (closure, splitter, terminal box, coil, node, ODF); a node is a pill, an ODF has square corners.
     const color = colorDe(e), radio = e.tipo === "nodo" ? ALTO / 2 : e.tipo === "odf" ? 3 : 10, cables = st.cables.filter((c) => c.origen_id === e.id || c.destino_id === e.id).length;
     g.setAttr("colorBase", color);
-    g.add(new Konva.Rect({ width: ANCHO, height: ALTO, cornerRadius: radio, fill: "#fff", stroke: color, strokeWidth: 1.5, shadowColor: "#101828", shadowBlur: 10, shadowOpacity: 0.2, shadowOffsetY: 3, name: "marco" }));
+    g.add(new Konva.Rect({ x: 0, y: 3, width: ANCHO, height: ALTO, cornerRadius: radio, fill: "rgba(16,24,40,.16)", listening: false, name: "sombra" }));      // a flat shadow: a blurred one (shadowBlur) is very slow when hundreds of boxes are redrawn
+    g.add(new Konva.Rect({ width: ANCHO, height: ALTO, cornerRadius: radio, fill: "#fff", stroke: color, strokeWidth: 1.5, shadowColor: "#1f6feb", shadowBlur: 0, shadowOpacity: 0, name: "marco" }));
     g.add(new Konva.Rect({ x: 0.75, y: 0.75, width: FRANJA, height: ALTO - 1.5, cornerRadius: [radio, 0, 0, radio], fill: color, listening: false }));
     g.add(new Konva.Path({ x: (FRANJA - 20) / 2 + (e.tipo === "nodo" ? 3 : 1), y: (ALTO - 20) / 2, scaleX: 20 / 24, scaleY: 20 / 24, data: simboloDe(e), stroke: "#fff", strokeWidth: 1.9, lineCap: "round", lineJoin: "round", listening: false }));
     if (e.tipo !== "mufa") g.add(new Konva.Text({ x: 0, y: -15, width: ANCHO, text: "⚡ Fuente de la red", fontSize: 10, fontStyle: "bold", fill: "#b45309", align: "center", listening: false }));
@@ -574,6 +584,7 @@
     g.on("dragstart", () => {
       tip(null); recordar();
       st.arrastre = st.multi.size > 1 && st.multi.has(e.id) ? { x: g.x(), y: g.y(), otros: [...st.multi].filter((id) => id !== e.id).map((id) => ({ id, ...st.pos.get(id) })) } : null;
+      if (!st.arrastre) g.moveTo(st.capaArrastre);                         // alone on its own layer while it moves
     });
     g.on("dragmove", () => {
       st.pos.set(e.id, { x: g.x(), y: g.y() }); moverLineas(e.id);
@@ -584,6 +595,7 @@
       programarVista();
     });
     g.on("dragend", () => {
+      if (g.getLayer() === st.capaArrastre) { g.moveTo(st.capaCajas); st.capaArrastre.batchDraw(); st.capaCajas.batchDraw(); }
       st.pos.set(e.id, { x: g.x(), y: g.y() });
       [e.id, ...(st.arrastre ? st.arrastre.otros.map((o) => o.id) : [])].forEach((id) => { st.pos.set(id, redondear(st.pos.get(id))); st.pendientes.add(id); st.quitar.delete(id); });
       st.arrastre = null;
@@ -635,7 +647,7 @@
       const sel = (st.seleccion && st.seleccion.tipo === "caja" && st.seleccion.id === id) || st.multi.has(id);
       const origen = st.modo === "cable" && st.origen === id;
       marco.stroke(origen ? "#00c853" : sel ? "#1f6feb" : g.getAttr("colorBase")); marco.strokeWidth(origen || sel ? 3.5 : 1.5);
-      marco.shadowColor(sel ? "#1f6feb" : "#101828"); marco.shadowOpacity(sel ? 0.45 : 0.2);
+      marco.shadowBlur(sel ? 12 : 0); marco.shadowOpacity(sel ? 0.45 : 0);                // only the chosen ones have the (costly) glow
     });
     st.lineas.forEach((l, id) => {
       const sel = st.seleccion && st.seleccion.tipo === "cable" && st.seleccion.id === id;

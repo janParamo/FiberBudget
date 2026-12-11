@@ -583,6 +583,30 @@
     else if (!g.cancelado) aviso(g.error, "error"); else aviso("");
   }
 
+  const ROLES_SUBIR = ["super_administrador", "administrador", "editor"];
+  const puedeGenerarCoordenadas = () => ROLES_SUBIR.includes(window.Redes && window.Redes.rol);
+
+  // Scans the KMZ in force and leaves «COORDENADA CLIENTES» (one folder per city) in Mis lugares; the same happens by itself after each KMZ upload.
+  async function generarCoordenadas() {
+    if (ml.generando) return;
+    ml.generando = true;
+    aviso("Escaneando el KMZ para ubicar a los clientes… (puede tardar unos segundos)", "cargando");
+    try {
+      const r = await llamar("sincronizar_coordenadas_clientes", {});
+      if (!r.ok) { aviso(r.error, "error"); return; }
+      aplicarArbol(r);
+      ml.abiertas.add("r");
+      ml.abiertas.add(r.carpeta_id);
+      guardarAbiertas();
+      ml.seleccion = { t: "c", id: r.carpeta_id };
+      window.Lugares.refrescar();
+      const s = r.resumen || {};
+      aviso(`Coordenadas de clientes: ${s.puntos || 0} puntos en ${s.ciudades || 0} ciudades` + (s.revisar ? ` · ${s.revisar} por revisar` : ""), "ok");
+    } finally {
+      ml.generando = false;
+    }
+  }
+
   function importarKmz(destinoId) {
     const entrada = $("ml-archivo");
     entrada.onchange = () => {
@@ -670,7 +694,7 @@
     if (f.k === "r" || f.k === "s") {
       const abierta = ml.abiertas.has(f.k), clave = f.k, n = ml.cuentas.get(clave) || 0;
       return `<div class="lg-fila ext ml raiz${sel}" ${base}><span class="lg-flecha" data-ml-flecha="${clave}">${abierta ? "▾" : "▸"}</span>${casilla(estadoCasilla(clave), clave)}
-        ${ICONO_CARPETA}<span class="lg-nombre"><b>${f.k === "r" ? "Mis lugares" : "Compartidas conmigo"}</b></span><span class="lg-cuenta">${n || ""}</span></div>`;
+        ${ICONO_CARPETA}<span class="lg-nombre"><b>${f.k === "r" ? "Mis lugares" : "Compartidas conmigo"}</b></span>${f.k === "r" && puedeGenerarCoordenadas() ? `<button type="button" class="ml-coord-btn" data-ml-coord title="Escanear el KMZ y generar las coordenadas de los clientes por ciudad">📍 Clientes</button>` : ""}<span class="lg-cuenta">${n || ""}</span></div>`;
     }
     const [t, idTexto] = f.k.split(":"), id = Number(idTexto);
     if (t === "c") {
@@ -706,6 +730,7 @@
   function alClic(e) {
     const clave = claveDe(e.target);
     if (!clave) return;
+    if (e.target.closest("[data-ml-coord]")) { generarCoordenadas(); return; }
     const flecha = e.target.closest("[data-ml-flecha]");
     if (flecha) {
       const v = flecha.dataset.mlFlecha, id = /^\d+$/.test(v) ? Number(v) : v;
@@ -739,6 +764,7 @@
     const m = [];
     if (clave.t === "r") {
       m.push(["Nueva carpeta", () => nuevaCarpeta(null)], ["Importar KMZ…", () => importarKmz(null)], ["Encuadrar todo", () => encuadrar("r")]);
+      if (puedeGenerarCoordenadas()) m.push(null, ["Generar coordenadas de clientes", generarCoordenadas, "Escanea el KMZ y crea la carpeta COORDENADA CLIENTES, una subcarpeta por ciudad"]);
     } else if (clave.t === "s") {
       m.push(["Encuadrar todo", () => encuadrar("s")]);
     } else if (clave.t === "c") {

@@ -22,6 +22,8 @@ body.editando-red .barra-herramientas { display: none; }
 /* ---------------------------------------------------------------- filas del árbol */
 .lg-fila.ml { cursor: default; }
 .lg-fila.ml.raiz { background: var(--fondo-suave); border-top: 1px solid var(--borde); }
+.ml-coord-btn { flex: none; margin-left: auto; margin-right: 6px; padding: 1px 8px; font-size: 11px; line-height: 16px; border: 1px solid var(--borde); border-radius: 10px; background: var(--fondo, #fff); color: inherit; cursor: pointer; }
+.ml-coord-btn:hover { border-color: var(--primario); color: var(--primario); }
 .lg-fila.ml .ml-ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 16px; }
 .lg-fila.ml .ml-ico svg { display: block; max-height: 16px; }
 .lg-fila.ml.vacia .lg-nombre { color: #8d93a0; }

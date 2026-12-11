@@ -107,8 +107,12 @@ async def _recorrido(zona):
         exp = await p_.evaluar("window.__exp")
         assert exp[0].startswith("General - ") and "Jalapa" in exp[0] and exp[1:] == ["data:image/png;base64,", "pdf"]
         await asyncio.sleep(1.5)                                                                     # (what undo / redo left to save is saved)
+        # while a single box is dragged it is alone on its own layer (one box redrawn per frame, not the whole schema); it goes back to the boxes when dropped
+        await p_.evaluar("window.Esquema._st.multi.clear(); window.Esquema._st.cajas.get(%d).fire('dragstart'); true" % ids["m2"])
+        assert await p_.evaluar("window.Esquema._st.cajas.get(%d).getLayer() === window.Esquema._st.capaArrastre" % ids["m2"]) is True
         # moving a box saves its new place
         await p_.evaluar("(() => { const g = window.Esquema._st.cajas.get(%d); g.x(900); g.y(300); g.fire('dragend'); return true; })()" % ids["m2"])
+        assert await p_.evaluar("window.Esquema._st.cajas.get(%d).getLayer() === window.Esquema._st.capaCajas" % ids["m2"]) is True
         await p_.esperar("document.getElementById('lz-estado').textContent.includes('Guardado')", 10)
         assert _consulta(con, "SELECT x, y FROM redes.lienzo_elementos WHERE elemento_id = %s", ids["m2"]) == [{"x": 900.0, "y": 300.0}]
         # connect two boxes with a new cable

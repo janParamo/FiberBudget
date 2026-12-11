@@ -89,7 +89,10 @@ def subir_kmz(con: Any, actor: dict[str, Any], *, subida_id: str, nombre: str = 
         nombre_subido, crudo = subidas.almacen.tomar(subida_id, actor.get("id"))
     except subidas.ErrorSubida as exc:
         raise DatosInvalidos({"archivo": str(exc)}) from None
-    return instalar_kmz(crudo, nombre or nombre_subido, actor)
+    instalado = instalar_kmz(crudo, nombre or nombre_subido, actor)
+    from visor_rutas.redes import coordenadas_clientes_lugares      # the coordinates of the clients follow the new network by themselves
+    coordenadas_clientes_lugares.refrescar_tras_kmz(con, actor)
+    return instalado
 
 
 def instalar_kmz(crudo: bytes, nombre: str, actor: dict[str, Any]) -> dict[str, Any]:

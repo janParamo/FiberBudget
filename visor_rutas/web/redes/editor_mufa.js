@@ -398,7 +398,7 @@
       y += alto + SEPARA_BUFFER;
     }
     g.on("dragstart", () => antesDeCambiar());
-    g.on("dragmove", () => { c.x = g.x(); c.y = g.y(); dibujarConexiones(); });
+    g.on("dragmove", () => { c.x = g.x(); c.y = g.y(); programarConexiones(); });
     g.on("dragend", () => { c.movido = true; actualizarBarra(); setTimeout(dibujar, 0); });   // the clients without a place of their own go with the cable
     g.on("click", (e) => { if (e.target.name() !== "puerto") seleccionar({ tipo: "cable", id: c.id }, e.evt.ctrlKey); });
     // the cable tooltip (5.1): only over its title (not over the frame or the bars, where the pointer goes to choose a fibre), and after a short pause
@@ -701,7 +701,7 @@
             tarjeta.position({ x: cx - ancho / 2, y: p0.y - 18 });
           }
         }
-        dibujarConexiones();
+        programarConexiones();
       });
       tarjeta.on("dragend", (e) => {
         e.cancelBubble = true;
@@ -860,7 +860,7 @@
     const tipo = tabla === "splitters" ? "splitter" : "conector";
     g.setAttr("obj", { tipo, id: o.id });
     g.on("dragstart", () => antesDeCambiar());
-    g.on("dragmove", () => { o.x = g.x(); o.y = g.y(); dibujarConexiones(); });
+    g.on("dragmove", () => { o.x = g.x(); o.y = g.y(); programarConexiones(); });
     g.on("dragend", () => { st.sucios.add(`${tabla}:${o.id}`); actualizarBarra(); setTimeout(dibujar, 0); });
     g.on("click", (e) => { if (e.target.name() === "cuerpo") seleccionar({ tipo, id: o.id }, e.evt.ctrlKey); });
     g.on("dblclick", (e) => { if (e.target.name() === "cuerpo" && st.puedeEditar) abrirObjeto(tipo, o); });
@@ -932,6 +932,12 @@
     if (!p) return null;
     const izq = p.salida === 1;                                  // cable that arrives: its port faces right; the frame ends at -6 on the left
     return { x: p.grupo.x() + (izq ? -6 : ANCHO_ETIQUETA + 60 - ACORTE), y: p.grupo.y() + p.dy, salida: izq ? -1 : 1 };
+  }
+
+  /** While something is dragged the lines are redrawn at most once per frame (the mouse sends many more events than the screen shows). */
+  let conexionesPendientes = 0;
+  function programarConexiones() {
+    if (!conexionesPendientes) conexionesPendientes = requestAnimationFrame(() => { conexionesPendientes = 0; dibujarConexiones(); });
   }
 
   function dibujarConexiones() {

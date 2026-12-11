@@ -243,4 +243,6 @@ def incorporar(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
             repositorio.registrar(con, actor["id"], "kmz_importacion", i["id"], "editar", {"incorporada": [False, True]})
         instalado = actualizar_red.instalar_kmz(nuevo, actual.name, actor)             # inside the transaction: if the file cannot be written nothing is marked
     log.info("KMZ: incorporated into %s: %s", actual.name, cuenta)
+    from visor_rutas.redes import coordenadas_clientes_lugares
+    coordenadas_clientes_lugares.refrescar_tras_kmz(con, actor)
     return {**cuenta, "importaciones": len(importaciones), "archivo": instalado["archivo"], "elementos": instalado["elementos"], "anterior_en": instalado["anterior_en"]}
