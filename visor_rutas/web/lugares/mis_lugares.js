@@ -93,12 +93,24 @@
     return `<span style="color:${esc(et.color || "#ffffff")};font-size:${Math.round(13 * (et.escala || 1))}px">${esc(e.nombre)}</span>`;
   }
 
+  // The thousands of points of «COORDENADA CLIENTES» (and any other mass of points of the scan) saturate the map: they appear only very close,
+  // only the ones inside the screen, and their names even closer. The layers are created when they are needed and kept for the next time.
+  const ZOOM_PUNTOS_MASA = 17, ZOOM_ETIQUETAS_MASA = 18, MAX_PUNTOS_MASA = 600;
+  const esMasa = (e) => e.geom.type === "Point" && (e.propiedades || {}).origen === "coordenadas_clientes";
+  const conEtiquetaMasa = () => ml.ctx.mapa.getZoom() >= ZOOM_ETIQUETAS_MASA;
+
+  function ponerEtiqueta(capa, e, activa) {
+    if (activa && (((e.estilo || {}).etiqueta || {}).visible !== false)) {
+      if (!capa.getTooltip()) capa.bindTooltip(etiquetaHtml(e), { permanent: true, direction: "right", className: "etiqueta ml-etiqueta", offset: [2, 0] });
+    } else if (capa.getTooltip()) capa.unbindTooltip();
+  }
+
   function crearCapa(e) {
     const st = e.estilo || {};
     let capa;
     if (e.geom.type === "Point") {
       capa = L.marker(latlngs(e.geom), { icon: Iconos.leaflet(st.icono || Iconos.DEFECTO), pane: "mlPuntos", keyboard: false, riseOnHover: true });
-      if ((st.etiqueta || {}).visible !== false) capa.bindTooltip(etiquetaHtml(e), { permanent: true, direction: "right", className: "etiqueta ml-etiqueta", offset: [2, 0] });
+      ponerEtiqueta(capa, e, !esMasa(e) || conEtiquetaMasa());
     } else if (e.geom.type === "LineString") {
       capa = L.polyline(latlngs(e.geom), opcionesLinea(st, { pane: "mlLineas", fill: false })).bindTooltip(esc(e.nombre), { sticky: true, className: "hover" });
     } else {
@@ -121,18 +133,30 @@
     return capa;
   }
 
-  function sincronizarMapa() {
+  const esMasaCerca = (zoom) => zoom >= ZOOM_PUNTOS_MASA;
+
+  function sincronizarMapa(soloMasa = false) {
     const clave = (e) => `${e.version}|${JSON.stringify(e.estilo)}|${e.nombre}|${JSON.stringify(e.geom)}`;
-    ml.capas.forEach((it, id) => { if (!ml.elementos.has(id) || it.clave !== clave(ml.elementos.get(id))) { ml.grupo.removeLayer(it.capa); ml.capas.delete(id); } });
+    if (!soloMasa) ml.capas.forEach((it, id) => { if (!ml.elementos.has(id) || it.clave !== clave(ml.elementos.get(id))) { ml.grupo.removeLayer(it.capa); ml.capas.delete(id); } });
+    const mapa = ml.ctx.mapa, zoom = mapa.getZoom(), etiquetas = zoom >= ZOOM_ETIQUETAS_MASA;
+    const pantalla = esMasaCerca(zoom) ? mapa.getBounds().pad(0.15) : null;
+    let masa = 0;
+    ml.hayMasa = false;
     ml.elementos.forEach((e) => {
-      if (!ml.capas.has(e.id)) ml.capas.set(e.id, { capa: crearCapa(e), clave: clave(e) });
-      const it = ml.capas.get(e.id);
-      const trabajando = ml.trabajo && ml.trabajo.id === e.id;
-      const debe = visible(e) && !trabajando && !(e.tipo === "poste" && window.Postes && window.Postes.ocultos);          // the poles button hides the poles (the tree keeps its boxes)
+      let debe = visible(e) && !(ml.trabajo && ml.trabajo.id === e.id) && !(e.tipo === "poste" && window.Postes && window.Postes.ocultos);          // the poles button hides the poles (the tree keeps its boxes)
+      const masiva = esMasa(e);
+      if (masiva) {
+        ml.hayMasa = true;
+        debe = debe && pantalla !== null && pantalla.contains(latlngs(e.geom)) && ++masa <= MAX_PUNTOS_MASA;
+      }
+      let it = ml.capas.get(e.id);
+      if (!it && debe) { it = { capa: crearCapa(e), clave: clave(e) }; ml.capas.set(e.id, it); }
+      if (!it) return;
       if (debe && !ml.grupo.hasLayer(it.capa)) ml.grupo.addLayer(it.capa);
       else if (!debe && ml.grupo.hasLayer(it.capa)) ml.grupo.removeLayer(it.capa);
+      if (debe && masiva && it.etiqueta !== etiquetas) { ponerEtiqueta(it.capa, e, etiquetas); it.etiqueta = etiquetas; }
     });
-    if (window.CapasVisor) window.CapasVisor.refrescar();
+    if (!soloMasa && window.CapasVisor) window.CapasVisor.refrescar();
   }
 
   function limitesDe(els) {
@@ -149,9 +173,9 @@
       if ((ml.carpetas.get(e.carpeta_id) || {}).propia) cambiarVisibilidad({ elementos: [id] }, true); else { ml.ajenosVisibles.add(id); sincronizarMapa(); }
     }
     if (e.vista) mapa.flyTo([e.vista.lat, e.vista.lon], e.vista.zoom, { duration: 0.8 });
-    else if (e.geom.type === "Point") mapa.flyTo(latlngs(e.geom), Math.max(mapa.getZoom(), 17), { duration: 0.8 });
+    else if (e.geom.type === "Point") mapa.flyTo(latlngs(e.geom), Math.max(mapa.getZoom(), esMasa(e) ? ZOOM_ETIQUETAS_MASA : 17), { duration: 0.8 });
     else mapa.flyToBounds(limitesDe([e]), { padding: [60, 60], maxZoom: 18, duration: 0.8 });
-    if (abrir) mapa.once("moveend", () => abrirPopup(id));
+    if (abrir) mapa.once("moveend", () => { if (esMasa(e)) sincronizarMapa(true); abrirPopup(id); });
   }
 
   function encuadrar(clavePadre) {
@@ -912,6 +936,12 @@
     mapa.createPane("mlLineas").style.zIndex = 375;
     mapa.createPane("mlPuntos").style.zIndex = 615;
     ml.grupo = L.layerGroup().addTo(mapa);
+    let pendiente = null;
+    mapa.on("moveend", () => {                       // the points of the scan follow the screen (and its zoom): only when there are some
+      if (!ml.hayMasa) return;
+      clearTimeout(pendiente);
+      pendiente = setTimeout(() => sincronizarMapa(true), 60);
+    });
     if (mapa.pm && mapa.pm.setLang) mapa.pm.setLang("es");
     document.body.insertAdjacentHTML("beforeend", `<input type="file" id="ml-archivo" accept=".kmz,.kml" hidden><div id="ml-ayuda" class="ml-ayuda" hidden></div>`);
     if (window.DibujarRed) window.DibujarRed.iniciar({ mapa, aviso });

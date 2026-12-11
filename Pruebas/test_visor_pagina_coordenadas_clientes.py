@@ -28,5 +28,10 @@ def test_boton_genera_carpeta_por_ciudad(con_redes, monkeypatch):
             await p.esperar("window.MisLugares.estado.elementos === 4", 20)
             filas = await p.evaluar("[...document.querySelectorAll('#lg-filas .lg-fila[data-ext]')].map(f => f.innerText.trim().replace(/\\s+/g, ' '))")
             assert any("COORDENADA CLIENTES" in f for f in filas)
+            # the map is not saturated: far away nothing, close the points, very close also their names
+            cuenta = "[document.querySelectorAll('.leaflet-mlPuntos-pane .leaflet-marker-icon').length, document.querySelectorAll('.ml-etiqueta').length]"
+            for zoom, esperado in ((12, [0, 0]), (17, [3, 0]), (18, [3, 3])):
+                await p.evaluar(f"window.visor.mapa.setView([12.0015, -86.0015], {zoom}, {{animate: false}}); true")
+                await p.esperar(f"JSON.stringify({cuenta}) === '{esperado}'.replace(' ', '')", 10)
             assert await p.errores() == []
     asyncio.run(ir())
