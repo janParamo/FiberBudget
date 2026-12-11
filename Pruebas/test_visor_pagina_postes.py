@@ -25,6 +25,14 @@ async def _recorrido(con):
     async with pagina_edge(1366, 768, con=con) as p:
         await p.esperar("window.MisLugares && window.MisLugares.estado.listo && window.MisLugares.estado.elementos >= 5 && window.Postes && window.visor", 20)
         await p.evaluar("window.__prefs = []; window.__stubs.guardar_preferencias = (c) => { window.__prefs.push(c); return {ok: true}; }; true")
+        await p.evaluar("window.visor.mapa.setView([12.1005, -86.2495], 18, {animate: false}); true")        # poles and clients only show up close (as in the KMZ network)
+        await p.esperar(f"({EN_MAPA}).poste === 3", 10)
+        await p.evaluar("window.visor.mapa.setZoom(15, {animate: false}); true")                                 # farther away: no poles, no clients, the route and the drop stay
+        await p.esperar(f"({EN_MAPA}).poste === undefined && ({EN_MAPA}).cliente === undefined && ({EN_MAPA}).ruta === 1", 10)
+        await p.evaluar("window.visor.mapa.setZoom(16, {animate: false}); true")
+        await p.esperar(f"({EN_MAPA}).cliente === 1 && ({EN_MAPA}).poste === undefined", 10)                  # the clients from 16, the poles from 17
+        await p.evaluar("window.visor.mapa.setZoom(18, {animate: false}); true")
+        await p.esperar(f"({EN_MAPA}).poste === 3", 10)
         antes = await p.evaluar(EN_MAPA)
         assert antes.get("poste") == 3 and antes.get("ruta") == 1 and antes.get("cliente") == 1                        # everything is on the map
         # a pole of the generated route (the layers of the route) is also on the map

@@ -92,7 +92,7 @@ METODOS_WEB: dict[str, Metodo] = {
 
 # operations of the network module that go to the audit table (who did it and when); the edits of the network itself are already in redes.historial
 REDES_AUDITADAS = {"subir_kmz_red", "visio_subir", "visio_actualizar", "importar_kmz_red", "incorporar_kmz_red", "importar_lugares_kmz", "aplicar_importacion_kmz",
-                   "publicar_importacion_kmz", "revertir_importacion_kmz", "restaurar_respaldo", "restaurar_proyecto", "crear_respaldo", "borrar_kmz"}                                     # (the user operations write their own audit entries)
+                   "publicar_importacion_kmz", "revertir_importacion_kmz", "restaurar_respaldo", "restaurar_proyecto", "crear_respaldo", "borrar_kmz", "aplicar_lugares_a_red"}                                     # (the user operations write their own audit entries)
 
 
 _DE_LA_API: dict[str, Callable[..., Any]] = {}

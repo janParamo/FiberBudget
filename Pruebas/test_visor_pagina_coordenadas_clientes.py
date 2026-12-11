@@ -35,3 +35,25 @@ def test_boton_genera_carpeta_por_ciudad(con_redes, monkeypatch):
                 await p.esperar(f"JSON.stringify({cuenta}) === '{esperado}'.replace(' ', '')", 10)
             assert await p.errores() == []
     asyncio.run(ir())
+
+
+def test_menu_aplicar_a_la_red_abre_la_ventana_con_las_carpetas_de_la_red(con_redes, monkeypatch):
+    arbol, capa = _arbol()
+    monkeypatch.setattr(kmz_capas, "asegurar", lambda *a, **k: arbol)
+    monkeypatch.setattr(cc, "cargar_capa", capa)
+    admin = usuarios.identificar(con_redes, usuario_windows="jgutierrez")
+    from visor_rutas.redes import lugares
+    carpeta = lugares.guardar_carpeta(con_redes, admin, nombre="Mis cosas")["id"]
+
+    async def ir():
+        async with pagina_edge(1366, 768, con=con_redes) as p:
+            await p.esperar("window.MisLugares && window.MisLugares.estado", 45)
+            await p.esperar(f"document.querySelector('[data-ml=\"c:{carpeta}\"]')", 20)
+            await p.evaluar(f"""(() => {{ const f = document.querySelector('[data-ml="c:{carpeta}"]'); const r = f.getBoundingClientRect();
+              f.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 8}})); return true; }})()""")
+            await p.esperar("document.querySelector('.ml-menu')", 5)
+            await p.evaluar("([...document.querySelectorAll('.ml-menu li')].find(li => li.innerText.startsWith('Aplicar a la red de IDEAY'))).click(); true")
+            await p.esperar("document.getElementById('ml-red') && !document.getElementById('ml-red').hidden", 10)
+            assert await p.evaluar("document.querySelectorAll('#ml-red-lista option').length") == len(arbol["carpetas"])
+            assert await p.errores() == []
+    asyncio.run(ir())

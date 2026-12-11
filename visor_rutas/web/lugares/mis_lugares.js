@@ -133,20 +133,24 @@
     return capa;
   }
 
-  const esMasaCerca = (zoom) => zoom >= ZOOM_PUNTOS_MASA;
+  // The same rules as the network of the KMZ (lugares.js): poles only from zoom 17 (and the poles button hides them), mufas, clients, nodes and ODF from zoom 16;
+  // the city view only has the cables. A plain mark has no rule.
+  const ZOOM_POSTE = 17, ZOOM_RED = 16;
+  const zoomMinimo = (e) => (e.geom.type !== "Point" ? 0 : esMasa(e) ? ZOOM_PUNTOS_MASA : e.tipo === "poste" ? ZOOM_POSTE : ["mufa", "cliente", "nodo", "odf"].includes(e.tipo) ? ZOOM_RED : 0);
 
   function sincronizarMapa(soloMasa = false) {
     const clave = (e) => `${e.version}|${JSON.stringify(e.estilo)}|${e.nombre}|${JSON.stringify(e.geom)}`;
     if (!soloMasa) ml.capas.forEach((it, id) => { if (!ml.elementos.has(id) || it.clave !== clave(ml.elementos.get(id))) { ml.grupo.removeLayer(it.capa); ml.capas.delete(id); } });
     const mapa = ml.ctx.mapa, zoom = mapa.getZoom(), etiquetas = zoom >= ZOOM_ETIQUETAS_MASA;
-    const pantalla = esMasaCerca(zoom) ? mapa.getBounds().pad(0.15) : null;
+    const pantalla = zoom >= ZOOM_PUNTOS_MASA ? mapa.getBounds().pad(0.15) : null;
     let masa = 0;
-    ml.hayMasa = false;
+    ml.hayMasa = false;                              // some element depends on the zoom: the map movement has to review them
     ml.elementos.forEach((e) => {
-      let debe = visible(e) && !(ml.trabajo && ml.trabajo.id === e.id) && !(e.tipo === "poste" && window.Postes && window.Postes.ocultos);          // the poles button hides the poles (the tree keeps its boxes)
+      const minimo = zoomMinimo(e);
+      if (minimo) ml.hayMasa = true;
+      let debe = visible(e) && !(ml.trabajo && ml.trabajo.id === e.id) && !(e.tipo === "poste" && window.Postes && window.Postes.ocultos) && zoom >= minimo;          // the poles button hides the poles (the tree keeps its boxes)
       const masiva = esMasa(e);
       if (masiva) {
-        ml.hayMasa = true;
         debe = debe && pantalla !== null && pantalla.contains(latlngs(e.geom)) && ++masa <= MAX_PUNTOS_MASA;
       }
       let it = ml.capas.get(e.id);
@@ -686,6 +690,47 @@
     };
   }
 
+  // ------------------------------------------------------------------ aplicar a la red de IDEAY
+  const esAdmin = () => ["super_administrador", "administrador"].includes(window.Redes && window.Redes.rol);
+
+  // The folder (or the element) goes into the KMZ of the network, in the folder chosen, and leaves Mis lugares.
+  async function aplicarARed(c, e) {
+    const d = await llamar("destinos_aplicar_red", {});
+    if (!d.ok) { aviso(d.error, "error"); return; }
+    let modal = $("ml-red");
+    if (!modal) {
+      document.body.insertAdjacentHTML("beforeend", `<div id="ml-red" class="modal ml-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ml-red-titulo">
+        <div class="modal-caja config-caja"><header class="modal-cabecera"><h2 id="ml-red-titulo">Aplicar a la red de IDEAY</h2><button type="button" class="btn-icono" data-ml-red="cancelar" aria-label="Cerrar">✕</button></header>
+        <div class="config-cuerpo"><p class="ml-d-nota" id="ml-red-nota"></p>
+        <div class="vp-campo"><label for="ml-red-destino">Carpeta de la red donde van</label><input id="ml-red-destino" list="ml-red-lista" autocomplete="off" placeholder="Escriba o elija una carpeta de la red"><datalist id="ml-red-lista"></datalist></div>
+        <div class="config-acciones"><span id="ml-red-estado" class="vp-estado"></span><button type="button" class="btn" data-ml-red="cancelar">Cancelar</button><button type="button" class="btn btn-primario" data-ml-red="aceptar">Aplicar a la red</button></div></div></div></div>`);
+      modal = $("ml-red");
+    }
+    const nombre = c ? c.nombre : e.nombre;
+    $("ml-red-nota").textContent = `«${nombre}» ${c ? "y todo lo que tiene" : ""} pasa al archivo de la red (RED DE IDEAY.kmz) en la carpeta que elija y deja de estar en Mis lugares. ${c ? "Sus subcarpetas pasan como subcarpetas. " : ""}El archivo anterior se guarda en «anteriores». Tarda unos 20 segundos.`;
+    $("ml-red-lista").innerHTML = d.destinos.map((r) => `<option value="${esc(r)}"></option>`).join("");
+    $("ml-red-destino").value = ml.ultimoDestino || "";
+    $("ml-red-estado").textContent = "";
+    modal.hidden = false;
+    modal.onclick = async (ev) => {
+      const accion = (ev.target.closest("[data-ml-red]") || {}).dataset;
+      if (!accion && ev.target !== modal) return;
+      if (!accion || accion.mlRed === "cancelar") { modal.hidden = true; return; }
+      const destino = $("ml-red-destino").value.trim();
+      if (!destino) { $("ml-red-estado").textContent = "Elija la carpeta de la red"; return; }
+      $("ml-red-estado").textContent = "Escribiendo en el archivo de la red…";
+      const r = await llamar("aplicar_lugares_a_red", { destino, ...(c ? { carpeta_id: c.id } : { elemento_ids: [e.id] }) });
+      if (!r.ok) { $("ml-red-estado").textContent = (r.errores && Object.values(r.errores).join(" · ")) || r.error; return; }
+      modal.hidden = true;
+      ml.ultimoDestino = r.destino;
+      aplicarArbol(r);
+      aviso(`${r.aplicados} lugar(es) ahora están en la red de IDEAY (${r.destino})`, "ok");
+      const pr = r.presupuesto || {};
+      const nota = pr.ok ? `El presupuesto ya los conoce (+${pr.puntos} puntos, +${pr.lineas} líneas).` : `Atención: el presupuesto NO se actualizó (${pr.error || "sin conexión"}); use «Poner al día» en el panel de importar KMZ.`;
+      if (await Redes.confirmar(`Listo: «${r.archivo}» ahora trae ${r.elementos_red} elementos. ${nota} ¿Recargar el visor para verlos en la red?`, "Recargar")) location.reload();
+    };
+  }
+
   // ------------------------------------------------------------------ filas del árbol
   function filas() {
     if (!ml.listo) return [];
@@ -783,6 +828,8 @@
     else encuadrar(clave.t === "c" ? clave.id : clave.k);
   }
 
+  const c_propia = (e) => propia(ml.carpetas.get(e.carpeta_id));
+
   function itemsMenu(clave) {
     const c = clave.t === "c" ? ml.carpetas.get(clave.id) : null;
     const m = [];
@@ -800,6 +847,7 @@
       m.push(["Encuadrar", () => encuadrar(c.id)]);
       if (ed) m.push(["Cambiar nombre", () => renombrarCarpeta(c)]);
       if (c.propia) m.push(["Compartir…", () => compartir(c)]);
+      if (c.propia && esAdmin()) m.push(["Aplicar a la red de IDEAY…", () => aplicarARed(c, null), "La carpeta y lo que tiene pasan al archivo de la red y dejan de estar en Mis lugares"]);
       m.push(null, ["Exportar a KMZ", () => exportarKmz(c)]);
       if (ed) m.push(["Importar KMZ aquí…", () => importarKmz(c.id)]);
       m.push(["Guardar como proyecto…", () => window.DibujarRed.guardarComoProyecto(c), "Copia las mufas, postes, clientes, nodos, ODF y cables de la carpeta a un proyecto nuevo"]);
@@ -809,6 +857,7 @@
       m.push(["Volar al lugar", () => volarA(e.id)]);
       if (ed) m.push(["Editar…", () => editar(e.id)]);
       m.push(["Copiar coordenada", () => accionPopup("copiar", e)]);
+      if (c_propia(e) && esAdmin()) m.push(["Aplicar a la red de IDEAY…", () => aplicarARed(null, e), "El lugar pasa al archivo de la red y deja de estar en Mis lugares"]);
       if (ed) m.push(null, ["Eliminar", () => eliminarElemento(e)]);
     }
     return m;
