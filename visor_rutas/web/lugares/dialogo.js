@@ -231,6 +231,7 @@
     const metros = (v) => `${Number(v).toLocaleString("en-US", { maximumFractionDigits: 1 })} m`;
     const filas = [["Longitud de la ruta", metros(r.distancia_m)]];
     if (r.reserva_m !== undefined) filas.push(["Reserva", metros(r.reserva_m)], ["Metraje final (ruta + reserva)", metros(r.metraje_final_m)]);
+    if (r.conexion !== undefined) filas.push(["Se conecta en la mufa", r.conexion ? `${r.conexion.nombre || r.conexion.tipo}${r.conexion_guardada && r.conexion_guardada !== r.conexion.nombre ? ` (antes: ${r.conexion_guardada})` : ""}` : "la ruta no empieza en una mufa"]);
     filas.push(["Acometida al cliente", r.acometida_m ? metros(r.acometida_m) : "sin acometida"]);
     if (r.metraje_total_m !== undefined) filas.push(["Metraje total (con acometida)", metros(r.metraje_total_m)]);
     if (r.postes_existentes !== undefined) filas.push(["Postes existentes en la ruta", r.postes_existentes], ["Postes nuevos que pide el presupuesto", r.postes_nuevos_necesarios]);

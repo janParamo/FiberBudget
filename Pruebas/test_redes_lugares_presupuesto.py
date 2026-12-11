@@ -280,3 +280,23 @@ def test_the_budget_made_again_from_an_edited_route_refreshes_its_folder_and_pol
     assert [n for n, *_ in _rutas(con, actor)] == ["C23839_Constructores Unidos"]               # no «(2)» folder
     todo = _todo(con, actor, "C23839_Constructores Unidos")
     assert len(todo["poste"]) == 2
+
+
+def test_saving_an_edited_route_detects_the_mufa_it_now_connects_to(jan, monkeypatch):
+    con, actor = jan
+    r = _con_todo(con, actor)
+    lugar = lugares.obtener(con, actor, id=r["id"])["lugar"]
+    lugares.guardar_lugar(con, actor, id=r["id"], descripcion_html="<p>Ticket 1 · 1,850 m desde MF VIEJA</p>", version=lugar["version"])
+    mufas = {"MF NUEVA": main.db.Segment(id=9, tipo="mufa", lat=12.2, lon=-86.3, distance_m=0.0, is_mufa=True, nombre="MF NUEVA")}
+    monkeypatch.setattr(main, "conexion_cercana", lambda lat, lon, rules, tol=None: mufas.get("MF NUEVA") if mufas else None)
+    editada = [[-86.3, 12.2], [-86.2499, 12.1005], [-86.2490, 12.1010]]
+    lugar = lugares.obtener(con, actor, id=r["id"])["lugar"]
+    # the summary of the edit in progress already says where it would connect
+    assert lugares_presupuesto.resumen_ruta(con, actor, id=r["id"], puntos=[[p[1], p[0]] for p in editada])["resumen"]["conexion"]["nombre"] == "MF NUEVA"
+    lugares.guardar_lugar(con, actor, id=r["id"], version=lugar["version"], geom={"type": "LineString", "coordinates": editada})
+    guardada = lugares.obtener(con, actor, id=r["id"])["lugar"]
+    assert guardada["propiedades"]["conexion"]["nombre"] == "MF NUEVA" and "desde MF NUEVA" in guardada["descripcion_html"] and "MF VIEJA" not in guardada["descripcion_html"]
+    # it is moved to somewhere that is not a mufa: the old connection is forgotten
+    mufas.clear()
+    lugares.guardar_lugar(con, actor, id=r["id"], version=guardada["version"], geom={"type": "LineString", "coordinates": [[-86.2, 12.0], [-86.19, 12.0]]})
+    assert lugares.obtener(con, actor, id=r["id"])["lugar"]["propiedades"]["conexion"] is None

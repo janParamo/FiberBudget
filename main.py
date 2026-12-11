@@ -345,6 +345,44 @@ def _resolver_conexion(lat: float, lon: float, rules: dict[str, Any], visio_con:
     return seg, busqueda, False
 
 
+def _conexion_de_ruta_fija(seg: db.Segment | None, desde_visio: bool, get_route: Any, rules: dict[str, Any], lat: float, lon: float) -> db.Segment | None:
+    """The connection point of a route the user edited by hand: the mufa (or reserva) where the route STARTS, not the one nearest to the client.
+
+    The nearest point is only a guess for a route that Google draws; a route drawn or edited by hand already says where it connects. When its first point is
+    on a usable mufa / reserva (within `connection.fixed_route_start_m`, 30 m by default) that point is the connection point, so the mufa the route used to
+    start from no longer shows up. A route that does not start on one keeps the guess (the viewer warns about the gap)."""
+    puntos = getattr(get_route, "puntos", None) if getattr(get_route, "fija", False) else None
+    if not puntos or seg is None or desde_visio:
+        return seg
+    inicio = puntos[0]
+    tolerancia = float(rules.get("connection", {}).get("fixed_route_start_m", 30))
+    candidato = conexion_cercana(float(inicio[0]), float(inicio[1]), rules, tolerancia)
+    if candidato is None or candidato.id == seg.id:
+        return seg
+    log.info("Connection point from the start of the edited route: %s (it was %s)", candidato.nombre or candidato.id, seg.nombre or seg.id)
+    candidato.distance_m = _metros_entre(lat, lon, candidato.lat, candidato.lon)           # (informational: straight line client -> point)
+    return candidato
+
+
+def conexion_cercana(lat: float, lon: float, rules: dict[str, Any], tolerancia_m: float | None = None) -> db.Segment | None:
+    """The usable mufa / reserva of the KMZ that is at most `tolerancia_m` (connection.fixed_route_start_m, 30 m) from the point, or None. Where a route that starts there connects."""
+    if tolerancia_m is None:
+        tolerancia_m = float(rules.get("connection", {}).get("fixed_route_start_m", 30))
+    mufas = reglas_mufas.configuracion(rules)
+    try:
+        candidato = db.find_nearest_connection_point(lat, lon, rules["excluded_tipo_keywords"], tolerancia_m, excluded_names=reglas_mufas.patrones_sql(mufas))
+    except (db.NoSegmentFound, db.DatabaseError):
+        return None
+    return candidato if _metros_entre(lat, lon, candidato.lat, candidato.lon) <= tolerancia_m else None
+
+
+def _metros_entre(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    import math
+    f1, f2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((f2 - f1) / 2) ** 2 + math.cos(f1) * math.cos(f2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371008.8 * math.asin(math.sqrt(a))
+
+
 def _no_disponible(seg: db.Segment, rules: dict[str, Any], visio_con: Any) -> str | None:
     """Why this KMZ point cannot give hilos, or None: a mark of connection.route_selection's
     unavailable_keywords in its KMZ name/description ("MF ELIMINADA", "MF SATURADA") or in its
@@ -617,6 +655,7 @@ def _generar_presupuesto_con(req: TicketRequest, visio_con: Any, *, output_dir: 
         desde_visio = True
     else:
         seg, busqueda, desde_visio = _resolver_conexion(req.latitude, req.longitude, rules, visio_con)
+        seg = _conexion_de_ruta_fija(seg, desde_visio, get_route, rules, req.latitude, req.longitude)
     if seg is None:
         raise HTTPException(status_code=404, detail="No eligible mufa or reserva found")
 

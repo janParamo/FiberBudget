@@ -47,7 +47,8 @@ def guardar(req: Any, seg: Any, route: Any, dueno: dict[str, str] | None, extra:
         extra = extra or {}
         r = lugares_presupuesto.guardar_de(
             dueno, nombre=lugares_presupuesto.nombre_ruta(req.client_code, req.client_name), puntos=route.points, descripcion=descripcion,
-            propiedades={"solicitud": _solicitud(req), "ticket": req.ticket_id, "cliente": req.client_name, "codigo": req.client_code, "distancia_m": round(route.distance_m, 1), **(extra.get("propiedades") or {})},
+            propiedades={"solicitud": _solicitud(req), "ticket": req.ticket_id, "cliente": req.client_name, "codigo": req.client_code, "distancia_m": round(route.distance_m, 1),
+                         "conexion": {"nombre": seg.nombre, "tipo": seg.tipo, "lat": getattr(seg, "lat", None), "lon": getattr(seg, "lon", None)}, **(extra.get("propiedades") or {})},
             cliente={"lat": getattr(req, "latitude", None), "lon": getattr(req, "longitude", None), "nombre": req.client_name, "codigo": req.client_code},
             postes_nuevos=[tuple(p) for p in (extra.get("postes_nuevos") or [])])
         return {"ok": True, "nombre": r["nombre"], "accion": r["accion"]}

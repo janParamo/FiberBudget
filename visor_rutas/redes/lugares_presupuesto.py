@@ -239,6 +239,18 @@ def _clasificar_postes(postes: list[dict[str, Any]], linea: list[tuple[float, fl
     return usados, sin_uso
 
 
+def conexion_de(linea: list[tuple[float, float]]) -> dict[str, Any] | None:
+    """The mufa / reserva of the KMZ where a route that starts at `linea[0]` connects ({nombre, tipo, lat, lon}), None when it does not start on one (or the network
+    database cannot be asked: the route is saved anyway)."""
+    try:
+        import main
+        punto = main.conexion_cercana(float(linea[0][0]), float(linea[0][1]), main.load_rules(main.settings.rules_path))
+    except Exception as exc:                                    # noqa: BLE001 - the connection is information of the route, never a reason to refuse it
+        log.info("Presupuestos: no se pudo detectar la mufa de conexión (%s)", type(exc).__name__)
+        return None
+    return None if punto is None else {"nombre": punto.nombre, "tipo": punto.tipo, "lat": punto.lat, "lon": punto.lon}
+
+
 def al_editar_ruta(con: Any, actor: dict[str, Any], ruta_id: int) -> dict[str, Any] | None:
     """After the geometry of a budget route was saved: its drop follows the new end of the route, and the saved new poles it no longer uses are deleted.
     None when it is not a route of a budget. {"postes_borrados": n, "acometida_m": m}. Runs inside the caller's transaction."""
@@ -250,6 +262,15 @@ def al_editar_ruta(con: Any, actor: dict[str, Any], ruta_id: int) -> dict[str, A
     usados, sin_uso = _clasificar_postes(_postes_guardados(con, props.get("postes_nuevos") or []), linea)
     _borrar(con, actor, [p["id"] for p in sin_uso])
     cambios: dict[str, Any] = {"postes_nuevos": [p["id"] for p in usados]}
+    conexion = conexion_de(linea)                                  # the route was moved: the mufa it connects to is the one where it starts NOW
+    if conexion is not None:
+        cambios["conexion"] = conexion
+        html = (con.execute("SELECT descripcion_html FROM redes.lugares_elementos WHERE id = %s", (ruta["id"],)).fetchone() or {}).get("descripcion_html") or ""
+        nombre = str(conexion["nombre"] or conexion["tipo"] or "").replace("&", "&amp;").replace("<", "&lt;")
+        if " desde " in html:                                       # «Ticket 1 · 1,850 m desde MF X»: the text follows the new connection
+            con.execute("UPDATE redes.lugares_elementos SET descripcion_html = %s WHERE id = %s", (re.sub(r" desde [^<]*", lambda _: f" desde {nombre}", html, count=1), ruta["id"]))
+    elif props.get("conexion"):
+        cambios["conexion"] = None                                 # it no longer starts on a mufa: the old one is not its connection any more
     cliente = props.get("cliente_punto")
     if cliente and props.get("cliente_id"):
         clat, clon = float(cliente["lat"]), float(cliente["lon"])
@@ -283,6 +304,8 @@ def resumen_ruta(con: Any, actor: dict[str, Any], *, id: int, puntos: list[list[
         raise lugares.DatosInvalidos({"ruta": "La ruta necesita al menos dos puntos"})
     resumen: dict[str, Any] = {"distancia_m": round(sum(_metros(a, b) for a, b in zip(linea, linea[1:])), 2)}
     cliente = props.get("cliente_punto")
+    resumen["conexion"] = conexion_de(linea)
+    resumen["conexion_guardada"] = (props.get("conexion") or {}).get("nombre")
     resumen["acometida_m"] = round(_metros(linea[-1], (float(cliente["lat"]), float(cliente["lon"]))), 1) if cliente else 0.0
     if resumen["acometida_m"] < ACOMETIDA_MIN_M:
         resumen["acometida_m"] = 0.0

@@ -95,3 +95,28 @@ def test_the_fusion_route_edited_by_the_user_sets_the_mufas_the_budget_counts(en
     assert uno["respuesta"]["budget"]["mufa_count"] == 1 and uno["respuesta"]["quantities"] != por_defecto["respuesta"]["quantities"]
     assert presupuesto_visor.mufas_tocadas(None) is None and presupuesto_visor.mufas_tocadas("x") is None and presupuesto_visor.mufas_tocadas("2") == 2
     assert presupuesto_visor.mufas_tocadas(-4) == 0 and presupuesto_visor.mufas_tocadas(500) == 100
+
+
+def test_a_route_edited_to_start_at_another_mufa_connects_there_not_at_the_old_one(entorno, monkeypatch):
+    main, calculo, _ = entorno
+    otra = main.db.Segment(id=9, tipo="mufa", lat=12.1302, lon=-86.2502, distance_m=0.0, is_mufa=True, nombre="MF OTRA")
+    cercana = main.db.find_nearest_connection_point(0, 0, [])                                   # MF PRUEBA: the nearest to the client
+    monkeypatch.setattr(main.db, "find_nearest_connection_point",
+                        lambda lat, lon, *a, **k: otra if abs(lat - 12.1302) < 1e-6 else cercana)
+    # the route starts on MF OTRA (a few metres from it): that is the connection point, MF PRUEBA does not come out
+    r = calculo.calcular_con_ruta(LAT, LON, [[12.1302, -86.2502], [12.14, -86.25], [12.14, -86.24]])
+    assert r["conexion"]["nombre"] == "MF OTRA" and (r["conexion"]["lat"], r["conexion"]["lon"]) == (12.1302, -86.2502)
+    assert "MF PRUEBA" not in [m["nombre"] for m in r["mufas_intervenidas"]] and not any("empieza a" in a for a in r["avisos"])
+    # a route that starts on MF PRUEBA keeps it
+    assert calculo.calcular_con_ruta(LAT, LON, EDITADA)["conexion"]["nombre"] == "MF PRUEBA"
+
+
+def test_the_budget_of_a_route_edited_to_start_at_another_mufa_names_that_connection(entorno, monkeypatch):
+    main, calculo, _ = entorno
+    from visor_rutas.ventana_web import Api
+    otra = main.db.Segment(id=9, tipo="mufa", lat=12.1302, lon=-86.2502, distance_m=0.0, is_mufa=True, nombre="MF OTRA")
+    cercana = main.db.find_nearest_connection_point(0, 0, [])
+    monkeypatch.setattr(main.db, "find_nearest_connection_point", lambda lat, lon, *a, **k: otra if abs(lat - 12.1302) < 1e-6 else cercana)
+    main.routing.get_route = lambda *a, **k: pytest.fail("Google must not be called")
+    r = Api().estimar_presupuesto(LAT, LON, 1900.0, None, [[12.1302, -86.2502], [12.14, -86.25], [12.14, -86.24]])
+    assert r["ok"] and "MF OTRA" in str(r["resultado"]) and "MF PRUEBA" not in str(r["resultado"]["conexion"] if "conexion" in r["resultado"] else "")

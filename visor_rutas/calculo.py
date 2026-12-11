@@ -293,6 +293,7 @@ def _calcular(lat: float, lon: float, rules: dict[str, Any], visio_con: Any,
         desde_visio = True
     else:
         seg, busqueda, desde_visio = _resolver(lat, lon, rules, visio_con, avisos)
+        seg = main._conexion_de_ruta_fija(seg, desde_visio, get_route, rules, lat, lon)       # a route edited by hand connects where it starts
     if busqueda.fuente == red_fibra_pg.SIN_CONEXION and visio_con is not None:
         avisos.append("La consulta a la base Visio falló: se usó solo el KMZ")
     if seg is None:
