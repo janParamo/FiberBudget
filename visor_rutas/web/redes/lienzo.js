@@ -55,7 +55,7 @@
   const st = { proyectoId: null, lienzoId: null, datos: null, elementos: new Map(), pos: new Map(), cables: [], zonas: [], modo: null, origen: null, seleccion: null,
                stage: null, capaLineas: null, capaCajas: null, cajas: new Map(), lineas: new Map(), pendientes: new Set(), quitar: new Set(), temporizador: null,
                guardando: Promise.resolve(), conectado: false, referenciaPendiente: false, distribucion: LEE_PREF("lz.distribucion") === "real" ? "real" : "compacta", cacheCompacta: null,
-               multi: new Set(), deshacer: [], rehacer: [], arrastre: null, cablesRectos: LEE_PREF("lz.cables") === "rectos", minimapa: LEE_PREF("lz.minimapa") !== "0", mini: null, miniFijo: false, banda: 0 };
+               multi: new Set(), deshacer: [], rehacer: [], arrastre: null, cablesRectos: LEE_PREF("lz.cables") === "rectos", animar: LEE_PREF("lz.animar") !== "0", luces: [], animacion: null, minimapa: LEE_PREF("lz.minimapa") !== "0", mini: null, miniFijo: false, banda: 0 };
   const mensaje = (t, tipo) => Redes.estadoEn($("lz-estado"), t, tipo);
   const puedeEditar = () => !!(st.datos && st.datos.proyecto && st.datos.proyecto.puede_editar);
   const colorDe = (e) => COLOR[e.tipo === "mufa" ? (e.subtipo || "empalme") : e.tipo] || "#e53935";
@@ -555,7 +555,7 @@
     if (!st.stage) return;
     tip(null);
     st.capaLineas.destroyChildren(); st.capaCajas.destroyChildren();
-    st.cajas.clear(); st.lineas.clear();
+    st.cajas.clear(); st.lineas.clear(); st.luces = [];
     st.pos.forEach((p, id) => {
       const e = st.elementos.get(id);
       if (e) crearCaja(e, p);
@@ -563,6 +563,7 @@
     const dibujados = st.cables.filter((c) => st.pos.has(c.origen_id) && st.pos.has(c.destino_id));
     st.gemelos = Redes.gemelos(dibujados, (c) => [c.origen_id, c.destino_id]);
     dibujados.forEach((c) => crearLinea(c));
+    ajustarAnimacion();
     resaltar();
     st.capaLineas.draw(); st.capaCajas.draw();
     $("lz-vacio").hidden = st.pos.size > 0;
@@ -619,6 +620,31 @@
     return { x: p.x + ANCHO / 2, y: p.y + ALTO / 2 };
   }
 
+  // ------------------------------------------------------------------ luz de los cables
+  const LUZ_CON = "#3dff7c", LUZ_SIN = "#ff2d2d", MAX_LUCES = 250;
+  const menosMovimiento = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+  /** The light over a cable: green dashes that run when the light of the node reaches it, a red glow that throbs slowly when its fibres are spliced but get none.
+   *  `c.luz` null (nothing known about its fibres): no light. */
+  function luzDeCable(g, c, linea) {
+    if (!st.animar || c.luz === null || c.luz === undefined || st.cables.length > MAX_LUCES) return;
+    const ok = !!c.luz, color = ok ? LUZ_CON : LUZ_SIN;
+    const forma = new Konva.Line({ points: linea.points(), stroke: color, strokeWidth: linea.strokeWidth() + (ok ? 0 : 3), lineJoin: "round", lineCap: "round", dash: ok ? [3, 13] : null,
+                                   opacity: ok ? 1 : 0.55, shadowColor: color, shadowBlur: ok ? 8 : 12, shadowOpacity: 0.9, listening: false, name: "luz" });
+    g.add(forma);
+    st.luces.push({ forma, ok, id: c.id });
+  }
+  function ajustarAnimacion() {
+    const mover = st.luces.length > 0 && !menosMovimiento() && !document.hidden && st.stage && !$("modal-lz").hidden;
+    if (mover && !st.animacion) {
+      st.animacion = new Konva.Animation((marco) => {
+        const t = marco.time / 1000;
+        st.luces.forEach((l) => { if (l.ok) l.forma.dashOffset(-((t * 45) % 16)); else l.forma.opacity(0.15 + 0.75 * (0.5 + 0.5 * Math.sin((t * 2 * Math.PI) / 2.8))); });
+      }, st.capaLineas);
+      st.animacion.start();
+    } else if (!mover && st.animacion) { st.animacion.stop(); st.animacion = null; }
+  }
+  document.addEventListener("visibilitychange", () => { if (st.stage) ajustarAnimacion(); });
+
   function crearLinea(c) {
     const [a, b] = extremosCable(c);
     const color = Redes.colorCable(c, st.gemelos && st.gemelos.get(c.id) ? st.gemelos.get(c.id).indice : 0);
@@ -628,7 +654,9 @@
     rotulo.add(new Konva.Tag({ fill: Redes.paleta().tarjeta, stroke: color, cornerRadius: 4, pointerDirection: "none" }));
     rotulo.add(new Konva.Text({ text: `${c.hilos ? c.hilos + " h" : "? h"}${c.conectados ? ` · ${c.conectados}↔` : ""}`, fontSize: 11, padding: 3, fill: Redes.paleta().texto }));
     rotulo.offsetX(rotulo.width() / 2); rotulo.offsetY(rotulo.height() / 2);
-    g.add(linea, rotulo);
+    g.add(linea);
+    luzDeCable(g, c, linea);
+    g.add(rotulo);
     g.on("click tap", (ev) => { ev.cancelBubble = true; seleccionar({ tipo: "cable", id: c.id }); });
     g.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tip(tipCable(c)); });
     g.on("mouseleave", () => { st.stage.container().style.cursor = "default"; tip(null); });
@@ -641,6 +669,7 @@
       if (l.c.origen_id !== id && l.c.destino_id !== id) return;
       const [a, b] = extremosCable(l.c);
       l.linea.points(puntosCable(a, b));
+      const luz = st.luces.find((x) => x.id === l.c.id); if (luz) luz.forma.points(l.linea.points());
       l.rotulo.position({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     });
     st.capaLineas.batchDraw();
@@ -937,7 +966,7 @@
     await guardarPosiciones();
     const z = st.datos.proyecto;
     const r = await window.visor.abrirVentana("esquema", { nombre: z.zona || z.nombre, id: st.proyectoId });
-    if (r && r.ok) $("modal-lz").hidden = true;
+    if (r && r.ok) { $("modal-lz").hidden = true; ajustarAnimacion(); }
   }
 
   /** Changes the name of the chosen box (the mufa was named when it was created from the KMZ; the KMZ may call it something else now). */
@@ -1181,6 +1210,7 @@
   function cerrar() {
     if (window.visor && window.visor.aparte === "esquema") { if (st.pendientes.size || st.quitar.size) guardarPosiciones(); window.visor.cerrarVentana(); return; }       // a window of its own: closing it closes the window
     $("modal-lz").hidden = true;
+    ajustarAnimacion();                                                              // nothing moves behind a closed schema
     $("modal-lz-cable").hidden = true;
     if (st.pendientes.size || st.quitar.size) guardarPosiciones();
   }
@@ -1288,6 +1318,9 @@
       $("lz-mini-ver").setAttribute("aria-pressed", st.minimapa ? "true" : "false");
     };
     pintarOpciones();
+    const pintarLuz = () => $("lz-luz").setAttribute("aria-pressed", st.animar ? "true" : "false");
+    pintarLuz();
+    $("lz-luz").addEventListener("click", () => { st.animar = !st.animar; GUARDA_PREF("lz.animar", st.animar ? "1" : "0"); pintarLuz(); dibujar(); });
     $("lz-cables").addEventListener("click", () => { st.cablesRectos = !st.cablesRectos; GUARDA_PREF("lz.cables", st.cablesRectos ? "rectos" : "angulo"); pintarOpciones(); dibujar(); });
     $("lz-mini-ver").addEventListener("click", () => { st.minimapa = !st.minimapa; GUARDA_PREF("lz.minimapa", st.minimapa ? "1" : "0"); pintarOpciones(); vista(); });
     $("lz-mini").addEventListener("mousedown", (e) => {

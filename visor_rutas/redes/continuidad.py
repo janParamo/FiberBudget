@@ -60,10 +60,11 @@ def _entradas(propiedades: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | None = None, cable_b: int | None = None, hilos: Any = None,
-            quitar: bool = False) -> dict[str, Any]:
+            quitar: bool = False, tipo: Any = "continuidad") -> dict[str, Any]:
     """Puts in continuity the fibres `hilos` of the two cables of the mufa (same number on both). A new application ADDS to the earlier ones (another range, or another pair of
     cables): it never takes off what an earlier one made. `quitar` takes off continuities: the fibres written (of the two cables chosen), or all of the two cables when none is written,
     or all of them when no cables are given.
+    `tipo`: the kind the new fusions get («continuidad» by default; sangria, punta, primario, secundario, or empalme for a plain splice): «Empalmar varios».
     Returns mufa.leer() + {"continuidad": {"hilos": [...], "saltados": [...], "texto": ...}}."""
     m = con.execute("SELECT id, proyecto_id, propiedades FROM redes.elementos WHERE id = %s AND borrado_en IS NULL", (int(mufa_id),)).fetchone()
     if m is None:
@@ -81,6 +82,8 @@ def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | Non
     maximo = min(int(cables[a]["hilos"] or 0), int(cables[b]["hilos"] or 0))
     if maximo < 1:
         raise DatosInvalidos({"Continuidad": "alguno de los dos cables no tiene hilos conocidos: configure su cantidad de hilos primero"})
+    texto_tipo = str(tipo).strip().lower() if tipo else "continuidad"
+    tipo = None if texto_tipo == "empalme" else mufa._tipo_valido(texto_tipo, "Empalmar varios")
     pedidos = leer_hilos(hilos, maximo)
     if not pedidos:
         raise DatosInvalidos({"Continuidad": "escriba los hilos que van en continuidad (por ejemplo 1-12) o «todos»"})
@@ -98,7 +101,7 @@ def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | Non
         if ha is None or hb is None or ha in ocupados or hb in ocupados:
             saltados.append(n)                                    # missing fibre, or already connected here: left as it is
             continue
-        nuevas.append({"id": f"n{n}", "a": {"hilo": ha}, "b": {"hilo": hb}})
+        nuevas.append({"id": f"n{n}", "a": {"hilo": ha}, "b": {"hilo": hb}, "tipo": tipo})
         hechos.append(n)
     r = mufa.guardar(con, actor, mufa_id=m["id"], cambios={"conexiones": nuevas}) if nuevas else None
     ids = [r["ids"][f"n{n}"] for n in hechos] if r else []
@@ -109,8 +112,8 @@ def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | Non
         previa.update({"hilos": texto_hilos(conjunto), "pedidos": texto_hilos(sorted(set(leer_hilos(previa.get("pedidos"), 288)) | set(pedidos))),
                        "conexiones": [*(previa.get("conexiones") or []), *ids]})
     else:
-        entradas.append({"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids})
-    _guardar_propiedad(con, actor, m, entradas, ultima={"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids})
+        entradas.append({"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids, "tipo": tipo})
+    _guardar_propiedad(con, actor, m, entradas, ultima={"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids, "tipo": tipo})
     return {**mufa.leer(con, actor, mufa_id=m["id"]), "continuidad": {"hilos": hechos, "saltados": saltados, "texto": texto_hilos(hechos)}}
 
 

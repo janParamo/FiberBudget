@@ -93,10 +93,10 @@ async def _recorrido(mundo_):
         await p.evaluar("window.EditorMufa._st.capa.find('.fibra').find((l) => l.getAttr('hilo') === %d).fire('mouseenter'); true" % h11)
         await p.esperar("window.EditorMufa._st.hoverHilo === %d && window.EditorMufa._st.capaLineas.children.some((l) => l.shadowColor() === '#ffe14d')" % h11, 5)
         assert await p.evaluar("window.EditorMufa._st.capa.find('.fibra').filter((l) => l.shadowOpacity() === 1).map((l) => l.getAttr('hilo')).sort((a, b) => a - b).join()") == ",".join(map(str, sorted([h11, h11_otro])))
-        assert await p.evaluar("window.EditorMufa._st.capaLineas.children.filter((l) => l.opacity() === 0.25).length") == 1       # the other connection fades
+        assert await p.evaluar("window.EditorMufa._st.capaLineas.children.filter((l) => l.opacity() === 0.25 && l.listening()).length") == 1       # the other connection fades
         await p.evaluar("window.EditorMufa._st.capa.find('.fibra').find((l) => l.getAttr('hilo') === %d).fire('mouseleave'); true" % h11)
         await p.esperar("window.EditorMufa._st.hoverHilo === null && !window.EditorMufa._st.capaLineas.children.some((l) => l.shadowColor() === '#ffe14d')", 5)
-        assert await p.evaluar("window.EditorMufa._st.capaLineas.children.filter((l) => l.opacity() === 0.25).length") == 0
+        assert await p.evaluar("window.EditorMufa._st.capaLineas.children.filter((l) => l.opacity() === 0.25 && l.listening()).length") == 0
         # the choice of view is remembered
         await p.evaluar("window.EditorMufa.abrir(%d, 'MF Dos'); true" % ids["b"])
         await p.esperar("window.EditorMufa._st.conexiones.size === 2", 15)

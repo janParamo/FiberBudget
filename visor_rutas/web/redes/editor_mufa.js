@@ -37,6 +37,8 @@
     sucios: new Set(), temporal: 0, pilas: { deshacer: [], rehacer: [] },
     seleccion: [], stage: null, capa: null, capaLineas: null, puertos: new Map(), arrastre: null, quill: null,
     formulario: null, notaEditando: null, maximizado: false, colorPor: "hilo",
+    animar: leerPref("mufa-animar") !== "0",                                                  // the light of the cables moves (green dashes run, red ones throb)
+    luces: [], animacion: null,
     vistaHilos: leerPref("mufa-hilos") === "rectos" ? "rectos" : "sueltos",        // how the connections are drawn: «sueltos» (flowing waves, like loose cables; the default) or «rectos» (right-angled lines)
     plegados: new Set(),                                                              // buffers drawn closed («cableId:número de buffer»); remembered for each mufa
     hoverHilo: null,                                                                  // the fibre under the mouse: it and where it goes light up
@@ -115,6 +117,35 @@
     $("mu-sangria").disabled = !esFusion || !st.puedeEditar;
     $("mu-sangria").classList.toggle("activo", esFusion && !!fusion.sangria);
     $("mu-sangria").textContent = esFusion && fusion.sangria ? "Quitar sangría" : "Sangría";
+    const elegidas = st.seleccion.filter((x) => x.tipo === "conexion").map((x) => st.conexiones.get(x.id)).filter(Boolean);
+    const sel = $("mu-tipo-conexion");
+    if (sel) {
+      sel.disabled = !elegidas.length || !st.puedeEditar;
+      const tipos = new Set(elegidas.map((x) => tipoDeConexion(x) || "empalme"));
+      sel.options[0].textContent = elegidas.length ? (tipos.size > 1 ? `${elegidas.length} conexiones: tipos distintos` : `${elegidas.length} conexión${elegidas.length === 1 ? "" : "es"} elegida${elegidas.length === 1 ? "" : "s"}`) : "— elija conexiones —";
+      sel.value = elegidas.length && tipos.size === 1 ? [...tipos][0] : "";
+    }
+  }
+
+  /** Sets the kind of a connection (a tap is also kept in its own flag, as before). */
+  function ponerTipoConexion(x, tipo) {
+    x.tipo = tipo === "empalme" ? null : tipo || null;
+    x.sangria = x.tipo === "sangria";
+    if (!esNuevo(x.id)) st.sucios.add(`conexiones:${x.id}`);
+  }
+
+  /** The kind chosen in «Tipo de conexión» goes to every chosen connection at once. */
+  function cambiarTipoElegidas(tipo) {
+    if (!tipo || !st.puedeEditar) return;
+    const elegidas = st.seleccion.filter((x) => x.tipo === "conexion").map((x) => st.conexiones.get(x.id)).filter(Boolean);
+    const validas = tipo === "sangria" ? elegidas.filter((x) => x.a.hilo != null || x.b.hilo != null) : elegidas;
+    if (!validas.length) { mensaje("La sangría es de un hilo: elija conexiones que tengan un hilo", "error"); actualizarBarra(); return; }
+    antesDeCambiar();
+    validas.forEach((x) => ponerTipoConexion(x, tipo));
+    dibujar();
+    actualizarBarra();
+    const nombre = tipo === "empalme" ? "empalme normal" : TIPOS_CONEXION[tipo].texto.toLowerCase();
+    mensaje(`${validas.length} conexión${validas.length === 1 ? "" : "es"} como ${nombre}${validas.length < elegidas.length ? ` (${elegidas.length - validas.length} sin hilo se dejaron igual)` : ""}`, "ok");
   }
 
   /** Sangría: the chosen fusion is the tap of its fibre (it continues AND feeds a client here); drawn in red. */
@@ -122,8 +153,7 @@
     const s = st.seleccion[0], x = st.seleccion.length === 1 && s.tipo === "conexion" && st.conexiones.get(s.id);
     if (!x || (x.a.hilo == null && x.b.hilo == null) || !st.puedeEditar) return;
     antesDeCambiar();
-    x.sangria = !x.sangria;
-    st.sucios.add(`conexiones:${x.id}`);
+    ponerTipoConexion(x, x.sangria ? null : "sangria");
     dibujar();
     mensaje(x.sangria ? "Marcada como sangría: el hilo sigue y además alimenta a un cliente aquí" : "Ya no es sangría", "ok");
   }
@@ -933,7 +963,17 @@
 
   // ------------------------------------------------------------------ conexiones
   const COLOR_SANGRIA = "#e11d1d";
-  const COLOR_LIBRE = "#29b6f6", COLOR_BAJA = "#29b6f6", COLOR_SECUNDARIO = "#8e24aa", COLOR_PRIMARIO = "#d4a017";
+  const COLOR_LIBRE = "#29b6f6", COLOR_BAJA = "#29b6f6", COLOR_SECUNDARIO = "#8e24aa", COLOR_PRIMARIO = "#d4a017", COLOR_CONTINUIDAD = "#2e9e44";
+  /** The kinds of connection: the colour of the band (casing) under the line of the fibre, the name and what it means. The line itself keeps the colour of the fibre. */
+  const TIPOS_CONEXION = {
+    continuidad: { color: COLOR_CONTINUIDAD, texto: "Continuidad", ayuda: "el hilo pasa de un cable al otro (mufa de corte)" },
+    sangria: { color: COLOR_SANGRIA, texto: "Sangría", ayuda: "el hilo sigue su camino y además alimenta a un cliente aquí" },
+    punta: { color: COLOR_LIBRE, texto: "En punta", ayuda: "el hilo termina en esta mufa (punta)" },
+    primario: { color: COLOR_PRIMARIO, texto: "Splitter primario", ayuda: "alimenta un splitter primario" },
+    secundario: { color: COLOR_SECUNDARIO, texto: "Splitter secundario", ayuda: "alimenta un splitter secundario" },
+  };
+  /** The kind a connection is drawn as: the one saved in it, else a tap, else the one the name of its splitter says (primary / secondary); null: a plain splice. */
+  const tipoDeConexion = (x) => x.tipo || (x.sangria ? "sangria" : claseSplitter(x));
 
   /** The kind of splitter a connection goes to, by its name («SPL 1/8 SECUNDARIO»): «secundario», «primario» or null. */
   function claseSplitter(x) {
@@ -999,6 +1039,33 @@
     return { x: p.grupo.x() + (izq ? -6 : ANCHO_ETIQUETA + 60 - ACORTE), y: p.grupo.y() + p.dy, salida: izq ? -1 : 1 };
   }
 
+  // ------------------------------------------------------------------ luz de los cables
+  const LUZ_CON = "#3dff7c", LUZ_SIN = "#ff2d2d", MAX_LUCES = 150;
+  const menosMovimiento = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+
+  /** The light over a connection: green dashes that run along it when the light of the node reaches it, a red glow that throbs slowly when it does not. */
+  function luzDeConexion(x, puntos, grosor, opaca) {
+    if (!st.animar || x.luz === undefined || st.conexiones.size > MAX_LUCES) return;
+    const ok = !!x.luz, color = ok ? LUZ_CON : LUZ_SIN;
+    const forma = new Konva.Line({ points: puntos, bezier: enOla(), stroke: color, strokeWidth: grosor + (ok ? 1 : 3), lineJoin: "round", lineCap: "round", dash: ok ? [3, 13] : null,
+                                   opacity: ok ? opaca : 0.55 * opaca, shadowColor: color, shadowBlur: ok ? 8 : 12, shadowOpacity: 0.9, listening: false, name: "luz" });
+    st.capaLineas.add(forma);
+    st.luces.push({ forma, ok, base: opaca });
+  }
+
+  /** Starts or stops the one animation of the lights: only while there are lights to move, the window is seen and the user did not ask for less movement. */
+  function ajustarAnimacion() {
+    const mover = st.luces.length > 0 && !menosMovimiento() && !document.hidden && !$("modal-mufa").hidden;
+    if (mover && !st.animacion) {
+      st.animacion = new Konva.Animation((marco) => {
+        const t = marco.time / 1000;
+        st.luces.forEach((l) => { if (l.ok) l.forma.dashOffset(-((t * 45) % 16)); else l.forma.opacity(l.base * (0.15 + 0.75 * (0.5 + 0.5 * Math.sin((t * 2 * Math.PI) / 2.8)))); });
+      }, st.capaLineas);
+      st.animacion.start();
+    } else if (!mover && st.animacion) { st.animacion.stop(); st.animacion = null; }
+  }
+  document.addEventListener("visibilitychange", () => { if (st.datos && st.stage) ajustarAnimacion(); });
+
   /** While something is dragged the lines are redrawn at most once per frame (the mouse sends many more events than the screen shows). */
   let conexionesPendientes = 0;
   function programarConexiones() {
@@ -1008,6 +1075,7 @@
   function dibujarConexiones() {
     if (st.arrastre) st.arrastre.linea.remove();                  // the dashed line of a drag in progress survives the redraw
     st.capaLineas.destroyChildren();
+    st.luces = [];
     if (st.arrastre) st.capaLineas.add(st.arrastre.linea);
     st.marcos = marcosDeCables();
     let i = 0;
@@ -1035,21 +1103,26 @@
       const delHover = st.hoverHilo != null && (x.a.hilo === st.hoverHilo || x.b.hilo === st.hoverHilo);
       const brillo = sel ? "#1f6feb" : traza ? "#ffd400" : delHover ? COLOR_HOVER : null;
       const porFuente = st.colorPor === "fuente", fuente = x.fuente || "usuario";      // no source: drawn in the editor before the migration
-      const clase = !x.sangria && !porFuente ? claseSplitter(x) : null;                // purple dashed: a secondary splitter; gold: a primary one (red: a tap)
-      const linea = new Konva.Line({ points: enOla() ? rutaOla(p1, p2, carril) : ruta(p1, p2, carril), bezier: enOla(), stroke: x.sangria ? COLOR_SANGRIA : clase === "secundario" ? COLOR_SECUNDARIO : clase === "primario" ? COLOR_PRIMARIO : porFuente ? COLOR_FUENTE[fuente] || COLOR_FUENTE.estimado : colorCable || colorConexion(x),
-                                     strokeWidth: sel || traza || delHover ? 5 : x.sangria ? 4 : 3, lineJoin: "round", hitStrokeWidth: 12,
-                                     dash: oscura || clase === "secundario" ? [8, 5] : porFuente && fuente === "estimado" ? [5, 4] : null, shadowColor: brillo, shadowBlur: brillo ? 10 : 0,
-                                     shadowOpacity: brillo ? 1 : 0, opacity: (trazado() && !traza && !sel) || (st.hoverHilo != null && !delHover && !sel) ? 0.25 : 1 });
-      if (String(linea.stroke()).toLowerCase() === "#ffffff") {          // a white fibre: a dark contour under its line so it is seen on the white canvas
+      const tipo = porFuente ? null : tipoDeConexion(x), banda = tipo ? TIPOS_CONEXION[tipo].color : null;
+      const grosor = sel || traza || delHover ? 5 : 3, opaca = (trazado() && !traza && !sel) || (st.hoverHilo != null && !delHover && !sel) ? 0.25 : 1;
+      const ptsLinea = enOla() ? rutaOla(p1, p2, carril) : ruta(p1, p2, carril);
+      if (banda) st.capaLineas.add(new Konva.Line({ points: ptsLinea, bezier: enOla(), stroke: banda, strokeWidth: grosor + 6, lineJoin: "round", lineCap: "round", opacity: 0.85 * opaca, listening: false, name: "banda" }));
+      const linea = new Konva.Line({ points: ptsLinea, bezier: enOla(), stroke: porFuente ? COLOR_FUENTE[fuente] || COLOR_FUENTE.estimado : colorCable || colorConexion(x),
+                                     strokeWidth: grosor, lineJoin: "round", hitStrokeWidth: 14,
+                                     dash: oscura ? [8, 5] : porFuente && fuente === "estimado" ? [5, 4] : null, shadowColor: brillo, shadowBlur: brillo ? 10 : 0,
+                                     shadowOpacity: brillo ? 1 : 0, opacity: opaca });
+      if (String(linea.stroke()).toLowerCase() === "#ffffff" && !banda) {          // a white fibre (with a band under it it is seen by itself): a dark contour under its line so it is seen on the white canvas
         st.capaLineas.add(new Konva.Line({ points: linea.points(), bezier: enOla(), stroke: CONTORNO, strokeWidth: linea.strokeWidth() + 3, opacity: 0.55 * linea.opacity(), lineJoin: "round", listening: false }));
       }
       linea.on("click", (e) => { e.cancelBubble = true; seleccionar({ tipo: "conexion", id: x.id }, e.evt.ctrlKey); });
       const origen = (FUENTE[x.fuente] ? `<div class="nota">Dato: ${FUENTE[x.fuente]}${x.confianza ? ` · confianza ${esc(x.confianza)}` : ""}</div>` : "")
         + (x.bandeja ? `<div class="nota">Bandeja ${x.bandeja} · posición ${x.posicion}${x.posicion_estimada ? " (estimada)" : ""}</div>` : "");
-      linea.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tooltip(`${esc(describir(x.a))} ↔ ${esc(describir(x.b))}${x.sangria ? '<div class="nota"><b>Sangría</b>: el hilo sigue su camino y además alimenta a un cliente aquí</div>' : ""}${origen}`); });
+      linea.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tooltip(`${esc(describir(x.a))} ↔ ${esc(describir(x.b))}${tipo ? `<div class="nota"><b>${TIPOS_CONEXION[tipo].texto}</b>: ${TIPOS_CONEXION[tipo].ayuda}</div>` : ""}${origen}`); });
       linea.on("mouseleave", () => { st.stage.container().style.cursor = ""; tooltip(null); });
       st.capaLineas.add(linea);
+      luzDeConexion(x, ptsLinea, grosor, opaca);                                  // above its line: the light runs over the fibre
     });
+    ajustarAnimacion();
     lineasClientes();
     lineasNodo();
     st.capaLineas.batchDraw();
@@ -1133,9 +1206,9 @@
     antesDeCambiar();
     const tomados = [a, b].filter((r) => r.hilo != null && ocupado(`h:${r.hilo}`)).map((r) => r.hilo);
     tomados.forEach((h) => st.conexiones.forEach((y) => {   // the fibre was already connected here: now it has two ends, a tap (sangría): all of them red
-      if ((y.a.hilo === h || y.b.hilo === h) && !y.sangria) { y.sangria = true; if (!esNuevo(y.id)) st.sucios.add(`conexiones:${y.id}`); }
+      if ((y.a.hilo === h || y.b.hilo === h) && !y.sangria) { ponerTipoConexion(y, "sangria"); }
     }));
-    const x = { id: nuevoId(), version: null, a, b, sangria: tomados.length > 0 };
+    const x = { id: nuevoId(), version: null, a, b, sangria: tomados.length > 0, tipo: tomados.length > 0 ? "sangria" : null };
     st.conexiones.set(x.id, x);
     st.sucios.add(`conexiones:${x.id}`);
     st.seleccion = [{ tipo: "conexion", id: x.id }];
@@ -1993,6 +2066,7 @@
     if (!(await cargarMufa(mufaId))) { $("modal-mufa").hidden = true; return; }
     st.migas[0].nombre = st.datos.mufa.nombre;
     pintarMigas();
+    ajustarAnimacion();
   }
 
   async function confirmarSalida(destino) {
@@ -2251,9 +2325,10 @@
       f.elements.a.value = String(a); f.elements.b.value = String(b);
     }
     f.elements.hilos.value = "";
+    f.elements.tipo.value = "continuidad";
     const nombreCable = (id) => (st.cables.find((c) => c.id === id) || {}).nombre || `cable ${id}`;
     $("mu-ct-actual").hidden = !entradas.length;
-    $("mu-ct-actual").innerHTML = entradas.length ? `<b>Ya en continuidad:</b> ${entradas.map((e) => `${esc(nombreCable(e.cables[0]))} ↔ ${esc(nombreCable(e.cables[1]))}: hilos ${esc(e.hilos || "—")}`).join(" · ")}` : "";
+    $("mu-ct-actual").innerHTML = entradas.length ? `<b>Ya empalmados:</b> ${entradas.map((e) => `${esc(nombreCable(e.cables[0]))} ↔ ${esc(nombreCable(e.cables[1]))}: hilos ${esc(e.hilos || "—")}`).join(" · ")}` : "";
     [...f.elements].forEach((x) => { if (x.name) x.disabled = !!problema; });
     f.querySelector("[type=submit]").disabled = !!problema;
     $("mu-ct-quitar").hidden = !entradas.length || !!problema;
@@ -2265,12 +2340,12 @@
   async function aplicarContinuidad(ev, quitar = false) {
     if (ev) ev.preventDefault();
     const f = $("mu-ct-form");
-    const r = await Redes.llamar("continuidad_mufa", { mufa_id: st.mufaId, cable_a: Number(f.elements.a.value), cable_b: Number(f.elements.b.value), hilos: f.elements.hilos.value, quitar });
+    const r = await Redes.llamar("continuidad_mufa", { mufa_id: st.mufaId, cable_a: Number(f.elements.a.value), cable_b: Number(f.elements.b.value), hilos: f.elements.hilos.value, quitar, tipo: f.elements.tipo.value });
     if (!r.ok) { $("mu-ct-error").textContent = r.error; return; }
     $("modal-mu-cont").hidden = true;
     recargar(r);
     const c = r.continuidad || { hilos: [], saltados: [], texto: "" };
-    mensaje(quitar ? "Continuidad quitada" : `En continuidad: hilos ${c.texto || "—"}${c.saltados.length ? ` · ya tenían conexión y se respetaron: ${c.saltados.join(", ")}` : ""}`, "ok");
+    mensaje(quitar ? "Hilos desempalmados" : `Empalmados (${f.elements.tipo.selectedOptions[0].textContent.replace(/ \(.*\)$/, "").toLowerCase()}): hilos ${c.texto || "—"}${c.saltados.length ? ` · ya tenían conexión y se respetaron: ${c.saltados.join(", ")}` : ""}`, "ok");
   }
 
   // ------------------------------------------------------------------ exportar (PNG / PDF)
@@ -2367,6 +2442,7 @@
     else if (nCambios() && st.puedeEditar
              && !(await Redes.confirmar(`Hay ${nCambios()} cambio(s) sin guardar en ${st.datos.mufa.nombre}. ¿Cerrar sin guardar?`, "Cerrar sin guardar"))) return;
     $("modal-mufa").hidden = true;
+    ajustarAnimacion();                                                              // nothing moves behind a closed editor
     ocultarMenu();
     tooltip(null);
     if (window.visor && window.visor.aparte === "mufa") window.visor.cerrarVentana();      // in its own window, closing the editor closes the window
@@ -2448,6 +2524,7 @@
       if ($("modal-mufa").hidden) window.DiagramaLogico.abrir(proyecto, { inicio });
     });
     $("mu-sangria").addEventListener("click", alternarSangria);
+    $("mu-tipo-conexion").addEventListener("change", (e) => cambiarTipoElegidas(e.target.value));
     $("mu-trazar").addEventListener("click", () => { const s = st.seleccion[0]; if (s && s.tipo === "hilo") trazarHilo(s.id); });
     iniciarPaleta();
     $("mu-hc-form").addEventListener("submit", guardarClienteHilo);
@@ -2529,6 +2606,8 @@
     $("mu-validar").addEventListener("click", validar);
     conectarAsignarVisio();
     $("mu-colores").addEventListener("change", (e) => { st.colorPor = e.target.value; dibujarConexiones(); pintarResumen(); });
+    $("mu-animar").value = st.animar ? "1" : "0";
+    $("mu-animar").addEventListener("change", (e) => { st.animar = e.target.value !== "0"; guardarPref("mufa-animar", st.animar ? "1" : "0"); dibujarConexiones(); });
     $("mu-hilos-vista").value = st.vistaHilos;
     $("mu-hilos-vista").addEventListener("change", (e) => { st.vistaHilos = e.target.value === "sueltos" ? "sueltos" : "rectos"; guardarPref("mufa-hilos", st.vistaHilos); dibujar(); });
     $("mu-plegar").addEventListener("click", () => plegarTodos(true));

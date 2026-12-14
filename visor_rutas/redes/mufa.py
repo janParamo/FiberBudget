@@ -19,11 +19,26 @@ optimista por registro e historial (entidad splitter / conector / conexion / hil
 import re
 from typing import Any
 
-from visor_rutas.redes import bandejas, proyectos, repositorio, texto
+from visor_rutas.redes import bandejas, energia, proyectos, repositorio, texto
 from visor_rutas.redes.db import ConflictoVersion, DatosInvalidos, NoEncontrado, SinPermiso
 
 SALIDAS = (2, 4, 8, 16, 32)
 ESTADOS = ("activo", "oscura", "baja", "reservado", "danado")
+TIPOS_CONEXION = ("continuidad", "sangria", "punta", "primario", "secundario")      # None: a plain splice. «sangria» lives in the `sangria` column, the others in `tipo`
+
+
+def tipo_conexion(fila: Any) -> str | None:
+    """The kind a connection is shown as: «sangria» when it is a tap, else its saved type (None: a plain splice)."""
+    return "sangria" if fila["sangria"] else fila.get("tipo")
+
+
+def _tipo_valido(valor: Any, quien: str) -> str | None:
+    t = (str(valor).strip().lower() if valor else "") or None
+    if t == "empalme":
+        t = None
+    if t is not None and t not in TIPOS_CONEXION:
+        raise DatosInvalidos({quien: "tipo de conexión no válido"})
+    return t
 NOMBRE_ESTADO = {"activo": "activo", "oscura": "fibra oscura", "baja": "cliente de baja", "reservado": "reservado",
                  "danado": "dañado"}
 
@@ -126,11 +141,13 @@ def leer(con: Any, actor: dict[str, Any], *, mufa_id: int) -> dict[str, Any]:
         (m["id"],)).fetchall()]
     hilos_visibles = {f["id"] for c in cables for f in c["fibras"]}
     conexiones = []
-    for x in con.execute("SELECT * FROM redes.conexiones WHERE mufa_id = %s AND borrado_en IS NULL ORDER BY id", (m["id"],)).fetchall():
+    filas_conexion = con.execute("SELECT * FROM redes.conexiones WHERE mufa_id = %s AND borrado_en IS NULL ORDER BY id", (m["id"],)).fetchall()
+    con_luz = energia.luz_de_conexiones(con, filas_conexion)                      # does the light of the node reach each connection
+    for x in filas_conexion:
         if any(h and h not in hilos_visibles for h in (x["a_hilo_id"], x["b_hilo_id"])):
             continue                                                      # a connection of a hidden cable (see repositorio.cable_visible) is not drawn
         conexiones.append({"id": x["id"], "version": x["version"], "fuente": x["fuente"], "confianza": x["confianza"],
-                           "bandeja": x["bandeja"], "posicion": x["posicion_en_bandeja"], "posicion_estimada": x["posicion_estimada"], "sangria": x["sangria"],
+                           "bandeja": x["bandeja"], "posicion": x["posicion_en_bandeja"], "posicion_estimada": x["posicion_estimada"], "sangria": x["sangria"], "tipo": tipo_conexion(x), "luz": con_luz.get(x["id"], False),
                            "a": {"hilo": x["a_hilo_id"]} if x["a_hilo_id"] else _ref_puerto(con, x["a_puerto_id"]),
                            "b": {"hilo": x["b_hilo_id"]} if x["b_hilo_id"] else _ref_puerto(con, x["b_puerto_id"])})
     notas = [dict(n) for n in con.execute(
@@ -437,8 +454,21 @@ def guardar(con: Any, actor: dict[str, Any], *, mufa_id: int, cambios: dict[str,
             if len(quedan) == 1 and not _alimenta_cliente(con, mid, h):
                 con.execute("UPDATE redes.conexiones SET sangria = false, version = version + 1, actualizado_en = now(), actualizado_por = %s WHERE id = %s AND sangria",
                             (actor["id"], quedan[0]["id"]))
+        for d in lista("conexiones"):                              # the kind of an existing fusion (continuity, tap, in the tip, primary, secondary; empty: a plain splice)
+            if d.get("eliminar") or _es_nuevo(d.get("id")) or "tipo" not in d:
+                continue
+            actual = _propio(con, "conexiones", int(d["id"]), mid, "Conexión")
+            nuevo = _tipo_valido(d["tipo"], "Conexión")
+            if nuevo == tipo_conexion(actual):
+                continue
+            if nuevo == "sangria" and not (actual["a_hilo_id"] or actual["b_hilo_id"]):
+                raise DatosInvalidos({"Conexión": "la sangría es de un hilo: elija una conexión que tenga un hilo"})
+            valores = {"sangria": nuevo == "sangria", "tipo": None if nuevo == "sangria" else nuevo}
+            antes, despues = _actualizar(con, "conexiones", actual["id"], d, valores, actor, "Conexión")
+            repositorio.registrar(con, actor["id"], "conexion", actual["id"], "editar",
+                                  repositorio.diferencias({"tipo": tipo_conexion(antes)}, {"tipo": tipo_conexion(despues)}), proyecto_id=proyecto_id)
         for d in lista("conexiones"):                              # sangría: an existing fusion marked (or unmarked) as the tap of its fibre
-            if d.get("eliminar") or _es_nuevo(d.get("id")) or "sangria" not in d:
+            if d.get("eliminar") or _es_nuevo(d.get("id")) or "sangria" not in d or "tipo" in d:
                 continue
             actual = _propio(con, "conexiones", int(d["id"]), mid, "Conexión")
             marca = bool(d["sangria"])
@@ -472,14 +502,16 @@ def guardar(con: Any, actor: dict[str, Any], *, mufa_id: int, cambios: dict[str,
                                           (puerto, puerto)).fetchone():
                     raise DatosInvalidos({quien: "ese puerto ya está conectado: quite primero su conexión"})
             # a fusion whose fibre already feeds a client of this mufa is a tap (sangría) by itself
-            sangria = bool((a_hilo or b_hilo) and (d.get("sangria") or tomados or (a_hilo and b_hilo and any(_alimenta_cliente(con, mid, h) for h in (a_hilo, b_hilo)))))
+            tipo_nuevo = _tipo_valido(d.get("tipo"), quien)
+            sangria = bool((a_hilo or b_hilo) and (d.get("sangria") or tipo_nuevo == "sangria" or tomados or (a_hilo and b_hilo and any(_alimenta_cliente(con, mid, h) for h in (a_hilo, b_hilo)))))
             if tomados:
                 con.execute("UPDATE redes.conexiones SET sangria = true, version = version + 1, actualizado_en = now(), actualizado_por = %s "
                             "WHERE mufa_id = %s AND borrado_en IS NULL AND NOT sangria AND (a_hilo_id = ANY(%s) OR b_hilo_id = ANY(%s))",
                             (actor["id"], mid, tomados, tomados))
             fila = repositorio.insertar(con, "conexiones", {"proyecto_id": proyecto_id, "mufa_id": mid, "a_hilo_id": a_hilo,
                                                             "a_puerto_id": a_puerto, "b_hilo_id": b_hilo, "b_puerto_id": b_puerto,
-                                                            "sangria": sangria, "fuente": "usuario", "confianza": "verificada"}, actor["id"])
+                                                            "sangria": sangria, "tipo": None if (sangria or tipo_nuevo == "sangria") else tipo_nuevo,
+                                                            "fuente": "usuario", "confianza": "verificada"}, actor["id"])
             ids[str(d["id"])] = fila["id"]
             repositorio.registrar(con, actor["id"], "conexion", fila["id"], "crear",
                                   {"a": [None, _texto_extremo(con, a_hilo, a_puerto)], "b": [None, _texto_extremo(con, b_hilo, b_puerto)]},

@@ -22,7 +22,7 @@ import psycopg
 
 from psycopg.types.json import Jsonb
 
-from visor_rutas.redes import proyectos, repositorio, usuarios
+from visor_rutas.redes import energia, proyectos, repositorio, usuarios
 from visor_rutas.redes.db import ConflictoVersion, DatosInvalidos, NoEncontrado, SinPermiso
 
 log = logging.getLogger(__name__)
@@ -195,6 +195,9 @@ def lienzo(con: Any, actor: dict[str, Any], *, proyecto_id: int, lienzo_id: int 
         "AND c.origen_id IN (SELECT id FROM redes.elementos WHERE proyecto_id = %s AND tipo = ANY(%s)) "
         "AND c.destino_id IN (SELECT id FROM redes.elementos WHERE proyecto_id = %s AND tipo = ANY(%s)) ORDER BY c.id",
         (p["id"], p["id"], list(TIPOS), p["id"], list(TIPOS))).fetchall()]
+    luz = energia.luz_de_cables(con, [c["id"] for c in cables])                       # does the light of the node reach the cable (None: not known)
+    for c in cables:
+        c["luz"] = luz.get(c["id"])
     return {"proyecto": {**p, "puede_editar": editar}, "lienzo": lz, "lienzos": lienzos, "elementos": elementos, "colocados": colocados, "cables": cables}
 
 

@@ -70,7 +70,7 @@ async def _colores(mundo_):
         await p.esperar("window.EditorMufa && window.Redes && window.Redes.disponible", 30)
         await p.evaluar("window.EditorMufa.abrir(%d, 'MF Uno'); true" % ids["a"])
         await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.conexiones.size === 2", 15)
-        lineas = await p.evaluar("window.EditorMufa._st.capaLineas.find('Line').filter((l) => l.name() !== 'hilo-cliente').map((l) => [l.stroke(), (l.dash() || []).length > 0])")
+        lineas = await p.evaluar("window.EditorMufa._st.capaLineas.find('Line').filter((l) => !['hilo-cliente', 'banda', 'luz'].includes(l.name())).map((l) => [l.stroke(), (l.dash() || []).length > 0])")
         assert ["#d4a017", False] in lineas and ["#8e24aa", True] in lineas             # primary: gold, continuous; secondary: purple, dashed
         # a free fibre at the tip has a light-blue ring; one with a client or a connection does not
         anillo = await p.evaluar("""(() => { const st = window.EditorMufa._st, c = st.cables[0]; const col = (n) => st.capa.find('.puerto').find((x) => x.getAttr('puerto') === 'h:' + c.fibras.find((f) => f.numero === n).id).stroke();

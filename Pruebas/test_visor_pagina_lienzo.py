@@ -61,6 +61,12 @@ async def _recorrido(zona):
         await p_.evaluar("document.querySelector('#lz-lista [data-lz-item=\"%d\"]').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); true" % ids["m2"])
         await p_.esperar("window.Esquema._st.cajas.size === 3 && window.Esquema._st.lineas.size === 2", 25)       # both cables of the zone are drawn
         await p_.esperar("document.getElementById('lz-estado').textContent.includes('Guardado')", 10)
+        # the light: the trunk leaves the node (green dashes that run); the other cable has no splices yet (nothing known: no light)
+        assert await p_.evaluar("window.Esquema._st.luces.map((l) => l.ok)") == [True] and await p_.evaluar("window.Esquema._st.animacion !== null") is True
+        await p_.evaluar("document.getElementById('lz-luz').click(); true")
+        assert await p_.evaluar("window.Esquema._st.luces.length") == 0 and await p_.evaluar("window.Esquema._st.animacion") is None
+        await p_.evaluar("document.getElementById('lz-luz').click(); true")
+        assert await p_.evaluar("window.Esquema._st.luces.length") == 1
         filas = _consulta(con, "SELECT elemento_id, x, y FROM redes.lienzo_elementos ORDER BY elemento_id")
         assert {f["elemento_id"] for f in filas} == set(ids.values()) and len(filas) == 3
         y = {f["elemento_id"]: f["y"] for f in filas}

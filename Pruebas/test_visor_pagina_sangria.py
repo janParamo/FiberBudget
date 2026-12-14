@@ -29,17 +29,17 @@ async def _editor(mundo_):
         await p.evaluar("window.EditorMufa.abrir(%d, 'MF Dos'); true" % ids["b"])
         await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.conexiones.size === 1", 15)
         assert await p.evaluar("document.getElementById('mu-sangria').disabled") is True               # nothing chosen
-        await p.evaluar("window.EditorMufa._st.capaLineas.children[0].fire('click', {evt: new MouseEvent('click')}); true")
+        await p.evaluar("window.EditorMufa._st.capaLineas.children.filter(l => !['banda', 'luz'].includes(l.name()))[0].fire('click', {evt: new MouseEvent('click')}); true")
         assert await p.evaluar("document.getElementById('mu-sangria').disabled") is False
-        assert await p.evaluar("window.EditorMufa._st.capaLineas.children[0].stroke()") != "#e11d1d"
+        assert await p.evaluar("(window.EditorMufa._st.capaLineas.find('.banda')[0] || {stroke: () => null}).stroke()") != "#e11d1d"
         await p.evaluar("document.getElementById('mu-sangria').click(); true")
-        assert await p.evaluar("window.EditorMufa._st.capaLineas.children[0].stroke()") == "#e11d1d"      # drawn in red
+        assert await p.evaluar("(window.EditorMufa._st.capaLineas.find('.banda')[0] || {stroke: () => null}).stroke()") == "#e11d1d"      # drawn in red: a band of that colour under the line of the fibre
         assert await p.evaluar("document.getElementById('mu-sangria').textContent") == "Quitar sangría"
         await p.evaluar("document.getElementById('mu-aplicar').click(); true")
         await p.esperar("document.getElementById('mu-cambios').textContent === 'Guardado'", 10)
         assert _sangrias(con) == [True]
-        assert await p.evaluar("window.EditorMufa._st.capaLineas.children[0].stroke()") == "#e11d1d"      # still red after reloading from the server
-        await p.evaluar("window.EditorMufa._st.capaLineas.children[0].fire('click', {evt: new MouseEvent('click')}); document.getElementById('mu-sangria').click(); document.getElementById('mu-aplicar').click(); true")
+        assert await p.evaluar("(window.EditorMufa._st.capaLineas.find('.banda')[0] || {stroke: () => null}).stroke()") == "#e11d1d"      # still red after reloading from the server
+        await p.evaluar("window.EditorMufa._st.capaLineas.children.filter(l => !['banda', 'luz'].includes(l.name()))[0].fire('click', {evt: new MouseEvent('click')}); document.getElementById('mu-sangria').click(); document.getElementById('mu-aplicar').click(); true")
         await p.esperar("document.getElementById('mu-cambios').textContent === 'Guardado'", 10)
         assert _sangrias(con) == [False]
         assert await p.errores() == []
@@ -112,7 +112,7 @@ async def _lados(mundo_):
         await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.conexiones.size === 1", 15)
         assert await p.evaluar("window.EditorMufa._conectar('h:%d', 's:%d:entrada:1')" % (h11, s_id)) is True
         # the two ends of the tapped fibre leave its box from opposite sides: the first points start at the port, the second at the other edge of the box
-        inicios = await p.evaluar("window.EditorMufa._st.capaLineas.children.map(l => l.points()[0])")
+        inicios = await p.evaluar("window.EditorMufa._st.capaLineas.children.filter(l => !['banda', 'luz'].includes(l.name())).map(l => l.points()[0])")
         puerto = await p.evaluar("(() => { const st = window.EditorMufa._st, q = st.puertos.get('h:%d'); return q.grupo.x() + q.dx; })()" % h11)
         assert len(inicios) == 2 and abs(inicios[0] - puerto) < 1 and abs(inicios[1] - puerto) > 20
         # the fibre shows a second circle (same number) on the other side of its cable box
