@@ -1037,6 +1037,7 @@
                                                            strokeWidth: 3, dash: [6, 4], listening: false }) };
       st.capaLineas.add(st.arrastre.linea);
       st.stage.draggable(false);
+      tooltip(null);
     });
   }
 
@@ -1125,7 +1126,7 @@
 
   function tooltip(html) {
     const caja = $("mu-tooltip");
-    if (!html) { caja.hidden = true; return; }
+    if (!html || st.arrastre) { caja.hidden = true; return; }          // none while a connection is being dragged: it would cover the fibre where it is dropped
     caja.innerHTML = html;
     caja.hidden = false;
     // next to the pointer, kept inside the canvas (above the pointer when it does not fit below)
