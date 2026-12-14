@@ -56,7 +56,9 @@
     $("mensaje-texto").textContent = texto;
     $("mensaje-texto").title = texto;
     clearTimeout(relojMensaje);
-    if (tipo !== "cargando" && !VENTANA) relojMensaje = setTimeout(() => caja.classList.add("oculto"), tipo === "error" ? 12000 : 7000);
+    // A «cargando» notice has no end of its own (whoever asked for it replaces it when the work ends), but one that was never replaced (an error in between, a request that
+    // never answers) must not stay on screen for ever: it goes away after a while (the notice that replaces it, if any, is a new call and restarts the clock).
+    if (!VENTANA) relojMensaje = setTimeout(() => caja.classList.add("oculto"), tipo === "cargando" ? 45000 : tipo === "error" ? 12000 : 7000);
   }
 
   async function copiar(texto, avisoOk) {

@@ -34,12 +34,19 @@ def test_only_the_written_fibres_go_in_continuity_with_the_same_number(mundo):
     assert r["continuidad"] == {"hilos": [1, 2, 3, 4, 8], "saltados": [], "texto": "1-4, 8"}
     assert _numeros(r) == [(1, 1), (2, 2), (3, 3), (4, 4), (8, 8)]                           # the same number on both cables; nothing else
     assert r["mufa"]["propiedades"]["continuidad"]["hilos"] == "1-4, 8"                        # it stays in the mufa
-    # applying another list replaces what the last one made
+    # another list ADDS: the earlier continuity stays
     r = continuidad.aplicar(con, admin, mufa_id=ids["b"], cable_a=c["Distribución"], cable_b=c["Otro"], hilos="5-6")
-    assert _numeros(r) == [(5, 5), (6, 6)]
-    # taken off
+    assert _numeros(r) == [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (8, 8)]
+    assert r["mufa"]["propiedades"]["continuidades"][0]["hilos"] == "1-6, 8"                  # one entry per pair of cables that grows
+    # taking off some fibres only
+    r = continuidad.aplicar(con, admin, mufa_id=ids["b"], cable_a=c["Distribución"], cable_b=c["Otro"], hilos="1-2", quitar=True)
+    assert _numeros(r) == [(3, 3), (4, 4), (5, 5), (6, 6), (8, 8)] and r["mufa"]["propiedades"]["continuidades"][0]["hilos"] == "3-6, 8"
+    # the same range again is not duplicated: those fibres are already connected
+    r = continuidad.aplicar(con, admin, mufa_id=ids["b"], cable_a=c["Distribución"], cable_b=c["Otro"], hilos="3-4")
+    assert r["continuidad"]["saltados"] == [3, 4] and len(_numeros(r)) == 5
+    # taken off: all of them
     r = continuidad.aplicar(con, admin, mufa_id=ids["b"], quitar=True)
-    assert _numeros(r) == [] and "continuidad" not in r["mufa"]["propiedades"]
+    assert _numeros(r) == [] and "continuidad" not in r["mufa"]["propiedades"] and "continuidades" not in r["mufa"]["propiedades"]
 
 
 def test_fibres_already_connected_are_respected_and_a_fibre_the_cables_do_not_have_is_refused(mundo):

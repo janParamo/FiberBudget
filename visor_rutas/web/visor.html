@@ -680,12 +680,13 @@
         <button id="mu-ct-x" type="button" class="btn-icono" aria-label="Cerrar">✕</button></header>
       <form id="mu-ct-form" class="config-cuerpo" autocomplete="off" novalidate>
         <p class="nota">En una mufa de corte los hilos pasan de un cable al otro con el mismo número. Escriba cuáles van en continuidad y se conectan solos; los que no escriba no se conectan.
-          Los hilos que ya tienen una conexión aquí se respetan.</p>
+          Los hilos que ya tienen una conexión aquí se respetan. Cada vez que aplica se agrega a lo que ya estaba en continuidad.</p>
+        <p id="mu-ct-actual" class="nota" hidden></p>
         <label class="dg-campo dg-ancho">De este cable <select name="a"></select></label>
         <label class="dg-campo dg-ancho">A este cable <select name="b"></select></label>
         <label class="dg-campo dg-ancho">Hilos en continuidad <input name="hilos" maxlength="120" placeholder="1-12, 15, 20-24  (o «todos»)"></label>
         <p id="mu-ct-error" class="vp-estado error" role="alert"></p>
-        <div class="lz-cable-botones"><button id="mu-ct-quitar" type="button" class="btn" hidden>Quitar la continuidad</button><button id="mu-ct-cancelar" type="button" class="btn">Cancelar</button>
+        <div class="lz-cable-botones"><button id="mu-ct-quitar" type="button" class="btn" hidden title="Quita los hilos escritos de estos dos cables; sin escribir ninguno, quita todos los de estos dos cables">Quitar continuidad</button><button id="mu-ct-cancelar" type="button" class="btn">Cancelar</button>
           <button type="submit" class="btn btn-primario">Aplicar</button></div>
       </form>
     </div>
@@ -1430,9 +1431,9 @@
     <button id="estado-modo" type="button" class="estado-modo" title="Modo y servidor (clic: configuración)"></button>
   </footer>
   <!-- Aviso flotante sobre la barra: con la ventana angosta la barra no deja espacio para el texto y el mensaje quedaba tapado -->
-  <div id="mensaje" class="mensaje" role="status">
+  <div id="mensaje" class="mensaje oculto" role="status">
     <span id="spinner" class="spinner" hidden></span>
-    <span id="mensaje-texto">Cargando…</span>
+    <span id="mensaje-texto"></span>
   </div>
 
   <!-- Visor del diagrama Visio real de una mufa -->

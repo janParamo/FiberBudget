@@ -33,10 +33,15 @@ async def _recorrido(mundo_):
         assert await p.evaluar("document.getElementById('mu-estado') !== null") is True
         fila = [dict(f) for f in con.execute("SELECT count(*) AS n FROM redes.conexiones WHERE mufa_id = %s AND borrado_en IS NULL", (ids["b"],)).fetchall()]
         assert fila == [{"n": 5}]
-        # open again: it remembers what was written, and it can be taken off
+        # open again: it says what is already in continuity, a second application ADDS to it, and it can be taken off
         await p.evaluar("document.getElementById('mu-continuidad').click(); true")
-        assert await p.evaluar("document.getElementById('mu-ct-form').elements.hilos.value") == "1-4, 8"
+        assert await p.evaluar("document.getElementById('mu-ct-form').elements.hilos.value") == ""
+        assert "1-4, 8" in await p.evaluar("document.getElementById('mu-ct-actual').textContent")
         assert await p.evaluar("document.getElementById('mu-ct-quitar').hidden") is False
+        await p.evaluar("(() => { const f = document.getElementById('mu-ct-form'); f.elements.hilos.value = '10-12'; f.requestSubmit(); return true; })()")
+        await p.esperar("document.getElementById('modal-mu-cont').hidden && window.EditorMufa._st.conexiones.size === 8", 10)      # the earlier five stay
+        await p.evaluar("document.getElementById('mu-continuidad').click(); true")
+        assert "1-4, 8, 10-12" in await p.evaluar("document.getElementById('mu-ct-actual').textContent")
         await p.evaluar("document.getElementById('mu-ct-quitar').click(); true")
         await p.esperar("window.EditorMufa._st.conexiones.size === 0", 10)
         assert await p.errores() == []

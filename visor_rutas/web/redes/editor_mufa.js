@@ -459,25 +459,51 @@
     g.add(pastilla);
   }
 
-  /** A closed buffer is only its header pill («▸ Buffer 1 · 8 hilos»): no tube, no ribbon, no counter. The connections of its fibres (drawn as waves) end at the edge of the pill that faces
-   *  them, one beside the other, each with the colour of its fibre. They cannot be joined from here: the buffer is opened (a click on the pill) when a fibre has to be joined. */
+  /** The destinations of the connections of a fibre, as keys: the other cable AND buffer when the other end is a fibre («cableId:buffer»), the port itself when it is a splitter or connector. */
+  function destinosDe(f) {
+    const claves = [];
+    st.conexiones.forEach((x) => {
+      const otro = x.a.hilo === f.id ? x.b : x.b.hilo === f.id ? x.a : null;
+      if (!otro) return;
+      if (otro.hilo != null) { const [oc, of] = fibraPorId(otro.hilo); claves.push(oc ? `${oc.id}:${bufferDe(oc, of.numero)}` : `h:${otro.hilo}`); }
+      else claves.push(claveDe(otro));
+    });
+    return claves;
+  }
+
+  /** The closed end of a connection between two fibres: «cableId:buffer» of the closed buffer of each end ("" when that end is in an open buffer). */
+  function extremoPlegado(ref) {
+    if (ref.hilo == null) return "";
+    const [c, f] = fibraPorId(ref.hilo);
+    return c && f && estaPlegado(c, bufferDe(c, f.numero)) ? `${c.id}:${bufferDe(c, f.numero)}` : "";
+  }
+
+  /** A closed buffer is only its header pill («▸ Buffer 1 · 8 hilos»): no tube, no ribbon, no counter. What leaves it is ONE cable (one line, with the colour of the buffer) toward each
+   *  buffer it is connected to: eight fibres going to the same buffer are one line, two destinations are two lines. The fibres share the point of their line; they cannot be joined from here:
+   *  the buffer is opened (a click on the pill) when a fibre has to be joined. */
   function dibujarBufferPlegado(g, c, b, n, fibras, y, etiquetaX, izq) {
     const largo = ANCHO_ETIQUETA - 22, px = izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaX;
     const borde = izq ? px + largo : px, centro = y - 6 + 3 + (FILA_PLEGADA - 6) / 2;       // the edge of the pill facing the connections, and its middle
     const conectadas = fibras.filter((f) => ocupado(`h:${f.id}`));
-    const paso = conectadas.length > 1 ? Math.min(8, (FILA_PLEGADA - 8) / (conectadas.length - 1)) : 0;
+    const porDestino = new Map();                                             // destination key -> fibres that go there
+    conectadas.forEach((f) => destinosDe(f).forEach((k) => { if (!porDestino.has(k)) porDestino.set(k, []); if (!porDestino.get(k).includes(f)) porDestino.get(k).push(f); }));
+    const claves = [...porDestino.keys()];
+    const paso = claves.length > 1 ? Math.min(10, (FILA_PLEGADA - 8) / (claves.length - 1)) : 0;
     const salida = izq ? 1 : -1;
     const marcoX = izq ? -6 + anchoMarco(c) : -14;                         // the frame of the cable is drawn over the lines: its last stretch is drawn here, over the frame, up to the pill
+    const yDe = (k) => centro + (claves.indexOf(k) - (claves.length - 1) / 2) * paso;
+    claves.forEach((k) => {
+      const grupo = porDestino.get(k);
+      const color = grupo.length > 1 ? TIA[b % 12] : TIA[colorHilo(c, grupo[0].numero)];       // a cable of the buffer, or the colour of its only fibre
+      const cola = [marcoX, yDe(k), borde, yDe(k)];
+      if (color.toLowerCase() === "#ffffff") g.add(new Konva.Line({ points: cola, stroke: CONTORNO, strokeWidth: 6, opacity: 0.55, lineCap: "round", listening: false, name: "cola-ola" }));
+      g.add(new Konva.Line({ points: cola, stroke: color, strokeWidth: grupo.length > 1 ? 4 : 3, lineCap: "round", listening: false, name: "cola-ola" }));
+    });
     fibras.forEach((f) => {
-      const k = conectadas.indexOf(f), dy = k < 0 ? 0 : (k - (conectadas.length - 1) / 2) * paso;
-      const color = TIA[colorHilo(c, f.numero)];
-      if (k >= 0) {
-        const cola = [marcoX, centro + dy, borde, centro + dy];
-        if (color.toLowerCase() === "#ffffff") g.add(new Konva.Line({ points: cola, stroke: CONTORNO, strokeWidth: 6, opacity: 0.55, lineCap: "round", listening: false, name: "cola-ola" }));
-        g.add(new Konva.Line({ points: cola, stroke: color, strokeWidth: 3, lineCap: "round", listening: false, name: "cola-ola" }));
-      }
-      registrarPuerto(`h:${f.id}`, g, borde, centro + dy, { hilo: f.id }, salida, color);
-      registrarPuerto(`h:${f.id}:2`, g, borde, centro + dy, { hilo: f.id }, salida, color);
+      const propios = destinosDe(f), color = TIA[colorHilo(c, f.numero)];
+      const y1 = propios.length ? yDe(propios[0]) : centro, y2 = propios.length > 1 ? yDe(propios[1]) : y1;
+      registrarPuerto(`h:${f.id}`, g, borde, y1, { hilo: f.id }, salida, color);
+      registrarPuerto(`h:${f.id}:2`, g, borde, y2, { hilo: f.id }, salida, color);
     });
   }
 
@@ -952,9 +978,15 @@
       usos.set(clave, n + 1);
       return n % 2 === 1 ? posicionOpuesta(clave) : posicion(clave);
     };
+    const hechas = new Set();                                    // pairs of closed buffers already joined by a line: their other fibres are that same cable
+    const cuentaPar = new Map();
+    st.conexiones.forEach((x) => { const ea = extremoPlegado(x.a), eb = extremoPlegado(x.b); if (ea && eb) { const par = [ea, eb].sort().join("|"); cuentaPar.set(par, (cuentaPar.get(par) || 0) + 1); } });
     st.conexiones.forEach((x) => {
       const p1 = punta(x.a), p2 = punta(x.b);
       if (!p1 || !p2) return;
+      const ea = extremoPlegado(x.a), eb = extremoPlegado(x.b);
+      let colorCable = null;                                      // the cable of a closed buffer to another closed buffer: the colour of the buffer
+      if (ea && eb) { const par = [ea, eb].sort().join("|"); if (hechas.has(par)) return; hechas.add(par); if (cuentaPar.get(par) > 1) colorCable = TIA[Number(ea.split(":")[1]) % 12]; }
       const carril = ((i++ % 9) - 4);
       const sel = seleccionado("conexion", x.id);
       const traza = enTrazado("conexiones", x.id);
@@ -963,7 +995,7 @@
       const brillo = sel ? "#1f6feb" : traza ? "#ffd400" : delHover ? COLOR_HOVER : null;
       const porFuente = st.colorPor === "fuente", fuente = x.fuente || "usuario";      // no source: drawn in the editor before the migration
       const clase = !x.sangria && !porFuente ? claseSplitter(x) : null;                // purple dashed: a secondary splitter; gold: a primary one (red: a tap)
-      const linea = new Konva.Line({ points: enOla() ? rutaOla(p1, p2, carril) : ruta(p1, p2, carril), bezier: enOla(), stroke: x.sangria ? COLOR_SANGRIA : clase === "secundario" ? COLOR_SECUNDARIO : clase === "primario" ? COLOR_PRIMARIO : porFuente ? COLOR_FUENTE[fuente] || COLOR_FUENTE.estimado : colorConexion(x),
+      const linea = new Konva.Line({ points: enOla() ? rutaOla(p1, p2, carril) : ruta(p1, p2, carril), bezier: enOla(), stroke: x.sangria ? COLOR_SANGRIA : clase === "secundario" ? COLOR_SECUNDARIO : clase === "primario" ? COLOR_PRIMARIO : porFuente ? COLOR_FUENTE[fuente] || COLOR_FUENTE.estimado : colorCable || colorConexion(x),
                                      strokeWidth: sel || traza || delHover ? 5 : x.sangria ? 4 : 3, lineJoin: "round", hitStrokeWidth: 12,
                                      dash: oscura || clase === "secundario" ? [8, 5] : porFuente && fuente === "estimado" ? [5, 4] : null, shadowColor: brillo, shadowBlur: brillo ? 10 : 0,
                                      shadowOpacity: brillo ? 1 : 0, opacity: (trazado() && !traza && !sel) || (st.hoverHilo != null && !delHover && !sel) ? 0.25 : 1 });
@@ -2155,7 +2187,9 @@
     const f = $("mu-ct-form"), error = $("mu-ct-error");
     // the window always opens: what stops it is said inside it (a message outside could go unseen)
     if (st.puedeEditar && nCambios() && !(await aplicar())) return;                  // what is pending is saved first: the continuity is made on what is saved
-    const previa = ((st.datos.mufa.propiedades || {}).continuidad) || null;
+    const props = st.datos.mufa.propiedades || {};
+    const entradas = Array.isArray(props.continuidades) ? props.continuidades : (props.continuidad && props.continuidad.conexiones ? [props.continuidad] : []);
+    const previa = entradas.length ? entradas[entradas.length - 1] : null;                     // the pair of the last application is offered again; what is written is a NEW application (it adds)
     let problema = "";
     if (!st.puedeEditar) problema = "No tiene permiso para editar esta mufa: la continuidad solo la puede poner quien edita el proyecto.";
     else if (st.cables.length < 2) problema = `Esta mufa tiene ${st.cables.length} cable${st.cables.length === 1 ? "" : "s"}: necesita dos cables (el que llega y el que sale) para poner hilos en continuidad.`;
@@ -2165,10 +2199,13 @@
       const [a, b] = previa && previa.cables ? previa.cables : [st.cables[0].id, st.cables[1].id];
       f.elements.a.value = String(a); f.elements.b.value = String(b);
     }
-    f.elements.hilos.value = previa ? previa.pedidos || previa.hilos || "" : "";
+    f.elements.hilos.value = "";
+    const nombreCable = (id) => (st.cables.find((c) => c.id === id) || {}).nombre || `cable ${id}`;
+    $("mu-ct-actual").hidden = !entradas.length;
+    $("mu-ct-actual").innerHTML = entradas.length ? `<b>Ya en continuidad:</b> ${entradas.map((e) => `${esc(nombreCable(e.cables[0]))} ↔ ${esc(nombreCable(e.cables[1]))}: hilos ${esc(e.hilos || "—")}`).join(" · ")}` : "";
     [...f.elements].forEach((x) => { if (x.name) x.disabled = !!problema; });
     f.querySelector("[type=submit]").disabled = !!problema;
-    $("mu-ct-quitar").hidden = !previa || !!problema;
+    $("mu-ct-quitar").hidden = !entradas.length || !!problema;
     error.textContent = problema;
     $("modal-mu-cont").hidden = false;
     if (!problema) f.elements.hilos.focus();
@@ -2219,7 +2256,8 @@
     const url = imagenMufa();
     if (!url) { mensaje("La mufa está vacía: no hay qué exportar", "error"); return; }
     mensaje(`Preparando el ${tipo.toUpperCase()}…`, "cargando");
-    const r = await Redes.api.guardar_imagen(st.datos.mufa.nombre || "Mufa", url, tipo);
+    let r;
+    try { r = await Redes.api.guardar_imagen(st.datos.mufa.nombre || "Mufa", url, tipo); } catch (e) { r = { ok: false, error: `No se pudo exportar: ${e}` }; }       // the notice never stays «preparing»
     if (r && r.ok) mensaje(`Mufa guardada en ${r.ruta}`, "ok");
     else mensaje(r && r.cancelado ? "" : (r && r.error) || "No se pudo exportar", r && r.cancelado ? "" : "error");
   }

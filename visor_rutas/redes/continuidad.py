@@ -3,7 +3,7 @@
 En una mufa de corte los hilos van en continuidad: el hilo n del cable que llega es el hilo n del cable que sale. Conectarlos uno por uno en un cable de 24 hilos o más es
 perder el tiempo, y en algunas mufas de corte no todos los hilos van así. Aquí se escribe cuáles van en continuidad: se crean esas fusiones hilo con hilo (mismo número)
 entre los dos cables y el resto no se toca. Los hilos que ya tenían una conexión en esa mufa se respetan (no se agrega una segunda punta: sería una sangría) y se avisan.
-Lo elegido queda en la mufa (`propiedades.continuidad`): al aplicar otra vez se reemplazan las fusiones que hizo la vez anterior (las demás no se tocan).
+Lo elegido queda en la mufa (`propiedades.continuidades`, una entrada por par de cables): aplicar otra vez AGREGA (otro rango u otro par de cables) y no quita lo anterior; quitar saca los hilos escritos, o todos los de los dos cables.
 """
 import re
 from typing import Any
@@ -50,9 +50,20 @@ def texto_hilos(numeros: list[int]) -> str:
     return ", ".join(partes)
 
 
+def _entradas(propiedades: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the continuities of the mufa made so far: one entry per application ({cables, hilos, pedidos, conexiones}); an old mufa only has the last one."""
+    lista = propiedades.get("continuidades")
+    if isinstance(lista, list):
+        return [dict(e) for e in lista if isinstance(e, dict)]
+    previa = propiedades.get("continuidad")
+    return [dict(previa)] if isinstance(previa, dict) and previa.get("conexiones") else []
+
+
 def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | None = None, cable_b: int | None = None, hilos: Any = None,
             quitar: bool = False) -> dict[str, Any]:
-    """Puts in continuity the fibres `hilos` of the two cables of the mufa (same number on both). `quitar`: takes off what a previous application made.
+    """Puts in continuity the fibres `hilos` of the two cables of the mufa (same number on both). A new application ADDS to the earlier ones (another range, or another pair of
+    cables): it never takes off what an earlier one made. `quitar` takes off continuities: the fibres written (of the two cables chosen), or all of the two cables when none is written,
+    or all of them when no cables are given.
     Returns mufa.leer() + {"continuidad": {"hilos": [...], "saltados": [...], "texto": ...}}."""
     m = con.execute("SELECT id, proyecto_id, propiedades FROM redes.elementos WHERE id = %s AND borrado_en IS NULL", (int(mufa_id),)).fetchone()
     if m is None:
@@ -61,18 +72,10 @@ def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | Non
         raise SinPermiso("No tiene permiso para editar este proyecto")
     cables = {f["id"]: dict(f) for f in con.execute(
         "SELECT id, nombre, hilos FROM redes.cables WHERE borrado_en IS NULL AND (origen_id = %(m)s OR destino_id = %(m)s) ORDER BY id", {"m": m["id"]}).fetchall()}
-    previa = (m["propiedades"] or {}).get("continuidad") or {}
-    antes = [i for i in (previa.get("conexiones") or []) if isinstance(i, int)]
-    quitadas = []
-    if antes:                                                    # what the last application made, with the versions that are saved now
-        quitadas = [{"id": f["id"], "version": f["version"], "eliminar": True} for f in con.execute(
-            "SELECT id, version FROM redes.conexiones WHERE id = ANY(%s) AND mufa_id = %s AND borrado_en IS NULL", (antes, m["id"])).fetchall()]
-    if quitar:
-        if quitadas:
-            mufa.guardar(con, actor, mufa_id=m["id"], cambios={"conexiones": quitadas})
-        _guardar_propiedad(con, actor, m, None)
-        return {**mufa.leer(con, actor, mufa_id=m["id"]), "continuidad": {"hilos": [], "saltados": [], "texto": ""}}
+    entradas = _entradas(m["propiedades"] or {})
     a, b = int(cable_a or 0), int(cable_b or 0)
+    if quitar:
+        return _quitar(con, actor, m, entradas, a, b, leer_hilos(hilos, 288) if str(hilos or "").strip() else [])
     if a not in cables or b not in cables or a == b:
         raise DatosInvalidos({"Continuidad": "elija los dos cables de esta mufa (distintos) entre los que van los hilos"})
     maximo = min(int(cables[a]["hilos"] or 0), int(cables[b]["hilos"] or 0))
@@ -87,8 +90,8 @@ def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | Non
     hilo_de = {(f["cable_id"], f["numero"]): f["id"] for f in con.execute(
         "SELECT id, cable_id, numero FROM redes.hilos WHERE cable_id = ANY(%s) AND borrado_en IS NULL", ([a, b],)).fetchall()}
     ocupados = {x for f in con.execute(
-        "SELECT a_hilo_id, b_hilo_id FROM redes.conexiones WHERE mufa_id = %s AND borrado_en IS NULL AND NOT (id = ANY(%s))", (m["id"], [q["id"] for q in quitadas])).fetchall()
-        for x in (f["a_hilo_id"], f["b_hilo_id"]) if x}
+        "SELECT a_hilo_id, b_hilo_id FROM redes.conexiones WHERE mufa_id = %s AND borrado_en IS NULL", (m["id"],)).fetchall()
+        for x in (f["a_hilo_id"], f["b_hilo_id"]) if x}                       # the fibres of the earlier continuities too: they are kept
     nuevas, hechos, saltados = [], [], []
     for n in pedidos:
         ha, hb = hilo_de.get((a, n)), hilo_de.get((b, n))
@@ -97,19 +100,54 @@ def aplicar(con: Any, actor: dict[str, Any], *, mufa_id: int, cable_a: int | Non
             continue
         nuevas.append({"id": f"n{n}", "a": {"hilo": ha}, "b": {"hilo": hb}})
         hechos.append(n)
-    r = mufa.guardar(con, actor, mufa_id=m["id"], cambios={"conexiones": quitadas + nuevas})
-    ids = [r["ids"][f"n{n}"] for n in hechos]
-    _guardar_propiedad(con, actor, m, {"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids})
+    r = mufa.guardar(con, actor, mufa_id=m["id"], cambios={"conexiones": nuevas}) if nuevas else None
+    ids = [r["ids"][f"n{n}"] for n in hechos] if r else []
+    par = sorted((a, b))
+    previa = next((e for e in entradas if sorted(e.get("cables") or []) == par), None)            # the same two cables again: one entry that grows
+    if previa is not None:
+        conjunto = sorted(set(leer_hilos(previa.get("hilos"), 288)) | set(hechos))
+        previa.update({"hilos": texto_hilos(conjunto), "pedidos": texto_hilos(sorted(set(leer_hilos(previa.get("pedidos"), 288)) | set(pedidos))),
+                       "conexiones": [*(previa.get("conexiones") or []), *ids]})
+    else:
+        entradas.append({"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids})
+    _guardar_propiedad(con, actor, m, entradas, ultima={"cables": [a, b], "hilos": texto_hilos(hechos), "pedidos": texto_hilos(pedidos), "conexiones": ids})
     return {**mufa.leer(con, actor, mufa_id=m["id"]), "continuidad": {"hilos": hechos, "saltados": saltados, "texto": texto_hilos(hechos)}}
 
 
-def _guardar_propiedad(con: Any, actor: dict[str, Any], m: dict[str, Any], valor: dict[str, Any] | None) -> None:
+def _quitar(con: Any, actor: dict[str, Any], m: dict[str, Any], entradas: list[dict[str, Any]], a: int, b: int, numeros: list[int]) -> dict[str, Any]:
+    """Takes off continuities: of the cables (a, b) when given, only the fibres `numeros` when written."""
+    par = sorted((a, b)) if a and b else None
+    objetivo = [e for e in entradas if par is None or sorted(e.get("cables") or []) == par]
+    ids = [i for e in objetivo for i in (e.get("conexiones") or []) if isinstance(i, int)]
+    filas = con.execute(
+        "SELECT c.id, c.version, ha.numero AS na FROM redes.conexiones c LEFT JOIN redes.hilos ha ON ha.id = c.a_hilo_id "
+        "WHERE c.id = ANY(%s) AND c.mufa_id = %s AND c.borrado_en IS NULL", (ids, m["id"])).fetchall()
+    quitar = [f for f in filas if not numeros or f["na"] in numeros]
+    if quitar:
+        mufa.guardar(con, actor, mufa_id=m["id"], cambios={"conexiones": [{"id": f["id"], "version": f["version"], "eliminar": True} for f in quitar]})
+    borradas = {f["id"] for f in quitar}
+    restantes = []
+    for e in entradas:
+        if e in objetivo:
+            vivas = [i for i in (e.get("conexiones") or []) if i not in borradas]
+            if not vivas:
+                continue
+            e = {**e, "conexiones": vivas}
+            if numeros:                                            # what is written is no longer in continuity: the text of the entry follows
+                e["hilos"] = texto_hilos([n for n in leer_hilos(e.get("hilos"), 288) if n not in numeros])
+        restantes.append(e)
+    _guardar_propiedad(con, actor, m, restantes, ultima=restantes[-1] if restantes else None)
+    return {**mufa.leer(con, actor, mufa_id=m["id"]), "continuidad": {"hilos": [], "saltados": [], "texto": ""}}
+
+
+def _guardar_propiedad(con: Any, actor: dict[str, Any], m: dict[str, Any], entradas: list[dict[str, Any]], ultima: dict[str, Any] | None) -> None:
     props = dict(m["propiedades"] or {})
-    if valor is None:
-        props.pop("continuidad", None)
+    antes = (props.get("continuidad") or {}).get("hilos")
+    if entradas:
+        props["continuidades"], props["continuidad"] = entradas, ultima or entradas[-1]
     else:
-        props["continuidad"] = valor
+        props.pop("continuidades", None)
+        props.pop("continuidad", None)
     con.execute("UPDATE redes.elementos SET propiedades = %s, version = version + 1, actualizado_en = now(), actualizado_por = %s WHERE id = %s",
                 (Jsonb(props), actor["id"], m["id"]))
-    repositorio.registrar(con, actor["id"], "elemento", m["id"], "editar",
-                          {"continuidad": [(m["propiedades"] or {}).get("continuidad", {}).get("hilos"), None if valor is None else valor["hilos"]]}, proyecto_id=m["proyecto_id"])
+    repositorio.registrar(con, actor["id"], "elemento", m["id"], "editar", {"continuidad": [antes, (props.get("continuidad") or {}).get("hilos")]}, proyecto_id=m["proyecto_id"])
