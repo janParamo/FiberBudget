@@ -29,6 +29,7 @@ async def _recorrido(mundo_):
         for i in range(1, 11):
             await p.mover(a[1] + (b[1] - a[1]) * i / 10, a[2] + (b[2] - a[2]) * i / 10)
         assert await p.evaluar(TT_OCULTO)                                # over the target: still none
+        assert await p.evaluar("!!window.EditorMufa._st.arrastre.linea.getParent()")   # the dashed line is still on the canvas (a redraw did not destroy it)
         await p.enviar("Input.dispatchMouseEvent", type="mouseReleased", x=b[1], y=b[2], button="left", clickCount=1)
         assert await p.evaluar("window.EditorMufa._st.conexiones.size") == 1
 

@@ -548,7 +548,7 @@
   }
   let hoverPendiente = 0;
   function pasarSobreHilo(id) {
-    if (st.hoverHilo === id) return;
+    if (st.hoverHilo === id || st.arrastre) return;                // no highlight changes (and redraws) while dragging a connection
     st.hoverHilo = id;
     if (!hoverPendiente) hoverPendiente = requestAnimationFrame(() => { hoverPendiente = 0; resaltar(); });
   }
@@ -971,7 +971,9 @@
   }
 
   function dibujarConexiones() {
+    if (st.arrastre) st.arrastre.linea.remove();                  // the dashed line of a drag in progress survives the redraw
     st.capaLineas.destroyChildren();
+    if (st.arrastre) st.capaLineas.add(st.arrastre.linea);
     st.marcos = marcosDeCables();
     let i = 0;
     const usos = new Map();                                      // fibre key -> ends already drawn
