@@ -207,7 +207,7 @@
     let ys = 40;
     [...st.splitters.values(), ...st.conectores.values()].forEach((o) => {
       if (todo) { o.x = COL_CENTRO; o.y = ys; st.sucios.add(`${o.salidas ? "splitters" : "conectores"}:${o.id}`); }
-      ys = Math.max(ys, o.y + (o.salidas ? altoSplitter(o) + altoEtiqueta(o) + 20 : 60));
+      ys = Math.max(ys, o.y + (o.salidas ? altoSplitter(o) + altoEtiqueta(o) + 40 : 60));
     });
   }
 
@@ -856,11 +856,27 @@
     g.add(caja);
   }
 
+  /** The colour of a splitter by what it is: primary (gold), secondary (purple), any other (slate blue). */
+  function colorSplitter(s) {
+    const texto = `${s.nombre || ""} ${((s.propiedades || {}).texto_visio) || ""}`;
+    return /SECUNDARI/i.test(texto) ? "#8e24aa" : /PRIMARI|PRINCIPAL/i.test(texto) ? "#c99a06" : "#4f6d8f";
+  }
+  const conAlfa = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+
+  /** A splitter: a card with a band of its colour (symbol + name) on top, the triangle of the splitter in it (the input on the left, a numbered circle for each output on
+   *  the right) and its ratio / OLT under it. The ports keep their place (input at x 0, outputs at x 106) so every connection stays as it was. */
   function dibujarSplitter(s) {
     const g = new Konva.Group({ x: s.x, y: s.y, draggable: st.puedeEditar, name: "splitter" });
-    const alto = altoSplitter(s);
-    g.add(new Konva.Line({ points: [12, alto / 2, 62, 2, 62, alto - 2], closed: true, fill: "#9aa3ad", stroke: "#1a1a1a", strokeWidth: 1.5, name: "cuerpo" }));
-    const entrada = new Konva.Circle({ x: 6, y: alto / 2, radius: 6, fill: "#111", stroke: "#fff", strokeWidth: 1, name: "puerto" });
+    const alto = altoSplitter(s), P = Redes.paleta(), color = colorSplitter(s);
+    g.add(new Konva.Rect({ x: 6, y: -28, width: 100, height: alto + 32, fill: P.tarjeta, stroke: color, strokeWidth: 1.5, cornerRadius: 8, name: "cuerpo" }));
+    g.add(new Konva.Rect({ x: 6, y: -28, width: 100, height: 24, fill: color, cornerRadius: [8, 8, 0, 0], name: "cuerpo" }));
+    g.add(new Konva.Rect({ x: 6, y: -28, width: 100, height: 24, fill: "rgba(0,0,0,.18)", cornerRadius: [8, 8, 0, 0], listening: false }));
+    g.add(new Konva.Text({ x: 11, y: -28, width: 92, height: 24, text: s.nombre, fontSize: 10.5, fontStyle: "bold", fill: "#fff", verticalAlign: "middle", wrap: "none", ellipsis: true, name: "cuerpo" }));
+    g.add(new Konva.Line({ points: [6, -4, 106, -4], stroke: P.divisor, strokeWidth: 1, listening: false }));
+    g.add(new Konva.Line({ points: [16, alto / 2, 76, 2, 76, alto - 2], closed: true, fillLinearGradientStartPoint: { x: 16, y: 0 }, fillLinearGradientEndPoint: { x: 76, y: 0 },
+                           fillLinearGradientColorStops: [0, conAlfa(color, 0.85), 1, conAlfa(color, 0.25)], stroke: color, strokeWidth: 1.2, lineJoin: "round", name: "cuerpo" }));
+    g.add(new Konva.Line({ points: [12, alto / 2, 16, alto / 2], stroke: color, strokeWidth: 1.5, listening: false }));
+    const entrada = new Konva.Circle({ x: 6, y: alto / 2, radius: 6, fill: P.pastilla, stroke: color, strokeWidth: 2, name: "puerto" });
     const ce = `s:${s.id}:entrada:1`;
     entrada.setAttr("puerto", ce);
     g.add(entrada);
@@ -868,20 +884,21 @@
     eventosPuerto(entrada, ce);
     for (let n = 1; n <= s.salidas; n++) {
       const y = 2 + (n - 1) * ((alto - 4) / s.salidas) + (alto - 4) / s.salidas / 2;
-      const r = new Konva.Rect({ x: 62, y: y - 6, width: 12, height: 12, fill: "#111", stroke: "#fff", strokeWidth: 1, name: "puerto" });
+      g.add(new Konva.Line({ points: [76, y, 92, y], stroke: color, strokeWidth: 1, listening: false }));
+      const r = new Konva.Circle({ x: 99, y, radius: 7, fill: color, stroke: "#fff", strokeWidth: 1, name: "puerto" });
       const cs = `s:${s.id}:salida:${n}`;
       r.setAttr("puerto", cs);
       g.add(r);
-      g.add(new Konva.Text({ x: 62, y: y - 4.5, width: 12, align: "center", text: String(n), fontSize: 8, fill: "#fff", listening: false }));
-      registrarPuerto(cs, g, 74, y, { splitter: s.id, lado: "salida", numero: n }, 1, null);
+      g.add(new Konva.Text({ x: 92, y: y - 4, width: 14, align: "center", text: String(n), fontSize: 8, fontStyle: "bold", fill: "#fff", listening: false }));
+      registrarPuerto(cs, g, 106, y, { splitter: s.id, lado: "salida", numero: n }, 1, null);
       eventosPuerto(r, cs);
       r.on("contextmenu", (e) => { e.evt.preventDefault(); e.cancelBubble = true; menuSalida(e.evt, { splitter: s.id, numero: n }); });
     }
     const p = s.propiedades || {};
     const olt = [p.olt ? `OLT ${p.olt}` : "", p.puerto_olt || ""].filter(Boolean).join(" ");
-    const etiqueta = `${s.nombre}\n(01x${String(s.salidas).padStart(2, "0")}${s.relacion ? ` ${s.relacion}` : ""}${s.conector ? ` ${s.conector}` : ""})`
+    const etiqueta = `(01x${String(s.salidas).padStart(2, "0")}${s.relacion ? ` ${s.relacion}` : ""}${s.conector ? ` ${s.conector}` : ""})`
       + (olt ? `\n${olt}` : "") + (p.depende_de ? `\nDepende de ${p.depende_de}` : "");
-    g.add(new Konva.Text({ x: -20, y: alto + 6, width: 120, align: "center", text: etiqueta, fontSize: 12, fill: Redes.paleta().texto, name: "cuerpo" }));
+    g.add(new Konva.Text({ x: 2, y: alto + 8, width: 108, align: "center", text: etiqueta, fontSize: 11, fill: P.suave, name: "cuerpo" }));
     objetoMovible(g, s, "splitters");
     st.capa.add(g);
   }
