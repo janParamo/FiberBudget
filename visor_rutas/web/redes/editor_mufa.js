@@ -234,6 +234,9 @@
     st.stage.on("click", (e) => { if (e.target === st.stage) { st.seleccion = []; ocultarMenu(); resaltar(); } });
     st.stage.on("pointermove mousemove touchmove", alMover);
     st.stage.on("pointerup mouseup touchend", alSoltar);
+    // with a button held (about to drag something) no tooltip: it would cover where the pointer is going
+    st.stage.on("pointerdown mousedown touchstart", () => { st.pulsado = true; tooltip(null); });
+    window.addEventListener("mouseup", () => { st.pulsado = false; }, true);
     new ResizeObserver(() => { medir(); pintarFondo(); }).observe(caja);
   }
 
@@ -1126,7 +1129,7 @@
 
   function tooltip(html) {
     const caja = $("mu-tooltip");
-    if (!html || st.arrastre) { caja.hidden = true; return; }          // none while a connection is being dragged: it would cover the fibre where it is dropped
+    if (!html || st.arrastre || st.pulsado) { caja.hidden = true; return; }          // none while a connection is being dragged: it would cover the fibre where it is dropped
     caja.innerHTML = html;
     caja.hidden = false;
     // next to the pointer, kept inside the canvas (above the pointer when it does not fit below)
