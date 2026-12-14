@@ -131,11 +131,20 @@ def actualizar(con: Any, tabla: str, id_: int, version: int, valores: dict[str, 
 
 
 def cable_visible(alias: str = "c") -> str:
-    """SQL condition: the cables that are shown in the zone schema and in the mufa editor. The ones the user made by hand, the ones the Visio
-    map says by itself (which mufa to which, with the fibre count known) and any with fibres already spliced (it has real data on it). A migrated
-    cable whose fibre count could not be determined (an estimate or unknown) stays hidden, not deleted, until the user connects or configures it
-    (that makes it «editada»)."""
-    return (f"({alias}.fuente IS NULL OR {alias}.estado_migracion::text IN ('editada', 'validada') "
-            f"OR ({alias}.hilos IS NOT NULL AND {alias}.fuente::text <> 'estimado') "
+    """SQL condition: the cables that are shown in the zone schema and in the mufa editor.
+    1) What the data says: the ones the user made by hand, the ones the Visio map says by itself (which mufa to which, with the fibre count known) and any with
+       fibres already spliced. A migrated cable whose fibre count could not be determined (an estimate or unknown) stays hidden, not deleted, until the user connects
+       or configures it (that makes it «editada»).
+    2) Where the mufas are: a migrated cable is a GUESS about who is connected to whom. While its two mufas are not in the schema yet the guess is shown (the editor of
+       a mufa that is not placed tells what it seems connected to); once one of them is placed, the guess only counts when the other one is placed too (in the same
+       schema). Hand-made and edited cables always count."""
+    a = alias
+    return (f"(({a}.fuente IS NULL OR {a}.estado_migracion::text IN ('editada', 'validada') "
+            f"OR ({a}.hilos IS NOT NULL AND {a}.fuente::text <> 'estimado') "
             f"OR EXISTS (SELECT 1 FROM redes.conexiones x JOIN redes.hilos h ON h.id IN (x.a_hilo_id, x.b_hilo_id) "
-            f"WHERE h.cable_id = {alias}.id AND x.borrado_en IS NULL))")
+            f"WHERE h.cable_id = {a}.id AND x.borrado_en IS NULL)) "
+            f"AND ({a}.fuente IS NULL OR {a}.estado_migracion::text IN ('editada', 'validada') "
+            f"OR EXISTS (SELECT 1 FROM redes.lienzo_elementos p JOIN redes.lienzo_elementos q ON q.lienzo_id = p.lienzo_id "
+            f"JOIN redes.lienzos l ON l.id = p.lienzo_id AND l.borrado_en IS NULL WHERE p.elemento_id = {a}.origen_id AND q.elemento_id = {a}.destino_id) "
+            f"OR NOT EXISTS (SELECT 1 FROM redes.lienzo_elementos p JOIN redes.lienzos l ON l.id = p.lienzo_id AND l.borrado_en IS NULL "
+            f"WHERE p.elemento_id IN ({a}.origen_id, {a}.destino_id))))")

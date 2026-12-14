@@ -1,6 +1,8 @@
 """Esquema de zona (web/redes/lienzo.js) en la página real (Edge sin ventana, base desechable): la lista de la zona, arrastrar y soltar al lienzo (se guarda solo),
 los cables entre lo colocado, «Conectar con cable», eliminar un cable y quitar una caja del esquema."""
 import asyncio
+import os
+import tempfile
 import json
 
 import pytest
@@ -68,6 +70,9 @@ async def _recorrido(zona):
         # the canvases follow the theme (bluish in the dark one); its grid follows the pan and the zoom; legend, zoom figure and the label under the pointer
         assert await p_.evaluar("document.body.classList.contains('tema-oscuro') && getComputedStyle(document.getElementById('lz-lienzo')).backgroundColor") == "rgb(0, 43, 54)"
         assert await p_.evaluar("getComputedStyle(document.getElementById('mu-lienzo')).backgroundColor") == "rgb(0, 43, 54)"
+        assert "29, 96, 112" in await p_.evaluar("getComputedStyle(document.getElementById('lz-lienzo')).backgroundImage")      # the squared paper is still there in the dark theme
+        if os.environ.get("CAPTURAS"):
+            await p_.captura(os.path.join(tempfile.gettempdir(), "esquema_oscuro.png"))
         leyenda = await p_.evaluar("document.getElementById('lz-leyenda').innerText")
         assert "Nodo" in leyenda and "Mufa (empalme)" in leyenda and "48 hilos" in leyenda and "24 hilos" in leyenda
         await p_.evaluar("(() => { const s = window.Esquema._st.stage; s.scale({x: 1, y: 1}); s.position({x: 37, y: 53}); return true; })()")

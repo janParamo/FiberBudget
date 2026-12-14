@@ -265,6 +265,7 @@
   function dibujar() {
     st.capa.destroyChildren();
     st.puertos.clear();
+    st.gemelos = Redes.gemelos(st.cables.filter((c) => c.otro && c.clase !== "acometida"), (c) => [st.datos.mufa.id, c.otro.id]);
     st.cables.forEach(dibujarCable);
     st.splitters.forEach(dibujarSplitter);
     st.conectores.forEach(dibujarConector);
@@ -334,13 +335,15 @@
   }
 
   /** «mufa abierta – mufa del otro extremo»: the name of a cable inside the mufa editor (the real name of the cable is in its tooltip and in its settings). */
-  const nombreCorto = (c) => `${st.datos.mufa.nombre} – ${c.otro.nombre}`;
+  /** "open mufa – mufa at the other end"; when two cables join the same two mufas with different sizes the size is added ("· 24 h"); with the same size the colour tells them apart. */
+  const gemelo = (c) => (st.gemelos && st.gemelos.get(c.id)) || { indice: 0, juntos: 1, tamanos: false };
+  const nombreCorto = (c) => `${st.datos.mufa.nombre} – ${c.otro.nombre}${gemelo(c).juntos > 1 && gemelo(c).tamanos ? ` · ${c.hilos || "?"} h` : ""}`;
 
   /** The head of a cable card: a band of the colour of the cable with the sign of the mufa (the one of the zone schema) and the short name; under it a divider
    *  line, and then the buffers and fibres on another background. */
   function cabeceraCable(g, c, mx, aw) {
     const P = Redes.paleta();
-    g.add(new Konva.Rect({ x: mx, y: -6, width: aw, height: 46, fill: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : "#1f6feb", cornerRadius: [6, 6, 0, 0], name: "cabecera" }));
+    g.add(new Konva.Rect({ x: mx, y: -6, width: aw, height: 46, fill: Redes.colorCable(c, gemelo(c).indice), cornerRadius: [6, 6, 0, 0], name: "cabecera" }));
     g.add(new Konva.Rect({ x: mx, y: -6, width: aw, height: 46, fill: "rgba(0,0,0,.18)", cornerRadius: [6, 6, 0, 0], listening: false }));         // darkens the band so the white text reads on any colour
     g.add(new Konva.Path({ x: mx + 10, y: 5, scaleX: 22 / 24, scaleY: 22 / 24, data: Redes.simboloDe(st.datos.mufa), stroke: "#fff", strokeWidth: 1.9, lineCap: "round", lineJoin: "round", listening: false }));
     g.add(new Konva.Text({ x: mx + 40, y: -3, width: aw - 40 - 36, height: 40, text: nombreCorto(c), fontSize: 13, fontStyle: "bold", fill: "#fff", wrap: "word", ellipsis: true,

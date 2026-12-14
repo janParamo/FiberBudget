@@ -125,6 +125,10 @@ def test_login_then_the_viewer_works_in_a_real_browser(mundo):
             # ---- a window of its own is a tab of the browser, with the same parameters
             ventana = await p.evaluar("(window.open = (u, n, f) => { window.__abierta = u; return {}; }, window.pywebview.api.abrir_ventana('mufa', {nombre: 'MF 1', id: 7}))")
             assert ventana == {"ok": True, "ya_abierta": False} and "ventana=mufa" in await p.evaluar("window.__abierta") and "id=7" in await p.evaluar("window.__abierta")
+            # the diagram window keeps where the mufa is on the page (the ring), and drops anything that is not plain
+            await p.evaluar("window.pywebview.api.abrir_ventana('diagrama', {nombre: 'MF 1', archivos: [{md5: 'a'.repeat(32), nombre: 'x.vsd', ancla: {x_cm: 1.5, y_cm: 2, ancho_cm: 40, alto_cm: 30, otro: [1]}, lista: [1]}]})")
+            enviados = json.loads(await p.evaluar("new URLSearchParams(window.__abierta.split('#')[1]).get('archivos')"))
+            assert enviados[0]["ancla"] == {"x_cm": 1.5, "y_cm": 2, "ancho_cm": 40, "alto_cm": 30} and "lista" not in enviados[0]
             # ---- sign out
             await p.evaluar("document.getElementById('menu-salir').click()")
             await p.esperar("location.pathname === '/login'", 15)

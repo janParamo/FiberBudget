@@ -207,7 +207,7 @@ body.tema-oscuro .config-tema-muestra.claro { background: #1c2534; }
 body.tema-oscuro .config-tema-muestra.claro i:nth-child(2) { background: #161b24; }
 
 /* The canvases (zone schema and mufa editor): the dark theme is the bluish paper; the light one stays white. Their boxes are drawn with Redes.paleta(). */
-body.tema-oscuro .mu-lienzo { background: #002b36; }
+body.tema-oscuro .mu-lienzo { background-color: #002b36; }
 body.tema-oscuro .lz-lienzo { background-color: #002b36;
-  background-image: linear-gradient(#124858 1px, transparent 1px), linear-gradient(90deg, #124858 1px, transparent 1px), linear-gradient(#0a3a46 1px, transparent 1px), linear-gradient(90deg, #0a3a46 1px, transparent 1px); }
+  background-image: linear-gradient(#1d6070 1px, transparent 1px), linear-gradient(90deg, #1d6070 1px, transparent 1px), linear-gradient(#0c4553 1px, transparent 1px), linear-gradient(90deg, #0c4553 1px, transparent 1px); }
 body.tema-oscuro .mu-lienzo > .dg-vacio { color: #9db4bb; }

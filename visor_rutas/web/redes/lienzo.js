@@ -533,13 +533,23 @@
   }
   const tipCaja = (e) => {
     if (st.stage.scaleX() >= 0.7) return null;                              // big enough: the name is read on the box
-    const n = st.cables.filter((c) => c.origen_id === e.id || c.destino_id === e.id).length;
+    const n = cablesDe(e.id).length;
     return `<b>${esc(e.nombre)}</b><small>${esc(etiquetaTipo(e))} · ${n} cable(s)</small>`;
   };
   const tipCable = (c) => {
     const o = st.elementos.get(c.origen_id), d = st.elementos.get(c.destino_id);
     return `<b>${esc(c.nombre)}</b><small>${esc(o ? o.nombre : "?")} → ${esc(d ? d.nombre : "?")} · ${c.hilos || "?"} hilos · ${Math.round(c.longitud_m || 0).toLocaleString("es-NI")} m</small>`;
   };
+
+  /** The cables of a box that are drawn: the ones whose two ends are in the schema (the number on its corner counts the lines you see). */
+  const cablesDe = (id) => st.cables.filter((c) => (c.origen_id === id || c.destino_id === id) && st.pos.has(c.origen_id) && st.pos.has(c.destino_id));
+  /** The two ends of a cable's line; the ones that share their two boxes (several cables between the same two mufas) are drawn side by side. */
+  function extremosCable(c) {
+    const a = centro(c.origen_id), b = centro(c.destino_id), g = st.gemelos && st.gemelos.get(c.id);
+    if (!g || g.juntos < 2) return [a, b];
+    const d = (g.posicion - (g.juntos - 1) / 2) * 16;
+    return [{ x: a.x + d, y: a.y + d }, { x: b.x + d, y: b.y + d }];
+  }
 
   function dibujar() {
     if (!st.stage) return;
@@ -550,7 +560,9 @@
       const e = st.elementos.get(id);
       if (e) crearCaja(e, p);
     });
-    st.cables.forEach((c) => { if (st.pos.has(c.origen_id) && st.pos.has(c.destino_id)) crearLinea(c); });
+    const dibujados = st.cables.filter((c) => st.pos.has(c.origen_id) && st.pos.has(c.destino_id));
+    st.gemelos = Redes.gemelos(dibujados, (c) => [c.origen_id, c.destino_id]);
+    dibujados.forEach((c) => crearLinea(c));
     resaltar();
     st.capaLineas.draw(); st.capaCajas.draw();
     $("lz-vacio").hidden = st.pos.size > 0;
@@ -561,7 +573,7 @@
   function crearCaja(e, p) {
     const g = new Konva.Group({ x: p.x, y: p.y, draggable: puedeEditar() && st.modo !== "cable", name: "caja" });
     // A white card with the strip of its kind and its symbol (closure, splitter, terminal box, coil, node, ODF); a node is a pill, an ODF has square corners.
-    const color = colorDe(e), radio = e.tipo === "nodo" ? ALTO / 2 : e.tipo === "odf" ? 3 : 10, cables = st.cables.filter((c) => c.origen_id === e.id || c.destino_id === e.id).length;
+    const color = colorDe(e), radio = e.tipo === "nodo" ? ALTO / 2 : e.tipo === "odf" ? 3 : 10, cables = cablesDe(e.id).length;
     g.setAttr("colorBase", color);
     g.add(new Konva.Rect({ x: 0, y: 3, width: ANCHO, height: ALTO, cornerRadius: radio, fill: "rgba(16,24,40,.16)", listening: false, name: "sombra" }));      // a flat shadow: a blurred one (shadowBlur) is very slow when hundreds of boxes are redrawn
     g.add(new Konva.Rect({ width: ANCHO, height: ALTO, cornerRadius: radio, fill: Redes.paleta().tarjeta, stroke: color, strokeWidth: 1.5, shadowColor: "#1f6feb", shadowBlur: 0, shadowOpacity: 0, name: "marco" }));
@@ -608,8 +620,8 @@
   }
 
   function crearLinea(c) {
-    const a = centro(c.origen_id), b = centro(c.destino_id);
-    const color = c.color && !/^#1f6feb$/i.test(c.color) ? c.color : (COLOR_HILOS[c.hilos] || "#1f6feb");
+    const [a, b] = extremosCable(c);
+    const color = Redes.colorCable(c, st.gemelos && st.gemelos.get(c.id) ? st.gemelos.get(c.id).indice : 0);
     const g = new Konva.Group({ name: "cable" });
     const linea = new Konva.Line({ points: puntosCable(a, b), lineJoin: "round", stroke: color, strokeWidth: Math.max(2, Math.min(7, Math.round((c.hilos || 12) / 24) + 2)), lineCap: "round", hitStrokeWidth: 14, name: "trazo" });
     const rotulo = new Konva.Label({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, listening: false });
@@ -627,7 +639,7 @@
   function moverLineas(id) {
     st.lineas.forEach((l) => {
       if (l.c.origen_id !== id && l.c.destino_id !== id) return;
-      const a = centro(l.c.origen_id), b = centro(l.c.destino_id);
+      const [a, b] = extremosCable(l.c);
       l.linea.points(puntosCable(a, b));
       l.rotulo.position({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     });
@@ -678,7 +690,7 @@
     }
     if (s.tipo === "caja") {
       const e = st.elementos.get(s.id);
-      const n = st.cables.filter((c) => c.origen_id === s.id || c.destino_id === s.id).length;
+      const n = cablesDe(s.id).length;
       caja.innerHTML = `<b>${esc(e.nombre)}</b> · ${esc(etiquetaTipo(e))} · ${n} cable(s) · doble clic para entrar`;
       return;
     }

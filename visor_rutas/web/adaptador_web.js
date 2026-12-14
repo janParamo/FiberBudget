@@ -99,7 +99,8 @@
     }
     if (tipo === "diagrama" && Array.isArray(p.archivos) && p.archivos.length) {              // the files of the diagram travel with the window: it shows them without searching the mufa by name again
       const simple = (v) => ["string", "number", "boolean"].includes(typeof v);                // only plain values (name, md5, page, path...), the long texts cut
-      q.set("archivos", JSON.stringify(p.archivos.slice(0, 30).map((f) => Object.fromEntries(Object.entries(f).filter(([, v]) => simple(v)).map(([c, v]) => [c, typeof v === "string" ? v.slice(0, 200) : v])))));
+      const ancla = (a) => (a && typeof a === "object" && ["x_cm", "y_cm", "ancho_cm", "alto_cm"].every((k) => Number.isFinite(a[k])) ? { x_cm: a.x_cm, y_cm: a.y_cm, ancho_cm: a.ancho_cm, alto_cm: a.alto_cm } : null);   // where the mufa is on the page: the ring of the diagram needs it
+      q.set("archivos", JSON.stringify(p.archivos.slice(0, 30).map((f) => ({ ...Object.fromEntries(Object.entries(f).filter(([c, v]) => c !== "ancla" && simple(v)).map(([c, v]) => [c, typeof v === "string" ? v.slice(0, 200) : v])), ancla: ancla(f.ancla) }))));
     }
     const titulo = `${VENTANAS[tipo]} · ${nombre}${sufijo} – Fiber Budget`;
     q.set("t", titulo);

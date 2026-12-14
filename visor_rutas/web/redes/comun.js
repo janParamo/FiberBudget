@@ -269,6 +269,32 @@
   Redes.temaOscuro = () => document.body.classList.contains("tema-oscuro");
   Redes.paleta = () => (Redes.temaOscuro() ? PALETA.oscuro : PALETA.claro);
 
+  // The colour of a cable (zone schema and mufa editor draw it the same way): the one saved in it, else the one of its size. Two cables between the same two mufas
+  // with the same size would look alike: the 2nd, 3rd... of them take another colour, in the order of their id (`indice`), so they can be told apart.
+  const COLOR_HILOS = { 144: "#e53935", 96: "#fb8c00", 72: "#1e88e5", 48: "#8e24aa", 24: "#43a047", 12: "#00acc1" };
+  const COLORES_DISTINTOS = ["#e53935", "#fb8c00", "#8e24aa", "#00acc1", "#6d4c41", "#d81b60", "#546e7a", "#c0ca33"];
+  Redes.colorCable = (c, indice = 0) => {
+    const propio = /^#[0-9a-f]{6}$/i.test(c.color || "") && !/^#1f6feb$/i.test(c.color) ? c.color : null;
+    const base = propio || COLOR_HILOS[c.hilos] || "#1f6feb";
+    if (!indice) return base;
+    const otros = COLORES_DISTINTOS.filter((x) => x.toLowerCase() !== base.toLowerCase());
+    return otros[(indice - 1) % otros.length];
+  };
+  /** Of cables {id, hilos, a, b} (a, b: the ids of its two ends): for each one, its place among the ones with the same ends and size, and whether the ends have several sizes. */
+  Redes.gemelos = (cables, extremos) => {
+    const grupos = new Map(), pares = new Map(), salida = new Map();
+    cables.slice().sort((x, y) => x.id - y.id).forEach((c) => {
+      const [a, b] = extremos(c), par = a < b ? `${a}-${b}` : `${b}-${a}`;
+      const n = (grupos.get(`${par}|${c.hilos}`) || 0);
+      grupos.set(`${par}|${c.hilos}`, n + 1);
+      if (!pares.has(par)) pares.set(par, []);
+      pares.get(par).push(c);
+      salida.set(c.id, { indice: n, par, juntos: 0, tamanos: false, posicion: pares.get(par).length - 1 });
+    });
+    salida.forEach((g) => { const l = pares.get(g.par); g.juntos = l.length; g.tamanos = new Set(l.map((x) => x.hilos)).size > 1; });
+    return salida;
+  };
+
   window.Redes = Redes;
   window.RedesVistas = window.RedesVistas || {};
 })();
