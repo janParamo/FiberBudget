@@ -84,7 +84,7 @@ def leer(con: Any, actor: dict[str, Any], *, mufa_id: int) -> dict[str, Any]:
             "SELECT c.*, o.nombre AS o_nombre, o.tipo AS o_tipo, o.subtipo AS o_subtipo, d.nombre AS d_nombre, d.tipo AS d_tipo, "
             "d.subtipo AS d_subtipo FROM redes.cables c JOIN redes.elementos o ON o.id = c.origen_id "
             "JOIN redes.elementos d ON d.id = c.destino_id WHERE c.borrado_en IS NULL AND (c.origen_id = %(m)s OR c.destino_id = %(m)s) "
-            "ORDER BY c.id", {"m": m["id"]}).fetchall():
+            f"AND {repositorio.cable_visible('c')} ORDER BY c.id", {"m": m["id"]}).fetchall():
         llega = c["destino_id"] == m["id"]
         otro_id = c["origen_id"] if llega else c["destino_id"]
         pre = "o_" if llega else "d_"
@@ -124,8 +124,11 @@ def leer(con: Any, actor: dict[str, Any], *, mufa_id: int) -> dict[str, Any]:
     conectores = [dict(k) for k in con.execute(
         "SELECT id, nombre, tipo, x, y, version FROM redes.conectores WHERE mufa_id = %s AND borrado_en IS NULL ORDER BY id",
         (m["id"],)).fetchall()]
+    hilos_visibles = {f["id"] for c in cables for f in c["fibras"]}
     conexiones = []
     for x in con.execute("SELECT * FROM redes.conexiones WHERE mufa_id = %s AND borrado_en IS NULL ORDER BY id", (m["id"],)).fetchall():
+        if any(h and h not in hilos_visibles for h in (x["a_hilo_id"], x["b_hilo_id"])):
+            continue                                                      # a connection of a hidden cable (see repositorio.cable_visible) is not drawn
         conexiones.append({"id": x["id"], "version": x["version"], "fuente": x["fuente"], "confianza": x["confianza"],
                            "bandeja": x["bandeja"], "posicion": x["posicion_en_bandeja"], "posicion_estimada": x["posicion_estimada"], "sangria": x["sangria"],
                            "a": {"hilo": x["a_hilo_id"]} if x["a_hilo_id"] else _ref_puerto(con, x["a_puerto_id"]),

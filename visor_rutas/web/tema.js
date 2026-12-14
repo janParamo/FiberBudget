@@ -13,6 +13,7 @@
   function aplicar(tema) {
     actual = tema === "claro" ? "claro" : "oscuro";
     document.body.classList.toggle("tema-oscuro", actual === "oscuro");
+    document.dispatchEvent(new CustomEvent("tema-cambiado", { detail: actual }));        // the canvases (schema, mufa editor) draw again with the colours of the theme
     document.querySelectorAll(".config-tema-opcion").forEach((b) => b.setAttribute("aria-checked", b.dataset.tema === actual ? "true" : "false"));
   }
 

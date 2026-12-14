@@ -77,8 +77,10 @@ def test_unknown_fibre_count_and_origin_fields(base_minima):
         "estado_migracion": "automatica", "ref_visio": psycopg.types.json.Jsonb({"clave": "MUFA A|MUFA B", "enlaces": [10, 11]})}, admin["id"])
     assert (fila["hilos"], fila["buffers"], fila["configuracion"], fila["tipo_fibra"]) == (None, None, None, "SM dispersión cero")
     vista = mufa.leer(con, admin, mufa_id=ids["a"])
-    sin = next(c for c in vista["cables"] if c["nombre"] == "Visio sin hilos")
-    assert sin["hilos"] is None and sin["fibras"] == []
+    assert all(c["nombre"] != "Visio sin hilos" for c in vista["cables"])         # its fibre count cannot be determined: hidden (not deleted) until the user configures it
+    con.execute("UPDATE redes.cables SET estado_migracion = 'editada' WHERE id = %s", (fila["id"],))
+    sin = next(c for c in mufa.leer(con, admin, mufa_id=ids["a"])["cables"] if c["nombre"] == "Visio sin hilos")
+    assert sin["hilos"] is None and sin["fibras"] == []                             # edited by the user: it shows
     with pytest.raises(psycopg.errors.CheckViolation):
         with con.transaction():
             con.execute("UPDATE redes.cables SET fuente = 'inventada' WHERE id = %s", (fila["id"],))

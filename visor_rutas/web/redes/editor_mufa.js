@@ -233,6 +233,7 @@
     st.stage.on("scaleXChange", () => { const k = st.stage.scaleX(); $("mu-zoom").textContent = `${Math.round(k * 100)} %`; });
     st.stage.on("click", (e) => { if (e.target === st.stage) { st.seleccion = []; ocultarMenu(); resaltar(); } });
     st.stage.on("pointermove mousemove touchmove", alMover);
+    document.addEventListener("tema-cambiado", () => { if (st.datos && st.stage) { pintarFondo(); dibujar(); } });        // light / dark: the canvas draws again with the colours of the theme
     st.stage.on("pointerup mouseup touchend", alSoltar);
     // with a button held (about to drag something) no tooltip: it would cover where the pointer is going
     st.stage.on("pointerdown mousedown touchstart", () => { st.pulsado = true; tooltip(null); });
@@ -254,7 +255,7 @@
           ctx.beginPath();
           for (let x = Math.floor(x0 / paso) * paso; x < x1; x += paso) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
           for (let y = Math.floor(y0 / paso) * paso; y < y1; y += paso) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
-          ctx.strokeStyle = "#e6e9ee"; ctx.lineWidth = 1 / s; ctx.stroke();
+          ctx.strokeStyle = Redes.paleta().rejilla; ctx.lineWidth = 1 / s; ctx.stroke();
         },
       }));
     }
@@ -300,9 +301,9 @@
 
   /** The button of a cable box that passes its connection points to the other side. */
   function botonEspejo(g, c, derecha) {
-    const b = new Konva.Group({ x: derecha - 26, y: 53, name: "espejo" });
-    b.add(new Konva.Rect({ width: 22, height: 18, fill: "#eef3ff", stroke: "#9db8ea", cornerRadius: 4 }));
-    b.add(new Konva.Text({ x: 0, y: 2, width: 22, align: "center", text: "⇄", fontSize: 13, fill: "#1e429f", listening: false }));
+    const b = new Konva.Group({ x: derecha - 28, y: 8, name: "espejo" });                    // in the coloured band of the head
+    b.add(new Konva.Rect({ width: 22, height: 18, fill: "rgba(255,255,255,.22)", stroke: "rgba(255,255,255,.75)", cornerRadius: 4 }));
+    b.add(new Konva.Text({ x: 0, y: 2, width: 22, align: "center", text: "⇄", fontSize: 13, fill: "#fff", listening: false }));
     b.on("click tap", (e) => { e.cancelBubble = true; invertirLado(c); });
     b.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tooltip("Pasar los puntos de conexión de este cable al otro lado de la caja"); });
     b.on("mouseleave", () => { st.stage.container().style.cursor = ""; tooltip(null); });
@@ -328,8 +329,23 @@
     signo.add(new Konva.Line({ points: [4, -2.5, 8, -2.5, 4, 2.5, 8, 2.5], stroke: "#14532d", strokeWidth: 1.5, lineCap: "round" }));
     g.add(signo);
     g.add(new Konva.Text({ x: x0 + 34, y: 2, width: ANCHO_ACO - 50, text: "Acometida", fontSize: 13, fontStyle: "bold", fill: "#14532d", listening: false }));
-    g.add(new Konva.Text({ x: x0 + 34, y: 19, width: ANCHO_ACO - 50, text: c.nombre, fontSize: 10.5, fill: "#1d2128", wrap: "none", ellipsis: true, name: "cabecera" }));
-    g.add(new Konva.Text({ x: x0, y: 52, width: ANCHO_ACO - 14, text: `${c.hilos ?? "?"} hilos · ${c.tipo}${st.puedeEditar ? " · doble clic: abrir" : ""}`, fontSize: 10, fill: "#5b6270", name: "cabecera" }));
+    g.add(new Konva.Text({ x: x0 + 34, y: 19, width: ANCHO_ACO - 50, text: c.nombre, fontSize: 10.5, fill: Redes.paleta().texto, wrap: "none", ellipsis: true, name: "cabecera" }));
+    g.add(new Konva.Text({ x: x0, y: 52, width: ANCHO_ACO - 14, text: `${c.hilos ?? "?"} hilos · ${c.tipo}${st.puedeEditar ? " · doble clic: abrir" : ""}`, fontSize: 10, fill: Redes.paleta().suave, name: "cabecera" }));
+  }
+
+  /** «mufa abierta – mufa del otro extremo»: the name of a cable inside the mufa editor (the real name of the cable is in its tooltip and in its settings). */
+  const nombreCorto = (c) => `${st.datos.mufa.nombre} – ${c.otro.nombre}`;
+
+  /** The head of a cable card: a band of the colour of the cable with the sign of the mufa (the one of the zone schema) and the short name; under it a divider
+   *  line, and then the buffers and fibres on another background. */
+  function cabeceraCable(g, c, mx, aw) {
+    const P = Redes.paleta();
+    g.add(new Konva.Rect({ x: mx, y: -6, width: aw, height: 46, fill: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : "#1f6feb", cornerRadius: [6, 6, 0, 0], name: "cabecera" }));
+    g.add(new Konva.Rect({ x: mx, y: -6, width: aw, height: 46, fill: "rgba(0,0,0,.18)", cornerRadius: [6, 6, 0, 0], listening: false }));         // darkens the band so the white text reads on any colour
+    g.add(new Konva.Path({ x: mx + 10, y: 5, scaleX: 22 / 24, scaleY: 22 / 24, data: Redes.simboloDe(st.datos.mufa), stroke: "#fff", strokeWidth: 1.9, lineCap: "round", lineJoin: "round", listening: false }));
+    g.add(new Konva.Text({ x: mx + 40, y: -3, width: aw - 40 - 36, height: 40, text: nombreCorto(c), fontSize: 13, fontStyle: "bold", fill: "#fff", wrap: "word", ellipsis: true,
+                           lineHeight: 1.15, verticalAlign: "middle", name: "cabecera" }));
+    g.add(new Konva.Line({ points: [mx + 8, 66, mx + aw - 8, 66], stroke: P.divisor, strokeWidth: 1, listening: false }));                       // the divider: head above, buffers below
   }
 
   function dibujarCable(c) {
@@ -341,16 +357,15 @@
     const barraX = aco ? (izq ? 70 : 46) : (izq ? ANCHO_ETIQUETA : 46);
     const circuloX = aco ? (izq ? 110 : 8) : (izq ? ANCHO_ETIQUETA + 10 + 30 - ACORTE : 8);
     const etiquetaX = izq ? 0 : aco ? 60 : 60 - ACORTE;
-    g.add(new Konva.Rect({ x: izq ? -6 : -14, y: -6, width: anchoMarco(c), height: alto + 6, fill: aco ? "#f3fbf5" : "#fff", stroke: aco ? "#2e9d4a" : "#cfd6e0",
+    const P = Redes.paleta();
+    g.add(new Konva.Rect({ x: izq ? -6 : -14, y: -6, width: anchoMarco(c), height: alto + 6, fill: aco ? P.acometida : P.tarjeta, stroke: aco ? "#2e9d4a" : P.borde,
                            strokeWidth: aco ? 1.6 : 1, cornerRadius: 6, shadowColor: "#000", shadowOpacity: 0.08, shadowBlur: 6, name: "marco" }));
     if (aco) cabeceraAcometida(g, c, izq);
-    const encabezado = `${c.nombre} | ${c.origen.nombre} | ${c.destino.nombre} | ${c.hilos ?? "?"}`;
-    if (!aco) g.add(new Konva.Text({ x: etiquetaX, y: 0, width: ANCHO_ETIQUETA - 10, text: encabezado, fontSize: 14, fontStyle: "bold",
-                           fill: "#1d2128", wrap: "word", ellipsis: true, height: 54, lineHeight: 1.2, name: "cabecera" }));
+    if (!aco) cabeceraCable(g, c, izq ? -6 : -14, anchoMarco(c));
     const tipo = (c.hilos == null ? `${c.tipo} · hilos desconocidos` : `${c.tipo} · ${c.hilos} hilos (${c.hilos_por_buffer}/buffer)`)
       + (st.puedeEditar ? "  ✎" : "");
-    const lineaTipo = new Konva.Text({ x: etiquetaX, y: 56, width: ANCHO_ETIQUETA - 10, text: tipo, fontSize: 11,
-                                       fill: st.puedeEditar ? "#1e429f" : "#5b6270", name: st.puedeEditar ? "config-cable" : "cabecera" });
+    const lineaTipo = new Konva.Text({ x: etiquetaX, y: 45, width: ANCHO_ETIQUETA - 10, text: tipo, fontSize: 11,
+                                       fill: st.puedeEditar ? P.enlace : P.suave, name: st.puedeEditar ? "config-cable" : "cabecera" });
     if (st.puedeEditar) {                              // plan §8: change the configuration (6x4 <-> 12x2…) or set an unknown count
       lineaTipo.on("click", (e) => { e.cancelBubble = true; abrirConfigCable(c); });
       lineaTipo.on("mouseenter", () => { st.stage.container().style.cursor = "pointer"; tooltip("Cambiar la configuración del cable"); });
@@ -371,9 +386,9 @@
       ab.on("mouseleave", () => { st.stage.container().style.cursor = ""; tooltip(null); });
       g.add(ab);
     }
-    caja.add(new Konva.Rect({ width: ANCHO_ETIQUETA - 14, height: 26, fill: navegable ? "#e7f0ff" : "#f1f3f6", stroke: navegable ? "#1f6feb" : "#cfd6e0",
+    caja.add(new Konva.Rect({ width: ANCHO_ETIQUETA - 14, height: 26, fill: navegable ? P.boton : P.neutro, stroke: navegable ? P.botonBorde : P.borde,
                               cornerRadius: 4 }));
-    caja.add(new Konva.Text({ x: 6, y: 7, width: ANCHO_ETIQUETA - 24, text: flecha, fontSize: 12, fill: navegable ? "#1e429f" : "#5b6270",
+    caja.add(new Konva.Text({ x: 6, y: 7, width: ANCHO_ETIQUETA - 24, text: flecha, fontSize: 12, fill: navegable ? P.enlace : P.suave,
                               ellipsis: true, wrap: "none" }));
     if (!aco) caja.on("click tap", (e) => { e.cancelBubble = true; if (navegable) navegar(c.otro); else seleccionar({ tipo: "cable", id: c.id }); });
     caja.on("mouseenter", () => { st.stage.container().style.cursor = navegable ? "pointer" : "default";
@@ -451,9 +466,9 @@
     // the header pill, on the label side
     const largo = ANCHO_ETIQUETA - 22, px = izq ? ANCHO_ETIQUETA - 6 - largo : etiquetaX, py = y - 6 + 3;
     const pastilla = new Konva.Group({ x: px, y: py, name: "cabecera-buffer" });
-    pastilla.add(new Konva.Rect({ width: largo, height: FILA_PLEGADA - 6, cornerRadius: 10, fill: plegado ? "#e9f0ff" : "#f4f7fc", stroke: plegado ? "#6f9be0" : "#c5d0e2", strokeWidth: 1 }));
+    pastilla.add(new Konva.Rect({ width: largo, height: FILA_PLEGADA - 6, cornerRadius: 10, fill: plegado ? Redes.paleta().plegada : Redes.paleta().pastilla, stroke: plegado ? Redes.paleta().plegadaBorde : Redes.paleta().pastillaBorde, strokeWidth: 1 }));
     pastilla.add(new Konva.Circle({ x: izq ? largo - 11 : 11, y: (FILA_PLEGADA - 6) / 2, radius: 4.5, fill: color, stroke: CONTORNO, strokeWidth: 1.1, listening: false }));          // the colour of the buffer
-    pastilla.add(new Konva.Text({ x: izq ? 8 : 22, y: 4.5, width: largo - 32, align: izq ? "right" : "left", fontSize: 11, fontStyle: "bold", fill: "#1e429f", wrap: "none", ellipsis: true,
+    pastilla.add(new Konva.Text({ x: izq ? 8 : 22, y: 4.5, width: largo - 32, align: izq ? "right" : "left", fontSize: 11, fontStyle: "bold", fill: Redes.paleta().enlace, wrap: "none", ellipsis: true,
                                   text: `${plegado ? "▸" : "▾"} Buffer ${b + 1} · ${n} hilos` }));
     pastilla.on("mouseenter", () => tooltip(`<div class="mu-tt-titulo">Buffer ${b + 1}</div><div>${n} hilos · ${conectados} conectados</div><div class="mu-tt-sec">Clic: ${plegado ? "abrir" : "cerrar"} el buffer</div>`));
     pastilla.on("mouseleave", () => tooltip(null));
@@ -863,7 +878,7 @@
     const olt = [p.olt ? `OLT ${p.olt}` : "", p.puerto_olt || ""].filter(Boolean).join(" ");
     const etiqueta = `${s.nombre}\n(01x${String(s.salidas).padStart(2, "0")}${s.relacion ? ` ${s.relacion}` : ""}${s.conector ? ` ${s.conector}` : ""})`
       + (olt ? `\n${olt}` : "") + (p.depende_de ? `\nDepende de ${p.depende_de}` : "");
-    g.add(new Konva.Text({ x: -20, y: alto + 6, width: 120, align: "center", text: etiqueta, fontSize: 12, fill: "#1d2128", name: "cuerpo" }));
+    g.add(new Konva.Text({ x: -20, y: alto + 6, width: 120, align: "center", text: etiqueta, fontSize: 12, fill: Redes.paleta().texto, name: "cuerpo" }));
     objetoMovible(g, s, "splitters");
     st.capa.add(g);
   }
@@ -881,7 +896,7 @@
       eventosPuerto(p, clave);
     });
     g.add(new Konva.Text({ x: -30, y: 22, width: 112, align: "center", text: `${k.nombre}${k.tipo ? `\n${k.tipo}` : ""}`, fontSize: 11,
-                           fill: "#1d2128", name: "cuerpo" }));
+                           fill: Redes.paleta().texto, name: "cuerpo" }));
     objetoMovible(g, k, "conectores");
     st.capa.add(g);
   }

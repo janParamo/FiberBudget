@@ -128,3 +128,14 @@ def actualizar(con: Any, tabla: str, id_: int, version: int, valores: dict[str, 
     if despues is None:
         raise ConflictoVersion()
     return antes, despues
+
+
+def cable_visible(alias: str = "c") -> str:
+    """SQL condition: the cables that are shown in the zone schema and in the mufa editor. The ones the user made by hand, the ones the Visio
+    map says by itself (which mufa to which, with the fibre count known) and any with fibres already spliced (it has real data on it). A migrated
+    cable whose fibre count could not be determined (an estimate or unknown) stays hidden, not deleted, until the user connects or configures it
+    (that makes it «editada»)."""
+    return (f"({alias}.fuente IS NULL OR {alias}.estado_migracion::text IN ('editada', 'validada') "
+            f"OR ({alias}.hilos IS NOT NULL AND {alias}.fuente::text <> 'estimado') "
+            f"OR EXISTS (SELECT 1 FROM redes.conexiones x JOIN redes.hilos h ON h.id IN (x.a_hilo_id, x.b_hilo_id) "
+            f"WHERE h.cable_id = {alias}.id AND x.borrado_en IS NULL))")

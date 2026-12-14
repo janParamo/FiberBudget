@@ -78,8 +78,8 @@ async def _puntas(mundo_):
         await p.esperar("window.EditorMufa && window.Redes && window.Redes.disponible", 30)
         await p.evaluar("window.EditorMufa.abrir(%d, 'MF Dos'); true" % ids["b"])
         await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.conexiones.size === 1", 15)
-        cabeceras = await p.evaluar("window.EditorMufa._st.capa.find('.cabecera').map(t => t.text()).sort()")
-        assert len(cabeceras) == 2 and all("|" in t for t in cabeceras)                                 # the cable names as before: cable | origin | destination | fibres
+        cabeceras = await p.evaluar("window.EditorMufa._st.capa.find('.cabecera').filter(t => t.className === 'Text').map(t => t.text()).sort()")
+        assert len(cabeceras) == 2 and all(t.startswith("MF Dos – ") and "|" not in t for t in cabeceras)   # the cards are named "open mufa – mufa at the other end"
         # the strip: where we are and who we are connected to, each one a click away
         franja = await p.evaluar("document.getElementById('mu-vecinas').innerText.replace(/\s+/g, ' ')")
         assert "MF Dos" in franja and "← MF Uno" in franja and "→ MF Otra" in franja

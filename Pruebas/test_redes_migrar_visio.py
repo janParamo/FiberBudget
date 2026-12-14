@@ -440,7 +440,8 @@ def test_editor_and_permissions_with_migrated_data(visio):
     sin_hilos = con.execute("SELECT id FROM redes.cables WHERE hilos IS NULL").fetchone()["id"]
     mufa_c = next(e for e in r["elementos"] if e["nombre"] == "Mufa C")
     vista = mufa.leer(con, lector, mufa_id=mufa_c["id"])
-    assert any(c["id"] == sin_hilos and c["hilos"] is None for c in vista["cables"])
+    assert all(c["id"] != sin_hilos for c in vista["cables"])               # its fibre count cannot be determined: not shown until the user configures it
+    assert con.execute("SELECT 1 FROM redes.cables WHERE id = %s AND borrado_en IS NULL", (sin_hilos,)).fetchone()     # but it is still in the network
     odf = next(e for e in r["elementos"] if e["tipo"] == "odf")
     assert mufa.leer(con, lector, mufa_id=odf["id"])["mufa"]["nombre"] == "ODF Central"
     assert diagrama.color_de(None, diagrama.COLORES_POR_DEFECTO) == diagrama.COLOR_DESCONOCIDO

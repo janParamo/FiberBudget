@@ -30,15 +30,7 @@
   const esc = (v) => Redes.esc(v);
   const ANCHO = 132, ALTO = 44, FRANJA = 34;                  // the box: a white card with a strip of the colour of its kind and its symbol
   // The symbol of each kind (24 x 24, drawn in white over the strip): a splice closure, a splitter, a terminal box, a coil of spare cable, a node (equipment) and an ODF (panel).
-  const SIMBOLO = {
-    empalme: "M2 12h3M19 12h3M7 8h10a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM9.5 8v8M14.5 8v8",
-    distribucion: "M2 12h7M9 12l8-6M9 12h8M9 12l8 6M17 6h4M17 12h4M17 18h4",
-    terminal: "M2 12h5M7 6h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7zM11.5 10v4M15.5 10v4",
-    reserva: "M2 17h6M12 19a7 7 0 1 1 7-7M12 15.5a3.5 3.5 0 1 1 3.5-3.5M19 12v5h3",
-    nodo: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h4M12 17h4M12 10v4",
-    odf: "M4 4h16v16H4zM4 9.3h16M4 14.7h16M8 6.7h.01M12 6.7h.01M16 6.7h.01M8 12h.01M12 12h.01M16 12h.01M8 17.3h.01M12 17.3h.01M16 17.3h.01",
-  };
-  const simboloDe = (e) => SIMBOLO[e.tipo === "mufa" ? (e.subtipo || "empalme") : e.tipo] || SIMBOLO.empalme;
+  const SIMBOLO = Redes.SIMBOLO, simboloDe = Redes.simboloDe;                // shared with the mufa editor (comun.js)
   const ICONOS_BARRA = {                                      // the icons of the buttons of the window (put when it is connected)
     "lz-nuevo": "M12 5v14M5 12h14", "lz-renombrar": "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", "lz-borrar": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
     "lz-exportar": "M12 3v12M8 11l4 4 4-4M4 17v3h16v-3", "lz-exp-png": "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M16 9h.01", "lz-exp-pdf": "M6 3h9l4 4v14H6zM14 3v5h5M9 14h6M9 17h4", "lz-recargar": "M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7",
@@ -291,6 +283,7 @@
     st.capaCajas = new Konva.Layer();
     st.capaArrastre = new Konva.Layer();                           // the box that is being dragged lives here alone, so each frame redraws one box and not the whole schema
     st.stage.add(st.capaLineas, st.capaCajas, st.capaArrastre);
+    document.addEventListener("tema-cambiado", () => { if (st.datos) dibujar(); });          // light / dark: the boxes are drawn again with the colours of the theme
     st.stage.on("wheel", (e) => {                                  // as in Visio: the wheel scrolls, Ctrl + wheel zooms
       e.evt.preventDefault();
       if (e.evt.ctrlKey) {
@@ -351,7 +344,7 @@
     }
     const { e, ox, oy } = st.mini, ctx = c.getContext("2d");
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = Redes.paleta().fondo; ctx.fillRect(0, 0, W, H);
     ctx.lineWidth = 1;
     st.lineas.forEach((l) => {
       const a = centro(l.c.origen_id), b = centro(l.c.destino_id);
@@ -571,11 +564,11 @@
     const color = colorDe(e), radio = e.tipo === "nodo" ? ALTO / 2 : e.tipo === "odf" ? 3 : 10, cables = st.cables.filter((c) => c.origen_id === e.id || c.destino_id === e.id).length;
     g.setAttr("colorBase", color);
     g.add(new Konva.Rect({ x: 0, y: 3, width: ANCHO, height: ALTO, cornerRadius: radio, fill: "rgba(16,24,40,.16)", listening: false, name: "sombra" }));      // a flat shadow: a blurred one (shadowBlur) is very slow when hundreds of boxes are redrawn
-    g.add(new Konva.Rect({ width: ANCHO, height: ALTO, cornerRadius: radio, fill: "#fff", stroke: color, strokeWidth: 1.5, shadowColor: "#1f6feb", shadowBlur: 0, shadowOpacity: 0, name: "marco" }));
+    g.add(new Konva.Rect({ width: ANCHO, height: ALTO, cornerRadius: radio, fill: Redes.paleta().tarjeta, stroke: color, strokeWidth: 1.5, shadowColor: "#1f6feb", shadowBlur: 0, shadowOpacity: 0, name: "marco" }));
     g.add(new Konva.Rect({ x: 0.75, y: 0.75, width: FRANJA, height: ALTO - 1.5, cornerRadius: [radio, 0, 0, radio], fill: color, listening: false }));
     g.add(new Konva.Path({ x: (FRANJA - 20) / 2 + (e.tipo === "nodo" ? 3 : 1), y: (ALTO - 20) / 2, scaleX: 20 / 24, scaleY: 20 / 24, data: simboloDe(e), stroke: "#fff", strokeWidth: 1.9, lineCap: "round", lineJoin: "round", listening: false }));
     if (e.tipo !== "mufa") g.add(new Konva.Text({ x: 0, y: -15, width: ANCHO, text: "⚡ Fuente de la red", fontSize: 10, fontStyle: "bold", fill: "#b45309", align: "center", listening: false }));
-    g.add(new Konva.Text({ x: FRANJA + 7, y: 3, width: ANCHO - FRANJA - 13, height: ALTO - 6, text: e.nombre, fontSize: 11, fontStyle: "bold", fill: "#1a2130", lineHeight: 1.15, verticalAlign: "middle", ellipsis: true, wrap: "word", listening: false }));
+    g.add(new Konva.Text({ x: FRANJA + 7, y: 3, width: ANCHO - FRANJA - 13, height: ALTO - 6, text: e.nombre, fontSize: 11, fontStyle: "bold", fill: Redes.paleta().texto, lineHeight: 1.15, verticalAlign: "middle", ellipsis: true, wrap: "word", listening: false }));
     if (cables) {                                              // how many cables reach it, on its corner
       const n = String(cables), w = n.length > 1 ? 20 : 16;
       g.add(new Konva.Rect({ x: ANCHO - w + 5, y: -7, width: w, height: 16, cornerRadius: 8, fill: "#1a2130", stroke: "#fff", strokeWidth: 1.5, listening: false }));
@@ -620,8 +613,8 @@
     const g = new Konva.Group({ name: "cable" });
     const linea = new Konva.Line({ points: puntosCable(a, b), lineJoin: "round", stroke: color, strokeWidth: Math.max(2, Math.min(7, Math.round((c.hilos || 12) / 24) + 2)), lineCap: "round", hitStrokeWidth: 14, name: "trazo" });
     const rotulo = new Konva.Label({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, listening: false });
-    rotulo.add(new Konva.Tag({ fill: "#ffffff", stroke: color, cornerRadius: 4, pointerDirection: "none" }));
-    rotulo.add(new Konva.Text({ text: `${c.hilos ? c.hilos + " h" : "? h"}${c.conectados ? ` · ${c.conectados}↔` : ""}`, fontSize: 11, padding: 3, fill: "#222" }));
+    rotulo.add(new Konva.Tag({ fill: Redes.paleta().tarjeta, stroke: color, cornerRadius: 4, pointerDirection: "none" }));
+    rotulo.add(new Konva.Text({ text: `${c.hilos ? c.hilos + " h" : "? h"}${c.conectados ? ` · ${c.conectados}↔` : ""}`, fontSize: 11, padding: 3, fill: Redes.paleta().texto }));
     rotulo.offsetX(rotulo.width() / 2); rotulo.offsetY(rotulo.height() / 2);
     g.add(linea, rotulo);
     g.on("click tap", (ev) => { ev.cancelBubble = true; seleccionar({ tipo: "cable", id: c.id }); });

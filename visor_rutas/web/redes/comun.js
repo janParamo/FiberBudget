@@ -249,6 +249,26 @@
     if (e.key === "Escape" && !$("modal-historial").hidden) { e.stopPropagation(); $("modal-historial").hidden = true; }
   }, true);
 
+  // The symbol of each kind of box (24 x 24, drawn in white over a colour): shared by the zone schema and the mufa editor.
+  Redes.SIMBOLO = {
+    empalme: "M2 12h3M19 12h3M7 8h10a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM9.5 8v8M14.5 8v8",
+    distribucion: "M2 12h7M9 12l8-6M9 12h8M9 12l8 6M17 6h4M17 12h4M17 18h4",
+    terminal: "M2 12h5M7 6h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7zM11.5 10v4M15.5 10v4",
+    reserva: "M2 17h6M12 19a7 7 0 1 1 7-7M12 15.5a3.5 3.5 0 1 1 3.5-3.5M19 12v5h3",
+    nodo: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h4M12 17h4M12 10v4",
+    odf: "M4 4h16v16H4zM4 9.3h16M4 14.7h16M8 6.7h.01M12 6.7h.01M16 6.7h.01M8 12h.01M12 12h.01M16 12h.01M8 17.3h.01M12 17.3h.01M16 17.3h.01",
+  };
+  Redes.simboloDe = (e) => Redes.SIMBOLO[e.tipo === "mufa" ? (e.subtipo || "empalme") : e.tipo] || Redes.SIMBOLO.empalme;
+  // The colours of the canvases (zone schema and mufa editor) in each theme: light (white paper) or dark (the bluish one); the fibres keep their TIA colours.
+  const PALETA = {
+    claro: { fondo: "#ffffff", rejilla: "#e6e9ee", tarjeta: "#ffffff", acometida: "#f3fbf5", borde: "#cfd6e0", divisor: "#dfe3ea", texto: "#1d2128", suave: "#5b6270", enlace: "#1e429f",
+             boton: "#e7f0ff", botonBorde: "#1f6feb", neutro: "#f1f3f6", pastilla: "#f4f7fc", pastillaBorde: "#c5d0e2", plegada: "#e9f0ff", plegadaBorde: "#6f9be0", etiqueta: "#222222" },
+    oscuro: { fondo: "#002b36", rejilla: "#0a3a46", tarjeta: "#073642", acometida: "#0b3f3d", borde: "#2f6577", divisor: "#2f6577", texto: "#eaf2f4", suave: "#9db4bb", enlace: "#8fc1ff",
+              boton: "#0e4a5c", botonBorde: "#3f8fd6", neutro: "#0b3a47", pastilla: "#0d4252", pastillaBorde: "#2f6577", plegada: "#12506a", plegadaBorde: "#4a86b8", etiqueta: "#eaf2f4" },
+  };
+  Redes.temaOscuro = () => document.body.classList.contains("tema-oscuro");
+  Redes.paleta = () => (Redes.temaOscuro() ? PALETA.oscuro : PALETA.claro);
+
   window.Redes = Redes;
   window.RedesVistas = window.RedesVistas || {};
 })();

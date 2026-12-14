@@ -329,8 +329,8 @@ def red_de_mufas(con: Any, actor: dict[str, Any], *, mufa_id: int, saltos: int =
         if not frontera or len(nivel) > 120:
             break
         siguiente = []
-        for c in con.execute("SELECT id, nombre, hilos, color, origen_id, destino_id FROM redes.cables WHERE borrado_en IS NULL "
-                             "AND (origen_id = ANY(%(f)s) OR destino_id = ANY(%(f)s))", {"f": frontera}).fetchall():
+        for c in con.execute("SELECT id, nombre, hilos, color, origen_id, destino_id FROM redes.cables c WHERE borrado_en IS NULL "
+                             f"AND {repositorio.cable_visible('c')} AND (origen_id = ANY(%(f)s) OR destino_id = ANY(%(f)s))", {"f": frontera}).fetchall():
             aristas[c["id"]] = {"id": c["id"], "nombre": c["nombre"], "hilos": c["hilos"], "color": c["color"], "a": c["origen_id"], "b": c["destino_id"]}
             for x in (c["origen_id"], c["destino_id"]):
                 if x not in nivel:

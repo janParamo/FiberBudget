@@ -191,7 +191,7 @@ def lienzo(con: Any, actor: dict[str, Any], *, proyecto_id: int, lienzo_id: int 
         "SELECT c.id, c.nombre, c.clase, c.tipo, c.hilos, c.color, c.origen_id, c.destino_id, c.longitud_m, c.version, "
         " (SELECT count(*) FROM redes.conexiones x WHERE x.borrado_en IS NULL AND (x.a_hilo_id IN (SELECT id FROM redes.hilos WHERE cable_id = c.id) "
         "  OR x.b_hilo_id IN (SELECT id FROM redes.hilos WHERE cable_id = c.id))) AS conectados "
-        "FROM redes.cables c WHERE c.proyecto_id = %s AND c.borrado_en IS NULL "
+        f"FROM redes.cables c WHERE c.proyecto_id = %s AND c.borrado_en IS NULL AND {repositorio.cable_visible('c')} "
         "AND c.origen_id IN (SELECT id FROM redes.elementos WHERE proyecto_id = %s AND tipo = ANY(%s)) "
         "AND c.destino_id IN (SELECT id FROM redes.elementos WHERE proyecto_id = %s AND tipo = ANY(%s)) ORDER BY c.id",
         (p["id"], p["id"], list(TIPOS), p["id"], list(TIPOS))).fetchall()]

@@ -65,9 +65,9 @@ async def _recorrido(zona):
         assert y[ids["n"]] > y[ids["m1"]] > y[ids["m2"]] and len({f["x"] for f in filas}) == 1                   # by real coordinates: north up, same longitude
         assert await p_.evaluar("document.getElementById('lz-cuenta').textContent") == "3 de 3 en el esquema"
         assert await p_.evaluar("document.querySelectorAll('#lz-lista .lz-item').length") == 0                     # what is placed leaves the list
-        # the canvas is white squared paper in the dark theme too; its grid follows the pan and the zoom; legend, zoom figure and the label under the pointer
-        assert await p_.evaluar("document.body.classList.contains('tema-oscuro') && getComputedStyle(document.getElementById('lz-lienzo')).backgroundColor") == "rgb(255, 255, 255)"
-        assert await p_.evaluar("getComputedStyle(document.getElementById('mu-lienzo')).backgroundColor") == "rgb(255, 255, 255)"
+        # the canvases follow the theme (bluish in the dark one); its grid follows the pan and the zoom; legend, zoom figure and the label under the pointer
+        assert await p_.evaluar("document.body.classList.contains('tema-oscuro') && getComputedStyle(document.getElementById('lz-lienzo')).backgroundColor") == "rgb(0, 43, 54)"
+        assert await p_.evaluar("getComputedStyle(document.getElementById('mu-lienzo')).backgroundColor") == "rgb(0, 43, 54)"
         leyenda = await p_.evaluar("document.getElementById('lz-leyenda').innerText")
         assert "Nodo" in leyenda and "Mufa (empalme)" in leyenda and "48 hilos" in leyenda and "24 hilos" in leyenda
         await p_.evaluar("(() => { const s = window.Esquema._st.stage; s.scale({x: 1, y: 1}); s.position({x: 37, y: 53}); return true; })()")
