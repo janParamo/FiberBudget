@@ -237,6 +237,7 @@
     // with a button held (about to drag something) no tooltip: it would cover where the pointer is going
     st.stage.on("pointerdown mousedown touchstart", () => { st.pulsado = true; tooltip(null); });
     window.addEventListener("mouseup", () => { st.pulsado = false; }, true);
+    window.addEventListener("mouseup", cancelarArrastre);                              // released outside the canvas: the dashed line must not stay hanging
     new ResizeObserver(() => { medir(); pintarFondo(); }).observe(caja);
   }
 
@@ -1034,7 +1035,8 @@
     forma.on("mouseleave", () => { st.stage.container().style.cursor = ""; forma.strokeWidth(borde); st.capa.batchDraw(); if (dePuerto) tooltip(null); });
     forma.on("pointerdown mousedown touchstart", (e) => {
       e.cancelBubble = true;                                   // the block / stage must not start dragging
-      if (!st.puedeEditar || e.evt.button === 2 || st.arrastre) return;
+      if (!st.puedeEditar || e.evt.button === 2) return;
+      cancelarArrastre();                                       // a drag left over (released out of the canvas) does not block the next one
       const p = posicion(clave);
       st.arrastre = { desde: clave, linea: new Konva.Line({ points: [p.x, p.y, p.x, p.y, p.x, p.y, p.x, p.y], bezier: enOla(), stroke: st.puertos.get(clave).color || "#1f6feb",
                                                            strokeWidth: 3, dash: [6, 4], listening: false }) };
@@ -1054,6 +1056,14 @@
     const p1 = posicion(st.arrastre.desde), p = puntoLienzo();
     const destino = { ...p, salida: p.x < p1.x ? 1 : -1 };
     st.arrastre.linea.points(enOla() ? rutaOla(p1, destino) : ruta(p1, destino));
+    st.capaLineas.batchDraw();
+  }
+
+  function cancelarArrastre() {
+    if (!st.arrastre) return;
+    st.arrastre.linea.destroy();
+    st.arrastre = null;
+    st.stage.draggable(true);
     st.capaLineas.batchDraw();
   }
 

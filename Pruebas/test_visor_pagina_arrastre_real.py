@@ -35,3 +35,25 @@ async def _recorrido(mundo_):
 
 def test_real_mouse_drag_between_fibres_has_no_tooltip(mundo):
     asyncio.run(_recorrido(mundo))
+
+
+async def _suelta_fuera(mundo_):
+    con, admin, proy, ids = mundo_
+    async with pagina_edge(1366, 768, api=crear_api_prueba(con)) as p:
+        await p.esperar("window.EditorMufa && window.Redes && window.Redes.disponible", 30)
+        await p.evaluar("window.EditorMufa.abrir(%d, 'MF Dos'); true" % ids["b"])
+        await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.capa.find('.puerto').length > 2", 15)
+        a = await p.evaluar("""(() => { const st = window.EditorMufa._st, r = st.stage.container().getBoundingClientRect(), c = st.capa.find('.puerto')[0], q = c.getAbsolutePosition();
+          return [Math.round(r.left + q.x), Math.round(r.top + q.y)]; })()""")
+        await p.enviar("Input.dispatchMouseEvent", type="mousePressed", x=a[0], y=a[1], button="left", clickCount=1)
+        assert await p.evaluar("!!window.EditorMufa._st.arrastre")
+        await p.mover(a[0], 5)                                           # out of the canvas, over the page's toolbar
+        await p.enviar("Input.dispatchMouseEvent", type="mouseReleased", x=a[0], y=5, button="left", clickCount=1)
+        assert await p.evaluar("window.EditorMufa._st.arrastre") is None   # no line left hanging
+        await p.enviar("Input.dispatchMouseEvent", type="mousePressed", x=a[0], y=a[1], button="left", clickCount=1)
+        assert await p.evaluar("!!window.EditorMufa._st.arrastre")       # and the next drag starts normally
+        await p.enviar("Input.dispatchMouseEvent", type="mouseReleased", x=a[0], y=a[1], button="left", clickCount=1)
+
+
+def test_a_drag_released_outside_the_canvas_does_not_get_stuck(mundo):
+    asyncio.run(_suelta_fuera(mundo))
