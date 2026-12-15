@@ -141,6 +141,11 @@ def test_backup_and_restore_as_a_new_project(red_diagrama, tmp_path, monkeypatch
     diagrama.guardar(con, admin, proyecto_id=p["id"], datos={"titulo": "Desde el splitter", "inicio": f"s:{ids['s']}"})
     problemas.guardar(con, admin, datos={"proyecto_id": p["id"], "elemento_id": ids["m2"], "titulo": "Tapa rota", "fotos_nuevas": [_foto()]})
     pendientes.guardar(con, admin, datos={"proyecto_id": p["id"], "titulo": "Validar mufa", "elemento_id": ids["m3"], "responsable_id": admin["id"]})
+    # what the editor of the mufa sets: the class of the splitter, the kind of a connection and a tap travel with the backup
+    con.execute("UPDATE redes.splitters SET clase = 'primario' WHERE id = %s", (ids["s"],))
+    dos = con.execute("SELECT id FROM redes.conexiones WHERE proyecto_id = %s AND borrado_en IS NULL ORDER BY id LIMIT 2", (p["id"],)).fetchall()
+    con.execute("UPDATE redes.conexiones SET tipo = 'continuidad' WHERE id = %s", (dos[0]["id"],))
+    con.execute("UPDATE redes.conexiones SET sangria = true WHERE id = %s", (dos[1]["id"],))
     antes = _contar(con, p["id"])
     r = respaldo.crear(con, admin)
     assert r["creado"].startswith("respaldo_redes_") and (tmp_path / r["creado"]).is_file()
@@ -154,6 +159,9 @@ def test_backup_and_restore_as_a_new_project(red_diagrama, tmp_path, monkeypatch
     assert _contar(con, nuevo["id"]) == antes and _contar(con, p["id"]) == antes
     copia = mufa.leer(con, admin, mufa_id=next(e["id"] for e in red.red(con, admin, proyecto_id=nuevo["id"])["elementos"] if e["nombre"] == "MF Norte"))
     assert [s["nombre"] for s in copia["splitters"]] == ["Splitter 1"] and len(copia["conexiones"]) == 4
+    assert copia["splitters"][0]["clase"] == "primario"
+    tipos = con.execute("SELECT tipo, sangria FROM redes.conexiones WHERE proyecto_id = %s AND borrado_en IS NULL", (nuevo["id"],)).fetchall()
+    assert sum(t["tipo"] == "continuidad" for t in tipos) == 1 and sum(bool(t["sangria"]) for t in tipos) == 1
     assert diagrama.generar(con, admin, diagrama_id=diagrama.listar(con, admin, proyecto_id=nuevo["id"])["diagramas"][0]["id"])["cajas"]
     assert respaldo.restaurar(con, admin, archivo=info["archivo"], indice=0)["proyecto"]["codigo"] == "RLR-R2"
     assert {h["accion"] for h in proyectos.historial(con, admin, id=nuevo["id"])["historial"]} >= {"restaurar"}

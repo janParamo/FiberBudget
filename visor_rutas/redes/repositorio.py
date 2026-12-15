@@ -26,7 +26,7 @@ COLUMNAS = {
     "notas": {"proyecto_id", "contexto", "mufa_id", "elemento_id", "ubicacion", "x", "y", "html", "ancho", "color_fondo", "color_texto", "borrado_en"},
     "hilos": {"cable_id", "numero", "estado", "observacion", "borrado_en"},
     "splitters": {"proyecto_id", "mufa_id", "nombre", "salidas", "relacion", "conector", "x", "y", "propiedades", "fuente",
-                  "confianza", "borrado_en"},
+                  "confianza", "clase", "borrado_en"},
     "conectores": {"proyecto_id", "mufa_id", "nombre", "tipo", "x", "y", "borrado_en"},
     "conexiones": {"proyecto_id", "mufa_id", "a_hilo_id", "a_puerto_id", "b_hilo_id", "b_puerto_id", "bandeja",
                    "posicion_en_bandeja", "fuente", "confianza", "posicion_estimada", "sangria", "tipo", "borrado_en"},

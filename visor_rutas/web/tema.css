@@ -438,7 +438,7 @@ body:has(.vista:not([hidden])) #barra { display: none; }
 .modal-cabecera h2 { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 .ml-dialogo { border-radius: 16px; border: 1px solid var(--borde); animation: aparecer .14s ease-out; }
 .mensaje { animation: subir .18s ease-out; padding: 9px 16px; border-radius: 12px; }
-.mensaje.ok #mensaje-texto::before, .mensaje.error #mensaje-texto::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.mensaje.ok #mensaje-texto::before, .mensaje.error #mensaje-texto::before, .mensaje.aviso #mensaje-texto::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 
 /* teclas: en las ayudas del mapa y en la paleta */
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .22); border-bottom-width: 2px; background: rgba(255, 255, 255, .08);

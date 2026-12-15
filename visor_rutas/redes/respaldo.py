@@ -83,8 +83,8 @@ def _filas(con: Any, sql: str, params: tuple) -> list[dict[str, Any]]:
 EXTRA = {
     "elementos": ("fuente", "confianza", "estado_migracion", "ref_visio"),
     "cables": ("configuracion_estimada", "tipo_fibra", "fuente", "confianza", "geom_fuente", "estado_migracion", "ref_visio"),
-    "splitters": ("propiedades", "fuente", "confianza"),
-    "conexiones": ("bandeja", "posicion_en_bandeja", "fuente", "confianza", "posicion_estimada"),
+    "splitters": ("propiedades", "fuente", "confianza", "clase"),                                  # clase: 047
+    "conexiones": ("bandeja", "posicion_en_bandeja", "fuente", "confianza", "posicion_estimada", "sangria", "tipo"),   # tipo: 046
     "mufa_modelos": ("motivo", "avisos"),                       # 010
 }
 

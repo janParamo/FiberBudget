@@ -120,10 +120,12 @@
     const elegidas = st.seleccion.filter((x) => x.tipo === "conexion").map((x) => st.conexiones.get(x.id)).filter(Boolean);
     const sel = $("mu-tipo-conexion");
     if (sel) {
-      sel.disabled = !elegidas.length || !st.puedeEditar;
+      const automaticas = elegidas.length > 0 && elegidas.every(porSplitter);      // their kind is the one of their splitter: nothing to choose
+      sel.disabled = !elegidas.length || !st.puedeEditar || automaticas;
       const tipos = new Set(elegidas.map((x) => tipoDeConexion(x) || "empalme"));
-      sel.options[0].textContent = elegidas.length ? (tipos.size > 1 ? `${elegidas.length} conexiones: tipos distintos` : `${elegidas.length} conexión${elegidas.length === 1 ? "" : "es"} elegida${elegidas.length === 1 ? "" : "s"}`) : "— elija conexiones —";
-      sel.value = elegidas.length && tipos.size === 1 ? [...tipos][0] : "";
+      sel.options[0].textContent = automaticas ? "Automático (splitter)"
+        : elegidas.length ? (tipos.size > 1 ? `${elegidas.length} conexiones: tipos distintos` : `${elegidas.length} conexión${elegidas.length === 1 ? "" : "es"} elegida${elegidas.length === 1 ? "" : "s"}`) : "— elija conexiones —";
+      sel.value = !automaticas && elegidas.length && tipos.size === 1 ? [...tipos][0] : "";
     }
   }
 
@@ -138,14 +140,18 @@
   function cambiarTipoElegidas(tipo) {
     if (!tipo || !st.puedeEditar) return;
     const elegidas = st.seleccion.filter((x) => x.tipo === "conexion").map((x) => st.conexiones.get(x.id)).filter(Boolean);
-    const validas = tipo === "sangria" ? elegidas.filter((x) => x.a.hilo != null || x.b.hilo != null) : elegidas;
-    if (!validas.length) { mensaje("La sangría es de un hilo: elija conexiones que tengan un hilo", "error"); actualizarBarra(); return; }
+    const validas = tipo === "sangria" ? elegidas.filter((x) => x.a.hilo != null || x.b.hilo != null) : elegidas.filter((x) => !porSplitter(x));
+    if (!validas.length) {
+      mensaje(tipo === "sangria" ? "La sangría es de un hilo: elija conexiones que tengan un hilo" : "Esas conexiones toman el tipo de su splitter", "error");
+      actualizarBarra(); return;
+    }
     antesDeCambiar();
     validas.forEach((x) => ponerTipoConexion(x, tipo));
     dibujar();
     actualizarBarra();
     const nombre = tipo === "empalme" ? "empalme normal" : TIPOS_CONEXION[tipo].texto.toLowerCase();
-    mensaje(`${validas.length} conexión${validas.length === 1 ? "" : "es"} como ${nombre}${validas.length < elegidas.length ? ` (${elegidas.length - validas.length} sin hilo se dejaron igual)` : ""}`, "ok");
+    const resto = elegidas.length - validas.length;
+    mensaje(`${validas.length} conexión${validas.length === 1 ? "" : "es"} como ${nombre}${resto ? ` (${resto} se dejaron igual: ${tipo === "sangria" ? "no tienen hilo" : "toman el tipo de su splitter"})` : ""}`, "ok");
   }
 
   /** Sangría: the chosen fusion is the tap of its fibre (it continues AND feeds a client here); drawn in red. */
@@ -269,7 +275,9 @@
     st.stage.on("pointerdown mousedown touchstart", () => { st.pulsado = true; tooltip(null); });
     window.addEventListener("mouseup", () => { st.pulsado = false; }, true);
     window.addEventListener("mouseup", cancelarArrastre);                              // released outside the canvas: the dashed line must not stay hanging
-    new ResizeObserver(() => { medir(); pintarFondo(); }).observe(caja);
+    // resized on the next frame, not inside the observer: resizing the canvas there can resize the box again («ResizeObserver loop» in the console)
+    let marcoMedida = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(marcoMedida); marcoMedida = requestAnimationFrame(() => { medir(); pintarFondo(); }); }).observe(caja);
   }
 
   /** 20 px grid over the visible part of the canvas (in canvas coordinates). */
@@ -888,8 +896,8 @@
 
   /** The colour of a splitter by what it is: primary (gold), secondary (purple), any other (slate blue). */
   function colorSplitter(s) {
-    const texto = `${s.nombre || ""} ${((s.propiedades || {}).texto_visio) || ""}`;
-    return /SECUNDARI/i.test(texto) ? "#8e24aa" : /PRIMARI|PRINCIPAL/i.test(texto) ? "#c99a06" : "#4f6d8f";
+    const clase = claseDeSplitter(s);
+    return clase === "secundario" ? "#8e24aa" : clase === "primario" ? "#c99a06" : "#4f6d8f";
   }
   const conAlfa = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
 
@@ -972,18 +980,39 @@
     primario: { color: COLOR_PRIMARIO, texto: "Splitter primario", ayuda: "alimenta un splitter primario" },
     secundario: { color: COLOR_SECUNDARIO, texto: "Splitter secundario", ayuda: "alimenta un splitter secundario" },
   };
-  /** The kind a connection is drawn as: the one saved in it, else a tap, else the one the name of its splitter says (primary / secondary); null: a plain splice. */
-  const tipoDeConexion = (x) => x.tipo || (x.sangria ? "sangria" : claseSplitter(x));
+  const esSangria = (x) => !!x.sangria || x.tipo === "sangria";
+  /** A connection whose kind is set by its splitter (not a tap): «Tipo de conexión» does not change it. */
+  const porSplitter = (x) => !esSangria(x) && !!tipoPorSplitter(x);
+  /** The kind a connection is drawn as: a tap is always red; one that touches a splitter of a known class takes the kind of that splitter (whatever was saved in
+   *  it and whichever end it was drawn from); any other, the one saved in it; null: a plain splice. */
+  const tipoDeConexion = (x) => (esSangria(x) ? "sangria" : tipoPorSplitter(x) || x.tipo || null);
 
-  /** The kind of splitter a connection goes to, by its name («SPL 1/8 SECUNDARIO»): «secundario», «primario» or null. */
-  function claseSplitter(x) {
+  /** The class of a splitter: the one chosen for it, else the one its name says («SPL 1/8 SECUNDARIO»): «primario», «secundario» or null. */
+  function claseDeSplitter(s) {
+    if (!s) return null;
+    if (s.clase === "primario" || s.clase === "secundario") return s.clase;
+    const texto = `${s.nombre || ""} ${(s.propiedades || {}).texto_visio || ""}`;
+    return /SECUNDARI/i.test(texto) ? "secundario" : /PRIMARI|PRINCIPAL/i.test(texto) ? "primario" : null;
+  }
+
+  /** The kind a connection gets from the splitter it touches: an output gives the class of its splitter (gold out of a primary, purple out of a secondary); an input is
+   *  always fed by a primary, so it is gold. Touching two splitters the output wins (the light comes from it). null: no splitter of a known class. */
+  function tipoPorSplitter(x) {
+    let entrada = null;
     for (const ref of [x.a, x.b]) {
       if (ref.splitter == null) continue;
-      const sp = st.splitters.get(ref.splitter), texto = `${(sp && sp.nombre) || ""} ${((sp && sp.propiedades) || {}).texto_visio || ""}`;
-      if (/SECUNDARI/i.test(texto)) return "secundario";
-      if (/PRIMARI|PRINCIPAL/i.test(texto)) return "primario";
+      const clase = claseDeSplitter(st.splitters.get(ref.splitter));
+      if (!clase) continue;
+      if (ref.lado === "salida") return clase;
+      entrada = "primario";
     }
-    return null;
+    return entrada;
+  }
+
+  /** A secondary must be fed by a primary: the input of a secondary joined straight to the output of another secondary breaks that rule (it is allowed, with a warning). */
+  function secundarioMalAlimentado(x) {
+    const clase = (ref) => (ref.splitter != null ? claseDeSplitter(st.splitters.get(ref.splitter)) : null);
+    return [[x.a, x.b], [x.b, x.a]].some(([e, s]) => e.lado === "entrada" && s.lado === "salida" && clase(e) === "secundario" && clase(s) === "secundario");
   }
   const claveDe = (ref) => (ref.hilo != null ? `h:${ref.hilo}` : ref.splitter != null ? `s:${ref.splitter}:${ref.lado}:${ref.numero || 1}`
     : `k:${ref.conector}:${ref.lado}`);
@@ -1010,16 +1039,40 @@
    *  when the middle falls inside one it goes round, at the side of the frame that is nearer. */
   /** «Sueltos»: the connection as a flowing wave (a Bézier curve that leaves each port in the direction it faces), like a loose cable, instead of the right-angled path. */
   function rutaOla(p1, p2, carril = 0) {
+    if (p1.salida === p2.salida) {
+      // both ports face the same side (cards one above the other): a «C» that goes round outside the cards between them, wider the further apart they are, and comes
+      // into each port flat. Both control points at the same x: the curve reaches 3/4 of the way to them, so they are put where that lands clear of the cards.
+      const lado = p1.salida, borde = exterior(p1, p2) + lado * Math.abs(carril) * 6;
+      const hasta = borde + lado * (12 + Math.min(90, Math.abs(p2.y - p1.y) * 0.12));
+      const cx = (hasta - 0.25 * (p1.x + p2.x) / 2) / 0.75;
+      return [p1.x, p1.y, cx, p1.y, cx, p2.y, p2.x, p2.y];
+    }
     const alcance = Math.max(70, Math.min(280, Math.abs(p2.x - p1.x) * 0.55)) + Math.abs(carril) * 5;
     const casiRecta = Math.abs(p2.y - p1.y) < 40, onda = casiRecta ? 12 * (carril % 2 ? -1 : 1) : 0;         // at almost the same height a straight line would be drawn: it is bent into a gentle S so it still looks like a wave
     return [p1.x, p1.y, p1.x + p1.salida * alcance, p1.y - onda, p2.x + p2.salida * alcance, p2.y + onda, p2.x, p2.y];
   }
   const enOla = () => st.vistaHilos === "sueltos";
 
+  /** For two ports facing the same side: the x, on that side, that is clear of every card frame between their heights (22 px past the further port at least). */
+  function exterior(p1, p2) {
+    const lado = p1.salida, y0 = Math.min(p1.y, p2.y), y1 = Math.max(p1.y, p2.y);
+    let x = lado > 0 ? Math.max(p1.x, p2.x) + 22 : Math.min(p1.x, p2.x) - 22;
+    const marcos = (st.marcos || []).filter((m) => m[1] < y1 + 6 && m[3] > y0 - 6);
+    for (let vuelta = 0; vuelta < 8; vuelta++) {
+      const dentro = marcos.find((m) => x > m[0] - 14 && x < m[2] + 14);
+      if (!dentro) break;
+      x = lado > 0 ? dentro[2] + 14 : dentro[0] - 14;
+    }
+    return x;
+  }
+
   function ruta(p1, p2, carril = 0) {
     const a = { x: p1.x + p1.salida * 22, y: p1.y }, b = { x: p2.x + p2.salida * 22, y: p2.y };
-    // ports facing the same side: go around on the outside; otherwise turn halfway
-    let mx = (p1.salida === p2.salida ? (p1.salida > 0 ? Math.max(a.x, b.x) : Math.min(a.x, b.x)) : (a.x + b.x) / 2) + carril * 7;
+    if (p1.salida === p2.salida) {                              // ports facing the same side: the vertical segment goes outside every card between them
+      const mx = exterior(p1, p2) + p1.salida * (10 + Math.abs(carril) * 7);
+      return [p1.x, p1.y, mx, a.y, mx, a.y, mx, b.y, mx, b.y, p2.x, p2.y];
+    }
+    let mx = (a.x + b.x) / 2 + carril * 7;                       // otherwise turn halfway
     const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), marcos = (st.marcos || []).filter((m) => m[1] < y1 && m[3] > y0);
     for (let vuelta = 0; vuelta < 6; vuelta++) {
       const dentro = marcos.find((m) => mx > m[0] - 6 && mx < m[2] + 6);
@@ -1213,7 +1266,8 @@
     st.sucios.add(`conexiones:${x.id}`);
     st.seleccion = [{ tipo: "conexion", id: x.id }];
     dibujar();
-    mensaje(`Conectado: ${describir(a)} ↔ ${describir(b)}${x.sangria ? " · el hilo ya estaba conectado aquí: queda como sangría (rojo)" : ""}`, "ok");
+    if (secundarioMalAlimentado(x)) mensaje(`Conectado: ${describir(a)} ↔ ${describir(b)} · Aviso: un splitter secundario debe alimentarse de un primario`, "aviso");
+    else mensaje(`Conectado: ${describir(a)} ↔ ${describir(b)}${x.sangria ? " · el hilo ya estaba conectado aquí: queda como sangría (rojo)" : ""}`, "ok");
   }
 
   // ------------------------------------------------------------------ selección, tooltip, menú
@@ -1402,6 +1456,7 @@
     $("mu-ob-salidas").value = String(objeto && objeto.salidas ? objeto.salidas : salidas);
     $("mu-ob-relacion").value = objeto ? objeto.relacion || "" : relacion || "";
     $("mu-ob-conector").value = objeto ? objeto.conector || "" : "RC";
+    $("mu-ob-clase").value = objeto ? objeto.clase || "" : "";
     $("mu-ob-tipo").value = objeto ? objeto.tipo || "" : "SC/APC";
     Redes.estadoEn($("mu-ob-estado"), "");
     $("modal-mu-objeto").hidden = false;
@@ -1423,7 +1478,7 @@
     }
     antesDeCambiar();
     const tabla = f.tipo === "splitter" ? "splitters" : "conectores";
-    const datos = f.tipo === "splitter" ? { nombre, salidas, relacion, conector: $("mu-ob-conector").value.trim() || null }
+    const datos = f.tipo === "splitter" ? { nombre, salidas, relacion, conector: $("mu-ob-conector").value.trim() || null, clase: $("mu-ob-clase").value || null }
       : { nombre, tipo: $("mu-ob-tipo").value.trim() || null };
     let o = f.objeto;
     if (o) Object.assign(o, datos);
@@ -1596,24 +1651,10 @@
     moverNotas();
   }
 
-  /** The mufa that is open, the one it was entered from, and the mufas it is connected to (← arrives from, → goes to), each one a click away. */
-  function pintarVecinas() {
-    const previa = st.migas.length > 1 ? st.migas[st.migas.length - 2] : null;
-    const chips = st.cables.filter((c) => ["mufa", "nodo", "odf"].includes(c.otro.tipo)).map((c) => {
-      const marca = c.fibras.filter((f) => ocupado(`h:${f.id}`)).length;
-      return `<a href="#" class="mu-vecina${previa && previa.id === c.otro.id ? " mu-previa" : ""}" data-vecina="${c.id}" title="${esc(c.nombre)} · ${c.hilos ?? "?"} hilos · ${marca} conectado(s) aquí">${c.lado === "entrada" ? "←" : "→"} ${esc(c.otro.nombre)}</a>`;
-    });
-    $("mu-vecinas").innerHTML = `<span class="mu-etiqueta">Está en</span><span class="mu-aqui">${esc(st.datos.mufa.nombre)}</span>`
-      + (previa ? `<span class="mu-etiqueta">· entró desde</span><a href="#" class="mu-vecina mu-previa" data-miga="${st.migas.length - 2}">${esc(previa.nombre)}</a>` : "")
-      + (chips.length ? `<span class="mu-etiqueta">· conectada con</span>${chips.join("")}` : `<span class="mu-etiqueta">· sin cables a otras mufas</span>`);
-  }
-
+  /** The header: only the name of the mufa that is open (the other mufas are reached with «← Ir a …» on each cable, or a double click). */
   function pintarMigas() {
-    const p = st.datos.proyecto;
-    $("mu-migas").innerHTML = `<a href="#" data-miga="-1">${esc(p.nombre)}</a>` + st.migas.map((m, i) =>
-      ` › ${i === st.migas.length - 1 ? `<b>${esc(m.nombre)}</b>` : `<a href="#" data-miga="${i}">${esc(m.nombre)}</a>`}`).join("");
-    $("mu-nombre").value = st.datos.mufa.nombre;
-    pintarVecinas();
+    $("mu-titulo").textContent = st.datos.mufa.nombre;
+    $("mu-titulo").title = `${st.datos.proyecto.nombre} › ${st.datos.mufa.nombre}`;
     const mu = st.datos.mufa;
     $("mu-visio").disabled = !window.visor || !window.visor.verVisioAlLado;
     $("mu-asignar-visio").hidden = !st.puedeEditar || !window.visor || !window.visor.buscarMufasVisio;
@@ -2581,7 +2622,7 @@
     $("mu-nc-form").addEventListener("submit", conectarNodo);
     ["mu-nc-x", "mu-nc-cancelar"].forEach((id) => $(id).addEventListener("click", () => { $("modal-mu-nodo-cable").hidden = true; }));
     document.addEventListener("nodo-datos", (e) => { if (st.datos && st.datos.mufa.tipo === "nodo" && e.detail && e.detail.nodo.id === st.mufaId && !$("modal-mufa").hidden) { st.nodo = e.detail; dibujar(); } });
-    ["mu-acometida", "mu-acometida-b"].forEach((id) => $(id).addEventListener("click", () => { abrirAcometidaNueva(); }));
+    $("mu-acometida").addEventListener("click", () => { abrirAcometidaNueva(); });
     $("mu-an-form").addEventListener("submit", crearAcometida);
     ["mu-an-x", "mu-an-cancelar"].forEach((id) => $(id).addEventListener("click", () => { $("modal-mu-aco-nueva").hidden = true; }));
     $("mu-ac-form").addEventListener("submit", guardarAcometida);
@@ -2644,25 +2685,13 @@
       if (li.dataset.muQuitar) { st.seleccion = [{ tipo: "conexion", id: /^n\d+$/.test(li.dataset.muQuitar) ? li.dataset.muQuitar : Number(li.dataset.muQuitar) }]; eliminarSeleccion(); }
       ocultarMenu();
     });
-    $("mu-vecinas").addEventListener("click", async (e) => {
-      const v = e.target.closest("[data-vecina]"), m = e.target.closest("[data-miga]");
-      if (m) { e.preventDefault(); const i = Number(m.dataset.miga), mm = st.migas[i]; if (mm && await confirmarSalida(`volver a ${mm.nombre}`)) { st.migas = st.migas.slice(0, i + 1); cargarMufa(mm.id); } return; }
-      if (!v) return;
-      e.preventDefault();
-      const c = st.cables.find((x) => x.id === Number(v.dataset.vecina));
-      if (c) navegar(c.otro);
-    });
-    $("mu-migas").addEventListener("click", async (e) => {
-      const a = e.target.closest("[data-miga]");
-      if (!a) return;
-      e.preventDefault();
-      const i = Number(a.dataset.miga);
-      if (i < 0) { cerrar(false); return; }
-      const m = st.migas[i];
-      if (!(await confirmarSalida(`volver a ${m.nombre}`))) return;
-      st.migas = st.migas.slice(0, i + 1);
-      cargarMufa(m.id);
-    });
+    // «Leyenda»: what each colour means, in a panel that floats under the ribbon (the ribbon keeps its height)
+    const leyenda = (abrir) => {
+      if (abrir) $("mu-leyenda-panel").style.left = `${Math.max(8, $("mu-leyenda").getBoundingClientRect().left - $("mu-leyenda-panel").parentElement.getBoundingClientRect().left)}px`;
+      $("mu-leyenda-panel").hidden = !abrir; $("mu-leyenda").setAttribute("aria-expanded", abrir ? "true" : "false"); $("mu-leyenda").classList.toggle("activo", abrir); };
+    $("mu-leyenda").addEventListener("click", (e) => { e.stopPropagation(); leyenda($("mu-leyenda-panel").hidden); });
+    document.addEventListener("click", (e) => { if (!$("mu-leyenda-panel").hidden && !e.target.closest("#mu-leyenda-panel")) leyenda(false); });
+    ribbon.querySelectorAll("[data-rb-pestana]").forEach((x) => x.addEventListener("click", () => leyenda(false)));
     document.addEventListener("keydown", teclado, true);
     conectarNotas();
   }

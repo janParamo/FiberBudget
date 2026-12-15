@@ -23,6 +23,7 @@ from visor_rutas.redes import bandejas, energia, proyectos, repositorio, texto
 from visor_rutas.redes.db import ConflictoVersion, DatosInvalidos, NoEncontrado, SinPermiso
 
 SALIDAS = (2, 4, 8, 16, 32)
+CLASES_SPLITTER = (None, "primario", "secundario")                                    # None: automatic, its name says it
 ESTADOS = ("activo", "oscura", "baja", "reservado", "danado")
 TIPOS_CONEXION = ("continuidad", "sangria", "punta", "primario", "secundario")      # None: a plain splice. «sangria» lives in the `sangria` column, the others in `tipo`
 
@@ -131,7 +132,7 @@ def leer(con: Any, actor: dict[str, Any], *, mufa_id: int) -> dict[str, Any]:
         servicios.setdefault(f["splitter_id"], {})[f["numero"]] = {k: f[k] for k in ("version", "codigo_cliente", "nombre", "id_servicio", "elemento_id", "hilo_cliente", "fuente")}
     splitters = [dict(s) | {"puertos": _puertos(con, splitter_id=s["id"]), "servicios": servicios.get(s["id"], {}),
                             "propiedades": s["propiedades"] or {}} for s in con.execute(
-        "SELECT id, nombre, salidas, relacion, conector, x, y, propiedades, fuente, confianza, version FROM redes.splitters "
+        "SELECT id, nombre, salidas, relacion, conector, clase, x, y, propiedades, fuente, confianza, version FROM redes.splitters "
         "WHERE mufa_id = %s AND borrado_en IS NULL ORDER BY id", (m["id"],)).fetchall()]
     clientes = [dict(f) for f in con.execute(
         "SELECT codigo_cliente, nombre, id_servicio, elemento_id, hilos, x, y, largo, baja, fuente FROM redes.mufa_clientes WHERE mufa_id = %s AND borrado_en IS NULL "
@@ -379,6 +380,11 @@ def guardar(con: Any, actor: dict[str, Any], *, mufa_id: int, cambios: dict[str,
                         if salidas != 2 or len(partes) != 2 or not all(x.isdigit() for x in partes) or sum(map(int, partes)) != 100:
                             raise DatosInvalidos({quien: "la relación desbalanceada es solo para 1x2 y debe sumar 100 (70/30)"})
                     valores.update(salidas=salidas, relacion=relacion, conector=_texto_corto(d.get("conector"), 20))
+                    if "clase" in d or _es_nuevo(d.get("id")):              # a save that does not mention it (a move, an old screen) keeps the one it had
+                        clase = str(d.get("clase") or "").strip().lower() or None
+                        if clase not in CLASES_SPLITTER:
+                            raise DatosInvalidos({quien: "la clase es primario, secundario o vacía (automática por el nombre)"})
+                        valores["clase"] = clase
                 else:
                     valores["tipo"] = _texto_corto(d.get("tipo"), 40)
                 if _es_nuevo(d.get("id")):

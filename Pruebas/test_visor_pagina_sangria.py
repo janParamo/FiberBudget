@@ -80,9 +80,9 @@ async def _puntas(mundo_):
         await p.esperar("window.EditorMufa._st.datos && window.EditorMufa._st.conexiones.size === 1", 15)
         cabeceras = await p.evaluar("window.EditorMufa._st.capa.find('.cabecera').filter(t => t.className === 'Text').map(t => t.text()).sort()")
         assert len(cabeceras) == 2 and all(t.startswith("MF Dos – ") and "|" not in t for t in cabeceras)   # the cards are named "open mufa – mufa at the other end"
-        # the strip: where we are and who we are connected to, each one a click away
-        franja = await p.evaluar("document.getElementById('mu-vecinas').innerText.replace(/\s+/g, ' ')")
-        assert "MF Dos" in franja and "← MF Uno" in franja and "→ MF Otra" in franja
+        # the header: only the name of the mufa (the strip «Está en … conectada con» is gone)
+        assert await p.evaluar("document.getElementById('mu-titulo').textContent") == "MF Dos"
+        assert await p.evaluar("document.getElementById('mu-vecinas')") is None
         # a second end on the fibre that is already connected (drag to the splitter input): accepted, both marked as a tap, in red
         st = "window.EditorMufa._st"
         h11 = con.execute("SELECT h.id FROM redes.hilos h JOIN redes.cables c ON c.id = h.cable_id WHERE c.nombre = 'Distribución' AND h.numero = 11").fetchone()["id"]
