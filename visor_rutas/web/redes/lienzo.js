@@ -1165,7 +1165,7 @@
 
   function marcarVisioElegida() {
     const v = st.mufaForm.visio;
-    $("lz-mufa-elegida").textContent = v ? `Elegida: «${v.nombre || v.id}»${v.d != null ? ` · a ${textoDistancia(v.d)} de la mufa` : ""}` : "Todavía no eligió la mufa del Visio.";
+    $("lz-mufa-elegida").textContent = v ? `Elegida: «${v.nombre || v.id}»${v.lat != null && v.lon != null ? ` (${textoCoordenada(v)})` : ""}${v.d != null ? ` · a ${textoDistancia(v.d)} de la mufa` : ""}` : "Todavía no eligió la mufa del Visio.";
   }
 
   async function buscarVisioZona(texto) {
@@ -1186,15 +1186,16 @@
     const mismoNombre = new Map();
     filas.forEach((x) => mismoNombre.set(String(x.nombre).toUpperCase(), (mismoNombre.get(String(x.nombre).toUpperCase()) || 0) + 1));
     lista.innerHTML = filas.length ? filas.map((x, i) => `<tr class="${x.id === elegida ? "elegida" : ""}"><td><input type="radio" name="visio" value="${i}" ${x.id === elegida ? "checked" : ""} ${x.diagramas ? "" : "disabled"} aria-label="Elegir ${esc(x.nombre)}"></td>
-      <td>${esc(x.nombre)}${mismoNombre.get(String(x.nombre).toUpperCase()) > 1 ? ` <span class="nota" title="Hay varias con este nombre en el Visio">(#${x.id})</span>` : ""}</td><td>${esc(x.zona || "")}</td><td>${x.diagramas}</td>
+      <td>${esc(x.nombre)}${mismoNombre.get(String(x.nombre).toUpperCase()) > 1 ? ` <span class="nota" title="Hay varias con este nombre en el Visio">(#${x.id})</span>` : ""}</td><td>${esc(x.zona || "")}</td>
+      <td class="lz-coord">${x.lat != null && x.lon != null ? textoCoordenada(x) : `<span class="nota">sin coordenada</span>`}</td><td>${x.diagramas}</td>
       <td class="${x.d != null && x.d > MUY_LEJOS_M ? "lejos" : ""}">${textoDistancia(x.d)}</td></tr>`).join("")
-      : `<tr><td colspan="5" class="nota">No hay mufas con ese nombre en el Visio</td></tr>`;
+      : `<tr><td colspan="6" class="nota">No hay mufas con ese nombre en el Visio</td></tr>`;
   }
 
   function elegirVisioZona(i) {
     const x = st.mufaForm.resultados[i];
     if (!x) return;
-    st.mufaForm.visio = { id: x.id, nombre: x.nombre, d: x.d };
+    st.mufaForm.visio = { id: x.id, nombre: x.nombre, d: x.d, lat: x.lat, lon: x.lon };
     $("lz-mufa-form").elements.sinvisio.checked = false;
     document.querySelectorAll("#lz-mufa-lista tr").forEach((tr, k) => tr.classList.toggle("elegida", k === i));
     marcarVisioElegida();

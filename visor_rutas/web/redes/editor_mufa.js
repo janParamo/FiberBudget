@@ -1692,9 +1692,10 @@
     const vistos = new Set(r.resultados.map((x) => x.id));
     const todas = [...r.resultados, ...(cerca.ok ? cerca.resultados.filter((x) => !vistos.has(x.id)) : [])];          // by name, and the ones around this mufa whatever their name
     const filas = todas.map((x) => ({ ...x, d: metros(mu, x) })).sort((a, b) => (a.d ?? Infinity) - (b.d ?? Infinity));
-    lista.innerHTML = filas.length ? filas.map((x) => `<tr><td>${esc(x.nombre)}</td><td>${esc(x.zona || "")}</td><td>${x.diagramas}</td><td>${kilometros(x.d)}</td>
+    lista.innerHTML = filas.length ? filas.map((x) => `<tr><td>${esc(x.nombre)}</td><td>${esc(x.zona || "")}</td>
+      <td class="lz-coord">${x.lat != null && x.lon != null ? `${Number(x.lat).toFixed(6)}, ${Number(x.lon).toFixed(6)}` : `<span class="nota">sin coordenada</span>`}</td><td>${x.diagramas}</td><td>${kilometros(x.d)}</td>
       <td><button type="button" class="btn btn-chico" data-mu-visio="${x.id}" data-nombre="${esc(x.nombre)}" ${x.diagramas ? "" : "disabled"} title="${x.diagramas ? "Usar esta mufa del Visio" : "No tiene diagrama"}">Asignar</button></td></tr>`).join("")
-      : `<tr><td colspan="5" class="nota">No hay mufas con ese nombre en el Visio</td></tr>`;
+      : `<tr><td colspan="6" class="nota">No hay mufas con ese nombre en el Visio</td></tr>`;
   }
 
   function asignarVisio() {

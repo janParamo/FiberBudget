@@ -1,6 +1,8 @@
 """Esquema de zona (web/redes/lienzo.js): «Nueva mufa» (nombre, coordenada y su mufa del Visio, con la búsqueda del Visio de mentira), «Vincular Visio…» y las mufas hechas a mano
 que se colocan solas según su coordenada. En la página real (Edge sin ventana) con una base desechable."""
 import asyncio
+import os
+import tempfile
 
 import pytest
 
@@ -41,10 +43,17 @@ async def _recorrido(zona_):
           f.elements.buscar.value = 'radio shack'; f.elements.buscar.dispatchEvent(new Event('input')); return true; })()""")
         await p.esperar("document.querySelectorAll('#lz-mufa-lista tr').length === 3", 10)
         # the nearest first (the one at 2 m), the far ones in orange: the person chooses by distance and diagrams
-        filas = await p.evaluar("[...document.querySelectorAll('#lz-mufa-lista tr')].map(tr => [tr.children[3].textContent, tr.children[4].textContent, tr.children[4].className])")
+        filas = await p.evaluar("[...document.querySelectorAll('#lz-mufa-lista tr')].map(tr => [tr.children[4].textContent, tr.children[5].textContent, tr.children[5].className])")
         assert filas[0][0] == "2" and filas[0][1].endswith(" m") and filas[0][2] == "" and filas[1][2] == "lejos" and filas[2][2] == "lejos"
+        # the same name three times: each row shows its coordinate to tell them apart
+        assert await p.evaluar("[...document.querySelectorAll('#lz-mufa-lista tr')].map(tr => tr.children[3].textContent)") == [
+            "12.103010, -86.300010", "12.200000, -86.300000", "12.300000, -86.300000"]
+        assert (await p.evaluar("[...document.querySelectorAll('#lz-mufa-form thead th')].map(th => th.textContent)"))[3] == "Coordenada"
         await p.evaluar("document.querySelector('#lz-mufa-lista input[type=radio]').click(); true")
         assert "902" in await p.evaluar("document.getElementById('lz-mufa-elegida').textContent") or "MF RADIO SHACK" in await p.evaluar("document.getElementById('lz-mufa-elegida').textContent")
+        assert "12.103010, -86.300010" in await p.evaluar("document.getElementById('lz-mufa-elegida').textContent")
+        if os.environ.get("CAPTURAS"):
+            await p.captura(os.path.join(tempfile.gettempdir(), "nueva_mufa_visio.png"))
         await p.evaluar("(() => { const f = document.getElementById('lz-mufa-form'); f.elements.nombres.value = 'visio'; f.requestSubmit(); return true; })()")
         await p.esperar("document.getElementById('modal-lz-mufa').hidden && document.querySelectorAll('#lz-lista .lz-item').length >= 0", 10)
         await p.esperar("window.Esquema._st.cajas.size === 1", 15)                                  # it was put in the schema by itself, by its coordinate

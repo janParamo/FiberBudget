@@ -497,7 +497,7 @@
       <h2 id="mu-visio-titulo">Asignar la mufa del Visio</h2>
       <p id="mu-visio-actual" class="nota"></p>
       <input id="mu-visio-buscar" type="search" class="lz-buscar" placeholder="Nombre de la mufa en el Visio" aria-label="Buscar la mufa en el Visio" autocomplete="off">
-      <div class="lz-kmz-tabla"><table class="dg-tabla"><thead><tr><th>Mufa del Visio</th><th>Zona</th><th>Diagramas</th><th>Distancia</th><th></th></tr></thead><tbody id="mu-visio-lista"></tbody></table></div>
+      <div class="lz-kmz-tabla"><table class="dg-tabla"><thead><tr><th>Mufa del Visio</th><th>Zona</th><th>Coordenada</th><th>Diagramas</th><th>Distancia</th><th></th></tr></thead><tbody id="mu-visio-lista"></tbody></table></div>
       <p id="mu-visio-error" class="vp-estado error" role="alert"></p>
       <p class="nota">¿La mufa no está? Su diagrama puede no estar cargado todavía.</p>
       <div class="lz-cable-botones"><button id="mu-visio-subir" type="button" class="btn" hidden title="Subir los diagramas Visio nuevos o corregidos (reemplazan al del mismo nombre) y poner al día la base">Subir / actualizar diagramas Visio…</button><button id="mu-visio-ninguno" type="button" class="btn" hidden title="Marca la mufa como sin diagrama Visio (es nueva o no está dibujada): «Ver Visio original» ya no le busca uno">Esta mufa no tiene diagrama Visio</button><button id="mu-visio-quitar" type="button" class="btn" hidden>Quitar la asignación</button><button id="mu-visio-cerrar" type="button" class="btn">Cerrar</button></div>
@@ -556,7 +556,7 @@
           <legend>Mufa del Visio (su diagrama)</legend>
           <p class="nota">Hay varias mufas con el mismo nombre en el Visio y varias en un mismo poste: elíjala por su distancia y sus diagramas. Si otra mufa ya usa esa del Visio se le avisa.</p>
           <input name="buscar" type="search" maxlength="80" placeholder="Nombre en el Visio (por ejemplo: radio shack)" aria-label="Buscar la mufa en el Visio">
-          <div class="lz-mufa-tabla"><table class="lz-kmz-tabla"><thead><tr><th></th><th>Mufa del Visio</th><th>Zona</th><th>Diagramas</th><th>Distancia</th></tr></thead>
+          <div class="lz-mufa-tabla"><table class="lz-kmz-tabla"><thead><tr><th></th><th>Mufa del Visio</th><th>Zona</th><th>Coordenada</th><th>Diagramas</th><th>Distancia</th></tr></thead>
             <tbody id="lz-mufa-lista"></tbody></table></div>
           <p id="lz-mufa-elegida" class="nota"></p>
           <label class="dg-campo dg-ancho">Nombres <select name="nombres">
