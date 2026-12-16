@@ -163,7 +163,13 @@
   async function actualizarVisio() {
     if (!(await Redes.confirmar("¿Poner al día la base de diagramas con los archivos subidos? Se convierten con LibreOffice solo los nuevos o cambiados y se vuelve a publicar la base: tarda varios minutos y mientras tanto los diagramas ya cargados se siguen viendo.", "Actualizar"))) return;
     avisoVisio("Arrancando…", "cargando");
-    const r = await Redes.llamar("visio_actualizar", {});
+    let r = await Redes.llamar("visio_actualizar", {});
+    if (!r.ok && r.errores && r.errores.carpeta_incompleta) {          // the folder has far fewer diagrams than the base: only on purpose
+      avisoVisio(r.errores.carpeta_incompleta, "error");
+      if (!(await Redes.confirmar(r.errores.carpeta_incompleta + " ¿Actualizar de todos modos?", "Actualizar de todos modos"))) return;
+      avisoVisio("Arrancando…", "cargando");
+      r = await Redes.llamar("visio_actualizar", { forzar: true });
+    }
     if (!r.ok) { avisoVisio((r.errores && Object.values(r.errores).join(" · ")) || r.error, "error"); return; }
     avisoVisio("");
     vis.ocupado = true; pintarResumenVisio();

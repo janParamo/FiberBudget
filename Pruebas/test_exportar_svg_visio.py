@@ -32,11 +32,17 @@ def entorno(tmp_path, monkeypatch):
 
 
 class VisioFalso:
-    def __init__(self, fallar=()):
-        self.fallar, self.abiertos = set(fallar), []
+    def __init__(self, fallar=(), fallar_una_vez=()):
+        self.fallar, self.una_vez, self.abiertos, self.cierres = set(fallar), set(fallar_una_vez), [], 0
+
+    def cerrar(self) -> None:
+        self.cierres += 1
 
     def exportar(self, archivo: Path, destino: Path) -> None:
         self.abiertos.append(archivo.name)
+        if archivo.name in self.una_vez:
+            self.una_vez.discard(archivo.name)
+            raise RuntimeError("Property 'Visio.InvisibleApp.AlertResponse' can not be set.")
         if archivo.name in self.fallar:
             raise RuntimeError("Visio no pudo abrirlo")
         destino.write_bytes(svg(cuerpo=f"<text>{archivo.name}</text>"))
@@ -64,6 +70,15 @@ def test_a_file_visio_cannot_open_does_not_stop_the_rest(entorno):
     r = ex.exportar(ex.listar_visio(origen), VisioFalso(fallar={"MUFA A.vsd"}))
     assert md5["MUFA C.vsd"] in r["exportados"]
     assert {f["nombre"]: f["motivo"] for f in r["fallidos"]}["Zona/MUFA A.vsd"] == "Visio no pudo abrirlo"
+
+
+def test_a_visio_that_fails_once_is_restarted_and_the_file_tried_again(entorno):
+    _, origen, md5 = entorno
+    visio = VisioFalso(fallar_una_vez={"MUFA C.vsd"}, fallar={"MUFA A.vsd"})
+    r = ex.exportar(ex.listar_visio(origen), visio)
+    assert md5["MUFA C.vsd"] in r["exportados"] and visio.abiertos.count("MUFA C.vsd") == 2
+    assert visio.abiertos.count("MUFA A.vsd") == 2 and [f["nombre"] for f in r["fallidos"]][0] == "Zona/MUFA A.vsd"     # tried twice, then given up
+    assert visio.cierres >= 3                                                                      # each failure closes that Visio
 
 
 def test_zips_are_split_so_each_one_can_be_uploaded(entorno, tmp_path):

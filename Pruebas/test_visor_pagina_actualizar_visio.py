@@ -54,3 +54,33 @@ def test_upload_visio_files_and_update_the_diagram_base(con_redes, tmp_path, mon
     from visor_rutas.redes import usuarios
     usuarios.identificar(con_redes, usuario_windows="jgutierrez")                                           # the administrator of the test database
     asyncio.run(_recorrido(con_redes, origen))
+
+
+async def _carpeta_incompleta(con):
+    async with pagina_edge(1366, 768, api=crear_api_prueba(con)) as p:
+        await p.esperar("window.RedesVistas && window.RedesVistas.migracion && window.Redes && window.Redes.disponible", 30)
+        await p.evaluar("window.RedesVistas.migracion.mostrar(); true")
+        await p.evaluar("document.getElementById('mg-visio').click(); true")
+        await p.esperar("!document.getElementById('modal-mg-visio').hidden && !document.getElementById('mg-visio-actualizar').disabled", 10)
+        await p.evaluar("document.getElementById('mg-visio-actualizar').click(); true")
+        await p.esperar("!document.getElementById('modal-confirmar').hidden", 5)
+        await p.evaluar("document.getElementById('conf-si').click(); true")
+        # the folder has 1 diagram and the base 430: a second question that says so
+        await p.esperar("!document.getElementById('modal-confirmar').hidden && document.getElementById('modal-confirmar').textContent.includes('430')", 10)
+        texto = await p.evaluar("document.getElementById('modal-confirmar').textContent")
+        assert "1 diagrama(s) Visio" in texto and "Actualizar de todos modos" in texto
+        await p.evaluar("document.getElementById('conf-si').click(); true")
+        await p.esperar("document.getElementById('mg-visio-paso').textContent.includes('Listo')", 25)
+        assert await p.errores() == []
+
+
+def test_a_folder_with_far_fewer_diagrams_than_the_base_asks_before_updating(con_redes, tmp_path, monkeypatch):
+    origen = tmp_path / "visio" / "DIAGRAMAS ACTUALIZADOS"
+    (origen / "Jinotega").mkdir(parents=True)
+    (origen / "Jinotega" / "MUFA BANCO.vsdx").write_bytes(VSDX)
+    monkeypatch.setenv("VISIO_ORIGEN", str(origen))
+    monkeypatch.setattr(actualizar_visio, "_comando", lambda o: [sys.executable, "-c", "print('5/5 Publicando'); print('LISTO')"])
+    monkeypatch.setattr(actualizar_visio, "_diagramas_publicados", lambda con_: 430)
+    from visor_rutas.redes import usuarios
+    usuarios.identificar(con_redes, usuario_windows="jgutierrez")
+    asyncio.run(_carpeta_incompleta(con_redes))

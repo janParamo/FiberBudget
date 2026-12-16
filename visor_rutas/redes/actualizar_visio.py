@@ -93,11 +93,22 @@ def _archivos_de(nombre: str, crudo: bytes) -> list[tuple[str, str, bytes]]:
     return [(_nombre_seguro(i.filename), _carpeta_segura(str(Path(i.filename.replace("\\", "/")).parent)) if "/" in i.filename.replace("\\", "/") else "", z.read(i)) for i in miembros]
 
 
-def _buscar(origen: Path, nombre: str) -> Path | None:
+def _buscar(origen: Path, nombre: str, subcarpeta: str = "") -> Path | None:
+    """The file the upload replaces. Alone (no folder): the one with its name. From a zip with folders: the one with its name whose path matches the zip's
+    (either one ending like the other, so «DIAGRAMAS ACTUALIZADOS/Jinotega/X.vsd» finds «Jinotega/X.vsd»); one with the same name in another folder is a
+    different diagram (two «7- Mufa Plantel Ideay # 3 Lado Izquierdo.vsd» exist) and is not touched: None, the file is added in its own folder."""
     if not origen.is_dir():
         return None
     objetivo = nombre.lower()
-    return next((p for p in sorted(origen.rglob("*")) if p.is_file() and p.name.lower() == objetivo), None)
+    candidatos = [p for p in sorted(origen.rglob("*")) if p.is_file() and p.name.lower() == objetivo]
+    if not subcarpeta:
+        return candidatos[0] if candidatos else None
+    del_zip = f"{subcarpeta}/{nombre}".lower()
+    for p in candidatos:
+        relativa = p.relative_to(origen).as_posix().lower()
+        if del_zip == relativa or del_zip.endswith("/" + relativa) or relativa.endswith("/" + del_zip):
+            return p
+    return None
 
 
 def estado(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
@@ -132,7 +143,7 @@ def subir_visio(con: Any, actor: dict[str, Any], *, subida_id: str, nombre: str 
         if motivo:
             resultado["rechazados"].append({"nombre": nom, "motivo": motivo})
             continue
-        existente = _buscar(origen, nom)
+        existente = _buscar(origen, nom, subcarpeta)
         if existente is not None:
             if existente.read_bytes() == datos:
                 resultado["rechazados"].append({"nombre": nom, "motivo": "es idéntico al que ya está"})
@@ -188,12 +199,31 @@ def _leer_salida(proceso: subprocess.Popen) -> None:
                 _trabajo["lineas"].append(f"Mufas re-enlazadas con los nodos nuevos: {resultado['corregidas']} (ya estaban bien {resultado['ya_bien']}, asignadas a mano {resultado['a_mano']})")
 
 
-def actualizar_diagramas(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
-    """Starts the importer over the folder of diagrams, in the background. One at a time."""
+def _diagramas_publicados(con: Any) -> int | None:
+    """How many Visio diagrams the published diagram base (red_fibra) has; None when there is none (or it cannot be read)."""
+    try:
+        fila = con.execute("SELECT count(*) AS n FROM red_fibra.archivos WHERE formato IN ('vsd', 'vsdx')").fetchone()
+    except Exception:                                                     # noqa: BLE001 - no diagram base yet
+        return None
+    n = fila["n"] if isinstance(fila, dict) else fila[0]
+    return int(n) if n else None
+
+
+def actualizar_diagramas(con: Any, actor: dict[str, Any], forzar: bool = False) -> dict[str, Any]:
+    """Starts the importer over the folder of diagrams, in the background. One at a time.
+
+    Publishing REPLACES the whole diagram base with what the folder has: when the folder has clearly fewer Visio diagrams than the base (under 90 %), it is
+    refused with the counts (error «carpeta_incompleta») unless `forzar`, so a folder with only the latest uploads does not leave the mufas without diagrams."""
     _exigir_admin(actor)
     origen = carpeta_origen()
     if not origen.is_dir() or not any(origen.rglob("*.vsd*")):
         raise DatosInvalidos({"archivo": f"No hay diagramas Visio en {origen}: suba primero los archivos"})
+    en_carpeta = sum(1 for p in origen.rglob("*") if p.is_file() and p.suffix.lower() in (".vsd", ".vsdx") and not p.name.startswith("~$"))
+    publicados = _diagramas_publicados(con)
+    if not forzar and publicados and en_carpeta < publicados * 0.9:
+        raise DatosInvalidos({"carpeta_incompleta": f"La carpeta del servidor tiene {en_carpeta} diagrama(s) Visio y la base de diagramas tiene {publicados}. "
+                                                   f"Actualizar reemplaza la base completa con lo que hay en la carpeta: se quitarían unos {publicados - en_carpeta} "
+                                                   "diagramas y sus mufas se quedarían sin diagrama. Suba primero el juego completo de diagramas."})
     with _candado:
         if _trabajo["proceso"] is not None and _trabajo["proceso"].poll() is None:
             raise DatosInvalidos({"archivo": "Ya se está actualizando la base de diagramas"})

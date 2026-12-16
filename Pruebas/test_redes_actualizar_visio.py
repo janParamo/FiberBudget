@@ -143,3 +143,46 @@ def test_it_needs_diagrams_in_the_folder(tmp_path, admin, monkeypatch):
     monkeypatch.setenv("VISIO_ORIGEN", str(tmp_path / "vacia"))
     with pytest.raises(db.DatosInvalidos):
         actualizar_visio.actualizar_diagramas(con, actor)
+
+
+def test_two_different_diagrams_with_the_same_name_in_different_folders_are_both_kept(origen, admin):
+    """«7- Mufa Plantel Ideay # 3 Lado Izquierdo.vsd» exists in two folders and they are different diagrams: a zip that carries its folder replaces the one in THAT
+    folder; one with the same name somewhere else is not touched."""
+    con, actor = admin
+    otra = VSDX + b"-otra"
+    contenido = io.BytesIO()
+    with zipfile.ZipFile(contenido, "w") as z:
+        z.writestr("Managua/MUFA BANCO.vsdx", otra)                                    # same name as Jinotega/MUFA BANCO.vsdx, another folder: a new diagram
+    r = actualizar_visio.subir_visio(con, actor, subida_id=_subir("lote.zip", contenido.getvalue()))
+    assert r["nuevos"] == ["Managua/MUFA BANCO.vsdx"] and r["reemplazados"] == []
+    assert (origen / "Jinotega" / "MUFA BANCO.vsdx").read_bytes() == VSDX and (origen / "Managua" / "MUFA BANCO.vsdx").read_bytes() == otra
+    contenido = io.BytesIO()
+    with zipfile.ZipFile(contenido, "w") as z:
+        z.writestr("DIAGRAMAS ACTUALIZADOS/Managua/MUFA BANCO.vsdx", otra + b"2")      # each one is replaced in its own folder
+        z.writestr("Jinotega/MUFA BANCO.vsdx", VSDX_2)
+    r = actualizar_visio.subir_visio(con, actor, subida_id=_subir("lote.zip", contenido.getvalue()))
+    assert sorted(r["reemplazados"]) == ["Jinotega/MUFA BANCO.vsdx", "Managua/MUFA BANCO.vsdx"] and r["nuevos"] == []
+    assert (origen / "Jinotega" / "MUFA BANCO.vsdx").read_bytes() == VSDX_2 and (origen / "Managua" / "MUFA BANCO.vsdx").read_bytes() == otra + b"2"
+    # a single file (no folder) still replaces the one with its name
+    r = actualizar_visio.subir_visio(con, actor, subida_id=_subir("MUFA BANCO.vsdx", VSDX))
+    assert len(r["reemplazados"]) == 1
+
+
+def test_the_base_is_not_emptied_from_a_folder_with_far_fewer_diagrams(origen, admin, monkeypatch):
+    """Publishing replaces the whole diagram base with what the folder has: a folder with 1 diagram when the base has 430 would leave the mufas without
+    their diagrams. It is refused (with the counts) unless the person confirms."""
+    con, actor = admin
+    monkeypatch.setattr(actualizar_visio, "_comando", lambda origen_: [sys.executable, "-c", "print('LISTO')"])
+    monkeypatch.setattr(actualizar_visio, "_diagramas_publicados", lambda con_: 430)
+    with pytest.raises(db.DatosInvalidos) as e:
+        actualizar_visio.actualizar_diagramas(con, actor)
+    texto = e.value.errores["carpeta_incompleta"]
+    assert "1 diagrama" in texto and "430" in texto
+    assert actualizar_visio.actualizar_diagramas(con, actor, forzar=True)["actualizacion"]["activa"] in (True, False)   # confirmed: it runs
+    _esperar_fin(con, actor)
+    monkeypatch.setattr(actualizar_visio, "_diagramas_publicados", lambda con_: 1)                     # the folder has (about) what is published: no question
+    actualizar_visio.actualizar_diagramas(con, actor)
+    _esperar_fin(con, actor)
+    monkeypatch.setattr(actualizar_visio, "_diagramas_publicados", lambda con_: None)                  # nothing published yet (or no base): no question
+    actualizar_visio.actualizar_diagramas(con, actor)
+    _esperar_fin(con, actor)

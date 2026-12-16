@@ -54,14 +54,32 @@ class Visio:
     # Documents.OpenEx flags: visOpenRO 2 | visOpenDontList 8 | visOpenHidden 64 | visOpenMacrosDisabled 128
     BANDERAS = 2 | 8 | 64 | 128
 
+    ESPERA_ARRANQUE_S = 30
+
     def __init__(self) -> None:
         self.app = None
+        self.pid: int | None = None
 
     def _abrir_app(self) -> Any:
+        """A Visio of its own. Just started it may still refuse to be configured («AlertResponse can not be set»): it is waited for, and if it never answers
+        it is closed (not left running in the background) and the file fails with a clear reason."""
         if self.app is None:
             import win32com.client
             self.app = win32com.client.DispatchEx("Visio.InvisibleApp")
-            self.app.AlertResponse = 7                                    # answers «No» to any dialog instead of waiting for a person
+            try:
+                self.pid = int(self.app.ProcessID)
+            except Exception:                                             # noqa: BLE001
+                self.pid = None
+            limite = time.monotonic() + self.ESPERA_ARRANQUE_S
+            while True:
+                try:
+                    self.app.AlertResponse = 7                            # answers «No» to any dialog instead of waiting for a person
+                    break
+                except Exception:                                         # noqa: BLE001 - still starting
+                    if time.monotonic() > limite:
+                        self.cerrar()
+                        raise RuntimeError("Visio no respondió al arrancar") from None
+                    time.sleep(0.5)
         return self.app
 
     def exportar(self, archivo: Path, destino: Path) -> None:
@@ -83,12 +101,28 @@ class Visio:
                 pass
 
     def cerrar(self) -> None:
+        """Closes this exporter's Visio; if it does not close by itself (hung), its process is ended, so no invisible Visio is left behind."""
         if self.app is not None:
             try:
                 self.app.Quit()
             except Exception:                                             # noqa: BLE001
                 pass
             self.app = None
+        if self.pid:
+            _terminar_si_sigue(self.pid)
+            self.pid = None
+
+
+def _terminar_si_sigue(pid: int, espera_s: float = 5.0) -> None:
+    """Ends the process `pid` (a Visio started by this exporter) if it is still running after `espera_s`."""
+    import subprocess
+    limite = time.monotonic() + espera_s
+    while time.monotonic() < limite:
+        salida = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        if str(pid) not in salida:
+            return
+        time.sleep(0.5)
+    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def _tamano_odg(md5: str) -> tuple[float, float] | None:
@@ -114,14 +148,22 @@ def exportar(archivos: Iterable[tuple[Path, str]], visio: Any, *, todos: bool = 
             avisar(f"{n}/{len(archivos)} {relativa}")
             destino = trabajo / f"{md5}.svg"
             inicio = time.monotonic()
-            try:
-                visio.exportar(archivo, destino)
-                datos = destino.read_bytes()
-            except Exception as exc:                                      # noqa: BLE001 - one file Visio cannot open does not stop the rest
-                r["fallidos"].append({"nombre": relativa, "motivo": str(getattr(exc, "excepinfo", None) and exc.excepinfo[2] or exc).strip() or type(exc).__name__})
+            datos, error = None, None
+            for _ in range(2):                                            # a second try, with a new Visio, when the first one fails
+                try:
+                    visio.exportar(archivo, destino)
+                    datos = destino.read_bytes()
+                    break
+                except Exception as exc:                                  # noqa: BLE001 - one file Visio cannot open does not stop the rest
+                    error = str(getattr(exc, "excepinfo", None) and exc.excepinfo[2] or exc).strip() or type(exc).__name__
+                    cerrar = getattr(visio, "cerrar", None)
+                    if cerrar:
+                        cerrar()
+                finally:
+                    destino.unlink(missing_ok=True)
+            if datos is None:
+                r["fallidos"].append({"nombre": relativa, "motivo": error})
                 continue
-            finally:
-                destino.unlink(missing_ok=True)
             motivo = dv.motivo_rechazo(datos)
             pagina = _tamano_odg(md5)
             if not motivo and pagina and not dv.coincide_pagina(datos, *pagina):
