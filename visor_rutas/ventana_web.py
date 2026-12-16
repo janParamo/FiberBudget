@@ -607,7 +607,8 @@ class Api:
     def diagrama(self, md5: str, pagina: int = 0) -> dict[str, Any]:
         """Real Visio diagram as a data URL (the page must not read local files itself).
 
-        SVG (vector, sharp at any zoom); PNG only if the SVG export fails. The first time a
+        The image exported by Visio itself when it was uploaded (origen "visio"); else LibreOffice's SVG (vector, sharp at any zoom), PNG only if the
+        SVG export fails (origen "libreoffice"). The first time a
         diagram is converted with LibreOffice (~5-15 s); then it comes from datos/cache/diagramas.
         """
         try:
@@ -623,7 +624,7 @@ class Api:
             return {"ok": False, "error": "Diagrama no disponible (falta LibreOffice)"}
         tipo = "image/svg+xml" if formato == "svg" else "image/png"
         datos = base64.b64encode(archivo.read_bytes()).decode("ascii")
-        return {"ok": True, "data_url": f"data:{tipo};base64,{datos}", "formato": formato}
+        return {"ok": True, "data_url": f"data:{tipo};base64,{datos}", "formato": formato, "origen": fusion.origen_imagen(archivo)}
 
     # ----------------------------------------------------------------------- presupuestos
 

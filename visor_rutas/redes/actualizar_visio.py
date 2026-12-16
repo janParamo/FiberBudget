@@ -105,7 +105,9 @@ def estado(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
     _exigir_admin(actor)
     origen = carpeta_origen()
     archivos = [p for p in origen.rglob("*") if p.is_file() and p.suffix.lower() in EXTENSIONES] if origen.is_dir() else []
-    return {"carpeta": str(origen), "archivos": len(archivos), "visio": sum(p.suffix.lower() != ".xlsx" for p in archivos), **_resumen_trabajo()}
+    from visor_rutas import diagramas_visio
+    return {"carpeta": str(origen), "archivos": len(archivos), "visio": sum(p.suffix.lower() != ".xlsx" for p in archivos), "imagenes_visio": diagramas_visio.cuantas(),
+            **_resumen_trabajo()}
 
 
 def subir_visio(con: Any, actor: dict[str, Any], *, subida_id: str, nombre: str = "", carpeta: str = "") -> dict[str, Any]:

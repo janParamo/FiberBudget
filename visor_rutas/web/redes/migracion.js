@@ -73,14 +73,18 @@
 
   // ------------------------------------------------------------------ actualizar los diagramas Visio subiendo los archivos
   const puedeSubir = () => !!(window.Redes && Redes.estado && Redes.estado.puede && Redes.estado.puede.subir);          // administrators and verifiers
-  const vis = { subidos: { reemplazados: [], nuevos: [], rechazados: [] }, sondeo: null, ocupado: false, visio: 0 };          // visio: how many Visio files the folder has
+  const vis = { subidos: { reemplazados: [], nuevos: [], rechazados: [] }, imagenes: { agregados: 0, reemplazados: 0, rechazados: [] }, sondeo: null, ocupado: false, visio: 0 };          // visio: how many Visio files the folder has
   const avisoVisio = (t, tipo) => Redes.estadoEn($("mg-visio-estado"), t, tipo);
 
   function pintarResumenVisio() {
     const s = vis.subidos;
     const lista = (titulo, items, fila) => (items.length ? `<div class="mg-visio-grupo"><b>${titulo} (${items.length})</b><ul>${items.slice(0, 40).map((x) => `<li>${fila(x)}</li>`).join("")}${items.length > 40 ? `<li class="nota">… y ${items.length - 40} más</li>` : ""}</ul></div>` : "");
+    const im = vis.imagenes;
+    const imagenes = im.agregados || im.reemplazados || im.rechazados.length
+      ? `<div class="mg-visio-grupo"><b>Imágenes de Visio: ${im.agregados} nueva(s), ${im.reemplazados} reemplazada(s)</b></div>`
+        + lista("Imágenes que no se tomaron", im.rechazados, (x) => `${esc(x.nombre)} <span class="nota">· ${esc(x.motivo)}</span>`) : "";
     $("mg-visio-resumen").innerHTML = lista("Reemplazados", s.reemplazados, (x) => esc(x)) + lista("Nuevos", s.nuevos, (x) => esc(x))
-      + lista("No se subieron", s.rechazados, (x) => `${esc(x.nombre)} <span class="nota">· ${esc(x.motivo)}</span>`) || `<p class="nota">Todavía no se subió ningún archivo en esta sesión. «Actualizar la base de diagramas» también sirve con los archivos que ya están en la carpeta (por ejemplo, tras una corrección del lector de diagramas).</p>`;
+      + lista("No se subieron", s.rechazados, (x) => `${esc(x.nombre)} <span class="nota">· ${esc(x.motivo)}</span>`) + imagenes || `<p class="nota">Todavía no se subió ningún archivo en esta sesión. «Actualizar la base de diagramas» también sirve con los archivos que ya están en la carpeta (por ejemplo, tras una corrección del lector de diagramas).</p>`;
     $("mg-visio-actualizar").disabled = vis.ocupado || !(vis.visio > 0 || s.reemplazados.length || s.nuevos.length);          // the folder is what is read, not only what was uploaded now
   }
 
@@ -106,8 +110,7 @@
     avisoVisio("");
     const r = await Redes.llamar("visio_estado", {});
     if (!r.ok) { avisoVisio(r.error, "error"); return; }
-    $("mg-visio-carpeta").textContent = `${r.archivos} archivo(s) (${r.visio} Visio) en ${r.carpeta}`;
-    vis.visio = r.visio;
+    pintarCarpeta(r);
     pintarResumenVisio();
     pintarProgresoVisio(r.actualizacion);
     if (r.actualizacion && r.actualizacion.activa) { vis.ocupado = true; sondearVisio(); }
@@ -128,7 +131,33 @@
     avisoVisio("");
     pintarResumenVisio();
     const r = await Redes.llamar("visio_estado", {});
-    if (r.ok) { $("mg-visio-carpeta").textContent = `${r.archivos} archivo(s) (${r.visio} Visio) en ${r.carpeta}`; vis.visio = r.visio; pintarResumenVisio(); }
+    if (r.ok) { pintarCarpeta(r); pintarResumenVisio(); }
+  }
+
+  function pintarCarpeta(r) {
+    $("mg-visio-carpeta").textContent = `${r.archivos} archivo(s) (${r.visio} Visio) en ${r.carpeta}`
+      + (Number.isFinite(r.imagenes_visio) ? ` · ${r.imagenes_visio} diagrama(s) con imagen exportada por Visio` : "");
+    vis.visio = r.visio;
+  }
+
+  /** The .zip files of images made by herramientas/exportar_svg_visio.py on the PC with Visio: the viewer shows them instead of LibreOffice's conversion. */
+  async function subirImagenesVisio(archivos) {
+    if (!archivos.length || vis.ocupado) return;
+    vis.ocupado = true; pintarResumenVisio();
+    for (const archivo of archivos) {
+      avisoVisio(`Subiendo ${archivo.name}…`, "cargando");
+      const subida = await Redes.subirArchivo(archivo, (p) => avisoVisio(`Subiendo ${archivo.name}… ${p} %`, "cargando"));
+      if (!subida.ok) { vis.imagenes.rechazados.push({ nombre: archivo.name, motivo: subida.error }); continue; }
+      avisoVisio(`Revisando las imágenes de ${archivo.name}…`, "cargando");
+      const r = await Redes.llamar("visio_subir_svg", { subida_id: subida.id, nombre: archivo.name });
+      if (!r.ok) { vis.imagenes.rechazados.push({ nombre: archivo.name, motivo: (r.errores && Object.values(r.errores).join(" · ")) || r.error }); continue; }
+      vis.imagenes.agregados += r.agregados.length; vis.imagenes.reemplazados += r.reemplazados.length; vis.imagenes.rechazados.push(...r.rechazados);
+    }
+    vis.ocupado = false;
+    avisoVisio(vis.imagenes.agregados + vis.imagenes.reemplazados ? "Imágenes de Visio guardadas: abra de nuevo un diagrama para verlo como en Visio." : "", "ok");
+    pintarResumenVisio();
+    const r = await Redes.llamar("visio_estado", {});
+    if (r.ok) pintarCarpeta(r);
   }
 
   async function actualizarVisio() {
@@ -146,6 +175,8 @@
     $("mg-visio-cerrar").addEventListener("click", () => { $("modal-mg-visio").hidden = true; clearTimeout(vis.sondeo); });
     $("mg-visio-subir").addEventListener("click", () => { if (!vis.ocupado) $("mg-visio-archivo").click(); });
     $("mg-visio-archivo").addEventListener("change", (e) => { const a = [...e.target.files]; e.target.value = ""; subirVisio(a); });
+    $("mg-visio-subir-svg").addEventListener("click", () => { if (!vis.ocupado) $("mg-visio-svg-archivo").click(); });
+    $("mg-visio-svg-archivo").addEventListener("change", (e) => { const a = [...e.target.files]; e.target.value = ""; subirImagenesVisio(a); });
     $("mg-visio-actualizar").addEventListener("click", actualizarVisio);
   }
 
@@ -176,5 +207,5 @@
 
   window.RedesVistas = window.RedesVistas || {};
   window.RedesVistas.migracion = { mostrar() { conectar(); $("mg-visio").hidden = !puedeSubir(); cargar(); } };
-  window.MigracionVisio = { _st: st, cargar, _subirVisio: subirVisio, abrir() { conectar(); return abrirVisio(); } };
+  window.MigracionVisio = { _st: st, cargar, _subirVisio: subirVisio, _subirImagenesVisio: subirImagenesVisio, abrir() { conectar(); return abrirVisio(); } };
 })();

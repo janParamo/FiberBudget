@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterator
 
 import psycopg
 
+from visor_rutas import diagramas_visio
 from visor_rutas.redes import (coordenadas_clientes_lugares, lugares_a_red, actualizar_red,actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, vincular_visio, pendientes, planificacion, problemas,
                                proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, nodo, rack, splitters, trazado, usuarios, verificar)
 
@@ -178,6 +179,7 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "reenlazar_visio": vincular_visio.reenlazar,                  # fixes the Visio node numbers kept by the migrated mufas (a re-import renumbers them)
     "mufa_visio_kmz": vincular_visio.mufa_visio_kmz,              # a KMZ mufa -> its Visio node by name without MF/MUFA, comment and diagram texts
     "visio_progreso": actualizar_visio.progreso,
+    "visio_subir_svg": diagramas_visio.subir_zip,                 # images exported by Visio itself (herramientas/exportar_svg_visio.py): the viewer prefers them
     "comparar_red_presupuesto": actualizar_red.comparar,
     "sincronizar_red_presupuesto": actualizar_red.sincronizar,
     "revertir_sincronizacion_red": actualizar_red.revertir_sincronizacion,

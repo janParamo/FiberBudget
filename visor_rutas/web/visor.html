@@ -1046,13 +1046,17 @@
       <h2 id="mg-visio-titulo">Actualizar los diagramas Visio</h2>
       <p class="nota">Suba los archivos <b>.vsd</b>, <b>.vsdx</b> o el Excel de anillos <b>.xlsx</b> (o un <b>.zip</b> con varios; hasta 40 MB por archivo). Los que se llaman igual reemplazan al que ya estaba, en su mismo lugar
         (el anterior se guarda aparte); los nombres nuevos se agregan. Después, «Actualizar la base de diagramas» convierte y publica.</p>
+      <p class="nota">Para que los diagramas se vean <b>igual que en Visio</b> (la conversión de LibreOffice a veces descoloca textos y figuras): en la PC con Visio corra
+        <code>herramientas\exportar_svg_visio.py</code> y suba aquí los <b>.zip</b> que deja con «Subir imágenes de Visio…». El visor las usa en lugar de la conversión.</p>
       <div id="mg-visio-carpeta" class="nota"></div>
       <div id="mg-visio-resumen" class="lz-kmz-tabla mg-visio-resumen"></div>
       <div id="mg-visio-estado" class="vp-estado" role="status"></div>
       <div id="mg-visio-paso" class="vp-estado"></div>
       <pre id="mg-visio-log" class="mg-visio-log"></pre>
       <input id="mg-visio-archivo" type="file" accept=".vsd,.vsdx,.xlsx,.zip" multiple hidden>
+      <input id="mg-visio-svg-archivo" type="file" accept=".zip" multiple hidden>
       <div class="lz-cable-botones"><button id="mg-visio-cerrar" type="button" class="btn">Cerrar</button><button id="mg-visio-subir" type="button" class="btn">Subir archivos…</button>
+        <button id="mg-visio-subir-svg" type="button" class="btn" title="Los .zip de imágenes que deja herramientas\exportar_svg_visio.py en la PC con Visio">Subir imágenes de Visio…</button>
         <button id="mg-visio-actualizar" type="button" class="btn btn-primario" disabled>Actualizar la base de diagramas</button></div>
     </div>
   </div>

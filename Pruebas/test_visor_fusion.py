@@ -349,7 +349,7 @@ def test_api_diagrama_devuelve_data_url_o_mensaje_claro(entorno, monkeypatch):
     svg.write_bytes(b"<svg>datos</svg>")
     monkeypatch.setattr(fusion, "diagrama_mejor", lambda md5: (svg, "svg"))
     res = ventana_web.Api().diagrama("e" * 32, 0)
-    assert res == {"ok": True, "formato": "svg",
+    assert res == {"ok": True, "formato": "svg", "origen": "libreoffice",          # not an image exported by Visio (diagramas_visio)
                    "data_url": "data:image/svg+xml;base64," + base64.b64encode(b"<svg>datos</svg>").decode()}
 
     png = tmp_path / "x.png"

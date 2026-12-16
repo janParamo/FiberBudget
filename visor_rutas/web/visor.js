@@ -957,7 +957,7 @@
   // ------------------------------------------------------------------ visor de diagramas (panel y pantalla completa)
   // Zoom resizes the image (width/height) instead of a CSS scale, so the SVG is drawn again at every
   // zoom and stays sharp. The mufa's label position (archivo.ancla, in cm of the page) is circled.
-  const cacheDiagramas = new Map();   // md5 -> data URL, shared by both viewers
+  const cacheDiagramas = new Map();   // md5 -> {url: data URL, origen: "visio" | "libreoffice"}, shared by both viewers
   const ZOOM_MAXIMO_PX = 60000;       // largest drawn width: enough to read the smallest hilo number
   const CM_ALREDEDOR = 30;            // "Ubicar mufa" shows about this much of the drawing around the mufa
   let visorPanel = null, visorModal = null;
@@ -974,6 +974,10 @@
     resalte.className = "anillo-mufa anillo-busqueda";
     resalte.hidden = true;
     lienzo.appendChild(resalte);
+    const sello = document.createElement("div");                      // where the image comes from: Visio itself (faithful) or LibreOffice's conversion
+    sello.className = "diagrama-sello";
+    sello.hidden = true;
+    lienzo.appendChild(sello);
 
     function aplicar() {
       Object.assign(img.style, { left: `${v.x}px`, top: `${v.y}px`,
@@ -1048,6 +1052,7 @@
       img.hidden = true;
       anillo.hidden = true;
       resalte.hidden = true;
+      sello.hidden = true;
       estado.className = "diagrama-estado";
       estado.textContent = texto;
     };
@@ -1059,10 +1064,24 @@
       img.hidden = true;
       anillo.hidden = true;
       resalte.hidden = true;
+      sello.hidden = true;
       if (ids.ruta) $(ids.ruta).textContent = archivo.ruta_relativa;
+      const origenImagen = (origen) => {               // where the image comes from: Visio itself (faithful) or LibreOffice's conversion
+        const deVisio = origen === "visio";
+        sello.textContent = deVisio ? "Visio" : "LibreOffice";
+        sello.className = "diagrama-sello " + (deVisio ? "visio" : "libreoffice");
+        sello.title = deVisio ? "Imagen exportada por el propio Visio: igual al original"
+          : "Conversión de LibreOffice: algunos textos o figuras pueden verse descolocados. Se corrige exportando el diagrama con Visio (herramientas\\exportar_svg_visio.py)";
+        sello.hidden = false;
+        if (!ids.ruta) return;
+        const nota = document.createElement("span");
+        nota.className = "diagrama-origen " + (origen === "visio" ? "visio" : "libreoffice");
+        nota.textContent = origen === "visio" ? " · Imagen: Visio" : " · Imagen: conversión LibreOffice (puede verse descolocada)";
+        $(ids.ruta).append(nota);
+      };
       estado.className = "diagrama-estado";
       estado.innerHTML = `<span class="spinner"></span> Generando el diagrama… la primera vez tarda unos segundos`;
-      let url = cacheDiagramas.get(archivo.md5);
+      let { url, origen } = cacheDiagramas.get(archivo.md5) || {};
       if (!url) {
         let res;
         try { res = await api.diagrama(archivo.md5, 0); } catch (e) { res = { ok: false, error: String(e) }; }
@@ -1073,8 +1092,10 @@
           return;
         }
         url = res.data_url;
-        cacheDiagramas.set(archivo.md5, url);
+        origen = res.origen;
+        cacheDiagramas.set(archivo.md5, { url, origen });
       }
+      origenImagen(origen);
       img.onload = () => {
         if (pedido !== v.pedido) return;
         v.base = { w: img.naturalWidth || 1600, h: img.naturalHeight || 1000 };

@@ -16,7 +16,7 @@ from typing import Any, Iterable
 
 log = logging.getLogger(__name__)
 
-ESPACIOS = ("visor", "odg", "diagramas", "kmz", "datos_kmz")
+ESPACIOS = ("visor", "odg", "diagramas", "kmz", "datos_kmz", "diagramas_visio")       # diagramas_visio: visor_rutas/diagramas_visio.py
 ACTIVO = True            # las pruebas lo apagan (conftest) para no escribir en la base real
 _TROZO = 50              # archivos por consulta al restaurar o subir carpetas enteras
 

@@ -941,9 +941,21 @@ def _convertir(md5: str, pagina: int, destino: Path, extension: str, filtro_de: 
 
 
 def diagrama_mejor(md5: str) -> tuple[Path | None, str]:
-    """(file, "svg" | "png"): the SVG, or the PNG when the SVG export fails."""
+    """(file, "svg" | "png"): the image exported by Visio itself when there is one (visor_rutas/diagramas_visio.py, faithful to the original); else
+    LibreOffice's SVG, or its PNG when the SVG export fails."""
+    from visor_rutas import diagramas_visio
+    md5, _ = _validar(md5, 0)
+    visio = diagramas_visio.imagen(md5)
+    if visio is not None:
+        return visio, "svg"
     try:
         return diagrama_svg(md5), "svg"
     except RuntimeError as exc:
         log.warning("SVG export of %s failed (%s); using PNG", md5, exc)
         return diagrama_png(md5), "png"
+
+
+def origen_imagen(archivo: Path | None) -> str:
+    """"visio" for an image exported by Visio, "libreoffice" for a conversion."""
+    from visor_rutas import diagramas_visio
+    return "visio" if archivo is not None and Path(archivo).parent == diagramas_visio.CACHE_VISIO else "libreoffice"
