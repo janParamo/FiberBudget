@@ -467,7 +467,9 @@ migracion_visio:
       "Red existente – Matagalpa": ["Red Matagalpa", "Red Sebaco", "RED RIO BLANCO"]
       # Macizo de Peñas Blancas (El Cuá, Jinotega), not the Peñas Blancas border post in Rivas
       "Red existente – Jinotega": ["RED JINOTEGA", "RED NODO MACIZO PEÑAS BLANCAS"]
-      "Red existente – Boaco y Chontales": ["Red Boaco", "Red Juigalpa"]
+      # Boaco and Juigalpa (Chontales) were one project («Boaco y Chontales») until 2026-12-15; split with visor_rutas/redes/separar_red.py
+      "Red existente – Boaco": ["Red Boaco"]
+      "Red existente – Juigalpa": ["Red Juigalpa"]
       "Red existente – Caribe Sur": ["Red Bluefields", "Red El Rama", "RED NUEVA GUINEA"]
       # Towns of the department of Managua whose Visio folders have no region of their own: they ARE Managua (the default project), even if they are 30-46 km
       # from its centre. Listed so that they are not mistaken for «far from Managua» trunk mufas (the 22 elements found on 2026-10-22).
