@@ -257,20 +257,56 @@
   }
 
   // ------------------------------------------------------------------ lista de la zona
+  const RADIO_COORDENADA_M = 200;                                // a search by latitude and longitude lists what is this close
+  const textoCoordenada = (p) => (p ? `${Number(p.lat).toFixed(6)}, ${Number(p.lon).toFixed(6)}` : "");
+
+  /** The search box as a coordinate: {lat, lon} for «12.1076, -85.3666» (comma or space, as Google Maps copies it), {numero} for a single
+   *  decimal number («-85.3669»), null for a name search. */
+  function busquedaCoordenada(texto) {
+    const t = String(texto || "").trim();
+    const par = t.match(/^(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+    if (par) {
+      const lat = Number(par[1]), lon = Number(par[2]);
+      if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+    }
+    return /^-?\d{1,3}\.\d+$/.test(t) ? { numero: t } : null;
+  }
+
   function pintarLista() {
-    const q = normal($("lz-buscar").value).split(/\s+/).filter(Boolean);
+    const texto = $("lz-buscar").value;
+    const coord = busquedaCoordenada(texto);
+    const q = coord ? [] : normal(texto).split(/\s+/).filter(Boolean);
     const verColocados = $("lz-ver-colocados").checked;
     const todos = [...st.elementos.values()];
     const puestos = todos.filter((e) => st.pos.has(e.id)).length;
-    const visibles = todos.filter((e) => (verColocados || !st.pos.has(e.id)) && q.every((p) => normal(`${e.nombre} ${e.codigo || ""}`).includes(p)));
+    // mufas with the same name (MUFA DE CORTE…) are told apart by their coordinate
+    const veces = new Map();
+    todos.forEach((e) => { const k = normal(e.nombre).trim(); veces.set(k, (veces.get(k) || 0) + 1); });
+    const distancia = new Map();
+    let visibles = todos.filter((e) => verColocados || !st.pos.has(e.id));
+    if (coord && coord.numero) {
+      visibles = visibles.filter((e) => textoCoordenada(puntoReal(e)).includes(coord.numero));
+    } else if (coord) {
+      visibles.forEach((e) => { const d = distanciaM(coord, puntoReal(e)); if (d != null && d <= RADIO_COORDENADA_M) distancia.set(e.id, d); });
+      visibles = visibles.filter((e) => distancia.has(e.id)).sort((a, b) => distancia.get(a.id) - distancia.get(b.id));
+    } else {
+      visibles = visibles.filter((e) => q.every((p) => normal(`${e.nombre} ${e.codigo || ""}`).includes(p)));
+    }
     const grupo = (titulo, lista) => lista.length ? `<li class="lz-grupo">${titulo} (${lista.length})</li>` + lista.map((e) => {
       const puesto = st.pos.has(e.id);
-      return `<li class="lz-item${puesto ? " colocado" : ""}" data-lz-item="${e.id}" draggable="${puesto || !puedeEditar() ? "false" : "true"}" title="${puesto ? "Ya está en el esquema: clic para buscarlo" : "Arrástrelo al lienzo (o doble clic)"}${e.kmz ? ` · el KMZ la tiene a ${Math.round(e.kmz.distancia_m)} m de la coordenada guardada` : ""}">
+      const punto = puntoReal(e);
+      const verCoordenada = punto && (coord || veces.get(normal(e.nombre).trim()) > 1);
+      return `<li class="lz-item${puesto ? " colocado" : ""}" data-lz-item="${e.id}" draggable="${puesto || !puedeEditar() ? "false" : "true"}" title="${puesto ? "Ya está en el esquema: clic para buscarlo" : "Arrástrelo al lienzo (o doble clic)"}${punto ? ` · ${textoCoordenada(punto)}` : ""}${e.kmz ? ` · el KMZ la tiene a ${Math.round(e.kmz.distancia_m)} m de la coordenada guardada` : ""}">
         <i class="lz-muestra" style="background:${colorDe(e)}"></i><span class="lz-nombre">${esc(e.nombre)}</span>
-        <span class="lz-tipo">${esc(etiquetaTipo(e))}${e.lat === null && !e.kmz ? ` · <b class="lz-sin">sin ubicar</b>` : ""}${e.kmz ? " · posición del KMZ" : ""}${puesto ? " · en el esquema" : ""}</span></li>`;
+        <span class="lz-tipo">${esc(etiquetaTipo(e))}${distancia.has(e.id) ? ` · <b>a ${textoDistancia(distancia.get(e.id))}</b>` : ""}${verCoordenada ? ` · <span class="lz-coord">${textoCoordenada(punto)}</span>` : ""}${e.lat === null && !e.kmz ? ` · <b class="lz-sin">sin ubicar</b>` : ""}${e.kmz ? " · posición del KMZ" : ""}${puesto ? " · en el esquema" : ""}</span></li>`;
     }).join("") : "";
-    $("lz-lista").innerHTML = grupo("Nodos y ODF", visibles.filter((e) => e.tipo !== "mufa")) + grupo("Mufas", visibles.filter((e) => e.tipo === "mufa"))
-      || `<li class="lz-vacio">${todos.length ? (q.length ? "Nada con ese texto." : "Todo está en el esquema.") : "Esta zona no tiene mufas ni nodos."}</li>`;
+    const vacio = !todos.length ? "Esta zona no tiene mufas ni nodos."
+      : coord && !coord.numero ? `Nada a menos de ${RADIO_COORDENADA_M} m de esa coordenada.`
+      : coord || q.length ? "Nada con ese texto." : "Todo está en el esquema.";
+    // a coordinate search keeps the nearest-first order: one list, not split by kind
+    $("lz-lista").innerHTML = (coord && !coord.numero ? grupo("Cerca de la coordenada", visibles)
+      : grupo("Nodos y ODF", visibles.filter((e) => e.tipo !== "mufa")) + grupo("Mufas", visibles.filter((e) => e.tipo === "mufa")))
+      || `<li class="lz-vacio">${vacio}</li>`;
     $("lz-cuenta").textContent = `${puestos} de ${todos.length} en el esquema`;
   }
 

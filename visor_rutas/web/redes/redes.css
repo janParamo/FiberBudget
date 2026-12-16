@@ -482,6 +482,7 @@ textarea#pb-descripcion, textarea#pe-descripcion { width: 100%; resize: vertical
 .lz-muestra { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #1a1a1a; }
 .lz-nombre { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lz-tipo { grid-column: 2; font-size: 11px; color: var(--texto-suave); }
+.lz-coord { font-variant-numeric: tabular-nums; white-space: nowrap; }   /* the coordinate that tells apart mufas with the same name */
 .lz-sin { color: #b45309; }
 .lz-vacio { padding: 10px; color: var(--texto-suave); font-style: italic; }
 /* The canvas: white squared paper in both themes. --lz-c (cell), --lz-x / --lz-y (offset) follow the pan and the zoom (lienzo.js); every 5th line is stronger. */
