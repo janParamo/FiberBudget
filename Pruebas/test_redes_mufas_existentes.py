@@ -207,3 +207,19 @@ def test_the_mufa_found_from_the_map_says_which_visio_mufa_it_has_assigned(red_b
     mufas_existentes.asignar_visio(con, admin, mufa_id=ids["b"], nodo_id=321, nombre_visio="MUFA EL BALCON DE LA LAGUNA")
     m = mufas_existentes.buscar(con, admin, nombre="MF CENTRO", lat=12.110, lon=-86.300)["mufa"]
     assert (m["id"], m["nodo_visio"], m["nombre_visio"]) == (ids["b"], 321, "MUFA EL BALCON DE LA LAGUNA")       # «Ver diagrama Visio» from the map uses it
+
+
+def test_visio_already_used_says_where_that_mufa_is(red_base):
+    """«Esa mufa del Visio ya está asignada a …» says the coordinate of that mufa and whether it is already in the zone schema, so the person can find it."""
+    con, admin, p, ids, _ = red_base
+    from visor_rutas.redes import lienzo
+    mufas_existentes.asignar_visio(con, admin, mufa_id=ids["b"], nodo_id="555", nombre_visio="MF DE CORTE")
+    with pytest.raises(db.DatosInvalidos) as exc:
+        mufas_existentes.exigir_visio_libre(con, 555, ids["c"], False)
+    texto = exc.value.errores["visio_ocupado"]
+    assert "«MF Centro»" in texto and "12.110000, -86.300000" in texto and "todavía no está en el esquema" in texto
+    lz = lienzo.lienzo(con, admin, proyecto_id=p["id"])
+    lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=lz["lienzo"]["version"], colocados=[{"elemento_id": ids["b"], "x": 1, "y": 1}])
+    with pytest.raises(db.DatosInvalidos) as exc:
+        mufas_existentes.exigir_visio_libre(con, 555, ids["c"], False)
+    assert "ya está en el esquema" in exc.value.errores["visio_ocupado"]

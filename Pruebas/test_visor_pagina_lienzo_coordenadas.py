@@ -23,6 +23,7 @@ def zona(con_redes):
         {"id": "c2", "tipo": "mufa", "subtipo": "empalme", "nombre": "MUFA DE CORTE", "lat": 12.103532, "lon": -85.366925},
         {"id": "c3", "tipo": "mufa", "subtipo": "empalme", "nombre": "Mufa de Corte", "lat": 12.1096, "lon": -85.37161},
         {"id": "b", "tipo": "mufa", "subtipo": "empalme", "nombre": "MUFA BAC", "lat": 12.107600, "lon": -85.366700}]})
+    con.execute("UPDATE redes.elementos SET ref_visio = jsonb_build_object('nodo_id', '777', 'nombre_visio', 'MF DE CORTE') WHERE id = %s", (r["ids"]["c1"],))
     return con, p, r["ids"]
 
 
@@ -55,6 +56,35 @@ async def _recorrido(zona):
         assert "200 m" in await p_.evaluar("document.querySelector('#lz-lista .lz-vacio').textContent")
         # the name search still works
         assert sorted(await p_.evaluar("(%s)('corte')" % buscar)) == sorted([ids["c1"], ids["c2"], ids["c3"]])
+        # once it is in the schema it is still found by its coordinate (without «Mostrar también las que ya están»), marked as placed
+        await p_.evaluar("(%s)('')" % buscar)
+        await p_.evaluar("document.querySelector('#lz-lista [data-lz-item=\"%d\"]').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); true" % ids["c1"])
+        await p_.esperar("window.Esquema._st.cajas.size === 1", 15)
+        assert await p_.evaluar("document.getElementById('lz-ver-colocados').checked") is False
+        assert await p_.evaluar("(%s)('12.107556')" % buscar) == [ids["c1"]]
+        assert await p_.evaluar("(%s)('12.10756, -85.36660')" % buscar) == [ids["c1"], ids["b"]]
+        assert await p_.evaluar("document.querySelector('#lz-lista [data-lz-item=\"%d\"]').classList.contains('colocado')" % ids["c1"]) is True
+        # a click on it selects the box: the bar says its coordinate and its Visio mufa
+        await p_.evaluar("document.querySelector('#lz-lista [data-lz-item=\"%d\"]').click(); true" % ids["c1"])
+        barra = await p_.evaluar("document.getElementById('lz-info').textContent")
+        assert "12.107556, -85.366589" in barra and "MF DE CORTE" in barra
+        if os.environ.get("CAPTURAS"):
+            await p_.captura(os.path.join(tempfile.gettempdir(), "esquema_colocada.png"))
+        # «Nueva mufa»: the Visio mufa that a mufa of this zone already uses says which one and whether it is in the schema, before choosing it
+        await p_.evaluar("""window.__stubs.buscar_mufa = () => ({ok: true, resultados: [
+          {id: 777, nombre: 'MF DE CORTE', zona: 'Red Juigalpa', diagramas: 1, lat: 12.107556, lon: -85.366589},
+          {id: 778, nombre: 'MF DE CORTE', zona: 'Red Juigalpa', diagramas: 1, lat: 12.099916, lon: -85.366598}]});
+          window.__stubs.buscar_mufa_cerca = () => ({ok: true, resultados: []}); true""")
+        await p_.evaluar("document.getElementById('lz-mufa-nueva').click(); true")
+        await p_.esperar("!document.getElementById('modal-lz-mufa').hidden", 5)
+        await p_.evaluar("(() => { const f = document.getElementById('lz-mufa-form'); f.elements.coordenada.value = '12.1076, -85.3666'; f.elements.buscar.value = 'mf de corte'; f.elements.buscar.dispatchEvent(new Event('input')); return true; })()")
+        await p_.esperar("document.querySelectorAll('#lz-mufa-lista tr').length === 2", 10)
+        filas = await p_.evaluar("[...document.querySelectorAll('#lz-mufa-lista tr')].map(tr => tr.textContent)")
+        usada = next(f for f in filas if "12.107556" in f)
+        libre = next(f for f in filas if "12.099916" in f)
+        if os.environ.get("CAPTURAS"):
+            await p_.captura(os.path.join(tempfile.gettempdir(), "esquema_visio_usada.png"))
+        assert "ya es «MUFA DE CORTE» de esta zona" in usada and "en el esquema" in usada and "ya es" not in libre
         assert await p_.errores() == []
 
 

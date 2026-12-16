@@ -232,7 +232,9 @@ def visio_ocupado(con: Any, nodo: int, excepto_id: int | None = None) -> list[di
     """The mufas (not deleted) that already point to the Visio node `nodo`: the Visio has several mufas with the same name and the same pole, so before assigning
     one it is said whether another mufa of the network already uses it."""
     return [dict(f) for f in con.execute(
-        "SELECT e.id, e.nombre, p.nombre AS proyecto FROM redes.elementos e JOIN redes.proyectos p ON p.id = e.proyecto_id "
+        "SELECT e.id, e.nombre, p.nombre AS proyecto, ST_Y(e.ubicacion::geometry) AS lat, ST_X(e.ubicacion::geometry) AS lon, "
+        " EXISTS (SELECT 1 FROM redes.lienzo_elementos le JOIN redes.lienzos l ON l.id = le.lienzo_id WHERE le.elemento_id = e.id AND l.borrado_en IS NULL) AS en_esquema "
+        "FROM redes.elementos e JOIN redes.proyectos p ON p.id = e.proyecto_id "
         "WHERE e.borrado_en IS NULL AND p.borrado_en IS NULL AND e.ref_visio ->> 'nodo_id' = %s AND e.id IS DISTINCT FROM %s ORDER BY e.id",
         (str(int(nodo)), excepto_id)).fetchall()]
 
@@ -241,7 +243,13 @@ def exigir_visio_libre(con: Any, nodo: int, excepto_id: int | None, forzar: bool
     """Refuses (error `visio_ocupado`, which the page turns into a question) when another mufa already uses that Visio node, unless `forzar`."""
     usan = visio_ocupado(con, nodo, excepto_id)
     if usan and not forzar:
-        cuales = ", ".join(f"«{u['nombre']}» ({u['proyecto']})" for u in usan[:3])
+        def donde(u: dict[str, Any]) -> str:                      # where that mufa is, so the person can find it (same names are common: MF DE CORTE)
+            partes = [u["proyecto"]]
+            if u["lat"] is not None:
+                partes.append(f"{u['lat']:.6f}, {u['lon']:.6f}")
+            partes.append("ya está en el esquema" if u["en_esquema"] else "todavía no está en el esquema")
+            return f"«{u['nombre']}» ({' · '.join(partes)})"
+        cuales = ", ".join(donde(u) for u in usan[:3])
         raise DatosInvalidos({"visio_ocupado": f"Esa mufa del Visio ya está asignada a {cuales}. Si hay varias con el mismo nombre, revise que sea la del diagrama correcto"})
 
 

@@ -561,6 +561,8 @@ body.ventana-aparte #lz-aparte, body.ventana-aparte #lz-max { display: none !imp
 .lz-mufa-tabla { max-height: 220px; overflow: auto; border: 1px solid var(--borde); border-radius: 6px; }
 .lz-mufa-tabla tr.elegida { background: rgba(31, 111, 235, 0.16); }
 .lz-mufa-tabla td.lejos { color: #c2410c; font-weight: 600; }
+.lz-usada { font-size: 11px; color: #b45309; font-weight: 600; }   /* this Visio mufa is already used by a mufa of the zone */
+body.tema-oscuro .lz-usada { color: #e3b341; }
 .lz-mufa-tabla th, .lz-mufa-tabla td { padding: 3px 12px 3px 4px; text-align: left; white-space: nowrap; }   /* room between the columns (name, zone, coordinate...) */
 .lz-coord { white-space: nowrap; }
 #modal-lz-kmz, #modal-mu-visio { z-index: 3400; align-items: center; justify-content: center; }       /* mu-visio opens over the mufa editor (3300) */

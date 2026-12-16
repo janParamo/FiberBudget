@@ -283,11 +283,17 @@
     const veces = new Map();
     todos.forEach((e) => { const k = normal(e.nombre).trim(); veces.set(k, (veces.get(k) || 0) + 1); });
     const distancia = new Map();
-    let visibles = todos.filter((e) => verColocados || !st.pos.has(e.id));
+    // a coordinate search looks at everything, placed or not (to find where a mufa already is), by its own coordinate and by its KMZ point
+    let visibles = todos.filter((e) => coord || verColocados || !st.pos.has(e.id));
+    const puntos = (e) => [e.lat != null && e.lon != null ? { lat: e.lat, lon: e.lon } : null, e.kmz ? { lat: e.kmz.lat, lon: e.kmz.lon } : null].filter(Boolean);
     if (coord && coord.numero) {
-      visibles = visibles.filter((e) => textoCoordenada(puntoReal(e)).includes(coord.numero));
+      visibles = visibles.filter((e) => puntos(e).some((p) => textoCoordenada(p).includes(coord.numero)));
     } else if (coord) {
-      visibles.forEach((e) => { const d = distanciaM(coord, puntoReal(e)); if (d != null && d <= RADIO_COORDENADA_M) distancia.set(e.id, d); });
+      visibles.forEach((e) => {
+        const ds = puntos(e).map((p) => distanciaM(coord, p)).filter((d) => d != null);
+        const d = ds.length ? Math.min(...ds) : null;
+        if (d != null && d <= RADIO_COORDENADA_M) distancia.set(e.id, d);
+      });
       visibles = visibles.filter((e) => distancia.has(e.id)).sort((a, b) => distancia.get(a.id) - distancia.get(b.id));
     } else {
       visibles = visibles.filter((e) => q.every((p) => normal(`${e.nombre} ${e.codigo || ""}`).includes(p)));
@@ -756,7 +762,9 @@
     if (s.tipo === "caja") {
       const e = st.elementos.get(s.id);
       const n = cablesDe(s.id).length;
-      caja.innerHTML = `<b>${esc(e.nombre)}</b> · ${esc(etiquetaTipo(e))} · ${n} cable(s) · doble clic para entrar`;
+      const punto = puntoReal(e);
+      caja.innerHTML = `<b>${esc(e.nombre)}</b> · ${esc(etiquetaTipo(e))}${punto ? ` · <span class="lz-coord">${textoCoordenada(punto)}</span>` : ""}`
+        + `${e.nombre_visio ? ` · Visio: «${esc(e.nombre_visio)}»` : ""} · ${n} cable(s) · doble clic para entrar`;
       return;
     }
     const c = st.cables.find((x) => x.id === s.id);
@@ -1183,10 +1191,13 @@
     const filas = todas.map((x) => ({ ...x, d: distanciaM(punto, x) })).sort((a, b) => (a.d ?? Infinity) - (b.d ?? Infinity));
     st.mufaForm.resultados = filas;
     const elegida = st.mufaForm.visio ? st.mufaForm.visio.id : null;
+    // a Visio mufa that a mufa of this zone already uses: said in its row (which one, and whether it is in the schema) before it is chosen
+    const usadaPor = new Map();
+    st.elementos.forEach((e) => { if (e.nodo_visio != null && (!st.mufaForm.elemento || st.mufaForm.elemento.id !== e.id)) usadaPor.set(Number(e.nodo_visio), e); });
     const mismoNombre = new Map();
     filas.forEach((x) => mismoNombre.set(String(x.nombre).toUpperCase(), (mismoNombre.get(String(x.nombre).toUpperCase()) || 0) + 1));
     lista.innerHTML = filas.length ? filas.map((x, i) => `<tr class="${x.id === elegida ? "elegida" : ""}"><td><input type="radio" name="visio" value="${i}" ${x.id === elegida ? "checked" : ""} ${x.diagramas ? "" : "disabled"} aria-label="Elegir ${esc(x.nombre)}"></td>
-      <td>${esc(x.nombre)}${mismoNombre.get(String(x.nombre).toUpperCase()) > 1 ? ` <span class="nota" title="Hay varias con este nombre en el Visio">(#${x.id})</span>` : ""}</td><td>${esc(x.zona || "")}</td>
+      <td>${esc(x.nombre)}${mismoNombre.get(String(x.nombre).toUpperCase()) > 1 ? ` <span class="nota" title="Hay varias con este nombre en el Visio">(#${x.id})</span>` : ""}${usadaPor.has(Number(x.id)) ? `<br><span class="lz-usada">ya es «${esc(usadaPor.get(Number(x.id)).nombre)}» de esta zona · ${st.pos.has(usadaPor.get(Number(x.id)).id) ? "en el esquema" : "sin colocar en el esquema"}</span>` : ""}</td><td>${esc(x.zona || "")}</td>
       <td class="lz-coord">${x.lat != null && x.lon != null ? textoCoordenada(x) : `<span class="nota">sin coordenada</span>`}</td><td>${x.diagramas}</td>
       <td class="${x.d != null && x.d > MUY_LEJOS_M ? "lejos" : ""}">${textoDistancia(x.d)}</td></tr>`).join("")
       : `<tr><td colspan="6" class="nota">No hay mufas con ese nombre en el Visio</td></tr>`;
