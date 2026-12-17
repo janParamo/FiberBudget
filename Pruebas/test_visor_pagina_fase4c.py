@@ -34,6 +34,21 @@ async def _pixel(p, lat, lon):
     return await p.evaluar("(() => { const m = window.visor.mapa, q = m.latLngToContainerPoint([%s, %s]), r = m.getContainer().getBoundingClientRect(); return [r.left + q.x, r.top + q.y]; })()" % (lat, lon))
 
 
+VISIBLE_CLIENTE = "(() => { const t = document.querySelector('.leaflet-tooltip.etiqueta.cliente'); return !!t && getComputedStyle(t).display !== 'none'; })()"
+FILA_CLIENTE = "document.querySelector('[data-capa-visor=\"visor:etiquetaCliente\"]')"
+
+
+async def _etiqueta_cliente_se_oculta_y_vuelve(p):
+    """«Etiqueta del cliente» in «Capas del visor»: hides only the «Cliente» label (for a clean screenshot); the pin stays."""
+    assert await p.evaluar(VISIBLE_CLIENTE) is True
+    await p.evaluar(f"{FILA_CLIENTE}.click(); true")
+    assert await p.evaluar(VISIBLE_CLIENTE) is False
+    assert await p.evaluar("window.visor._capas.extremos.getLayers().length") == 2                 # the client and the connection point are still there
+    assert await p.evaluar("!!document.querySelector('.leaflet-tooltip.etiqueta.conexion') && getComputedStyle(document.querySelector('.leaflet-tooltip.etiqueta.conexion')).display !== 'none'")
+    await p.evaluar(f"{FILA_CLIENTE}.click(); true")
+    assert await p.evaluar(VISIBLE_CLIENTE) is True
+
+
 async def _recorrido():
     async with pagina_edge(1366, 768) as p:
         await p.esperar("window.EditarRuta && window.visor && window.visor.mapa", 20)
@@ -42,6 +57,7 @@ async def _recorrido():
         await p.esperar("window.visor.datos && window.__estimaciones.length === 1", 15)
         assert (await p.evaluar("window.__estimaciones[0]"))["ruta"] is None                   # Google's route: nothing to inject
         assert "Editar ruta" in await p.evaluar("document.getElementById('tarjetas').innerText")
+        await _etiqueta_cliente_se_oculta_y_vuelve(p)                                        # Google's route
         # ---- editar la ruta: se arrastra un punto (aquí, el cambio que Geoman avisa) y todo se recalcula solo
         await p.evaluar("document.querySelector('[data-er=editar]').click(); true")
         await p.esperar("window.EditarRuta.modo === 'editar'", 5)
@@ -98,6 +114,13 @@ async def _recorrido():
         await p.esperar("window.EditarRuta.modo === 'editar'", 10)
         assert await p.evaluar("window.EditarRuta._capa.getLatLngs().length") == 4
         assert "Ruta dibujada a mano" in await p.evaluar("document.getElementById('tarjetas').innerText")
+        await _etiqueta_cliente_se_oculta_y_vuelve(p)                                        # a route drawn by hand, still being edited
+        await p.evaluar(f"{FILA_CLIENTE}.click(); true")                                     # hidden, it stays hidden when the drawn route is recalculated
+        await p.evaluar("(() => { const c = window.EditarRuta._capa; const pts = c.getLatLngs(); pts[1] = L.latLng(12.2005, -86.3035); c.setLatLngs(pts); c.fire('pm:edit'); return true; })()")
+        n = await p.evaluar("window.__ediciones.length")
+        await p.esperar("window.__ediciones.length > %d" % (n - 1), 10)
+        await asyncio.sleep(1.5)
+        assert await p.evaluar(VISIBLE_CLIENTE) is False
         assert await p.errores() == []
 
 

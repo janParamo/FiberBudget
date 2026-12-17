@@ -107,7 +107,7 @@ async def _recorrido(ancho, alto):
         # --- clear: nothing to show, so the panel and its tab go away and the route layers are disabled again
         await p.evaluar("document.getElementById('limpiar').click()")
         assert await p.evaluar("document.getElementById('panel').hidden && document.getElementById('abrir-panel').hidden")
-        assert await p.evaluar("document.querySelectorAll('#lg-filas .capa-visor.vacia').length") == 9
+        assert await p.evaluar("document.querySelectorAll('#lg-filas .capa-visor.vacia').length") == 10      # with «Etiqueta del cliente»
         assert await p.errores() == []
 
 

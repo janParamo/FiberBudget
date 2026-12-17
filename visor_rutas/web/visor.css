@@ -196,6 +196,7 @@ body.tema-oscuro .mensaje.aviso { color: #e3b341; }
 .etiqueta::before { display: none; }
 .etiqueta.conexion { color: #00e05a; }
 .etiqueta.cliente { color: #ff4a4a; }
+body.sin-etiqueta-cliente .leaflet-tooltip.etiqueta.cliente { display: none; }      /* «Etiqueta del cliente» off in «Capas del visor» (mapa/capas_visor.js) */
 .etiqueta.buscada { color: #ff5cb0; }
 .etiqueta.coordenada { color: #ffffff; }
 .sin-coord { color: var(--error); }

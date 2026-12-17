@@ -24,6 +24,7 @@
     { id: "mufasIntervenidas", texto: "Mufas intervenidas", necesita: "ruta" },
     { id: "nodosVisio", texto: "Nodos Visio cercanos", necesita: "ruta" },
     { id: "caminoFibra", texto: "Camino de la fibra", necesita: "ruta" },
+    { id: "etiquetaCliente", texto: "Etiqueta del cliente", necesita: "ruta" },
     { id: "busqueda", texto: "Mufa buscada", necesita: "busqueda" },
     { id: "coordenada", texto: "Coordenada buscada", necesita: "coordenada" },
     { id: "medidas", texto: "Mis medidas", necesita: "medidas" },
@@ -35,8 +36,17 @@
     medidas: "se llena al medir en el mapa",
   };
 
+  /** Rows that are not a layer of their own. «Etiqueta del cliente»: the red «Cliente» label of the route (Google's, edited or drawn by hand) is hidden
+   *  to take a clean screenshot; the pin stays. A class on <body>, so it also holds for the client marker drawn again on each recalculation. */
+  const ESPECIALES = {
+    etiquetaCliente: {
+      ver: () => !document.body.classList.contains("sin-etiqueta-cliente"),
+      poner: (v) => document.body.classList.toggle("sin-etiqueta-cliente", !v),
+    },
+  };
+
   const redes = () => Object.keys(ctx.redes);
-  const enMapa = (nombre) => ctx.mapa.hasLayer(ctx.capas[nombre]);
+  const enMapa = (nombre) => (ESPECIALES[nombre] ? ESPECIALES[nombre].ver() : ctx.mapa.hasLayer(ctx.capas[nombre]));
 
   function hayDatos(necesita) {
     if (necesita === "ruta") return ctx.hayRuta();
@@ -48,6 +58,7 @@
 
   function poner(nombre, encendida) {
     if (encendida === enMapa(nombre)) return;
+    if (ESPECIALES[nombre]) { ESPECIALES[nombre].poner(encendida); return; }
     if (encendida) ctx.mapa.addLayer(ctx.capas[nombre]); else ctx.mapa.removeLayer(ctx.capas[nombre]);
     if (ctx.redes[nombre]) { if (encendida) ctx.cargarRed(nombre); else ctx.quitarRed(nombre); }
   }
