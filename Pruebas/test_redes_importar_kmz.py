@@ -280,3 +280,29 @@ def test_publish_reports_what_it_cannot_place_and_leaves_the_rest(mundo, presupu
     assert importar_kmz.categoria_para("RED/POSTES DE MADERA", "red_puntos", {}) == ("postes de madera", "poste de madera")
     assert importar_kmz.categoria_para("RED/MUFAS SIN INFO", "red_puntos", {}) == ("mufa", "mufa")
     assert importar_kmz.categoria_para("RED/FIBRA", "red_lineas", {}) is None
+
+
+def _subir_por_partes(crudo: bytes, nombre="red.kmz") -> str:
+    from visor_rutas import subidas
+    id_ = subidas.almacen.iniciar(nombre, len(crudo))
+    for i, inicio in enumerate(range(0, len(crudo), subidas.MAX_PARTE)):
+        subidas.almacen.parte(id_, i, crudo[inicio:inicio + subidas.MAX_PARTE])
+    subidas.almacen.terminar(id_)
+    return id_
+
+
+def test_a_kmz_of_up_to_40_mb_can_be_imported(mundo):
+    """The network KMZ grows (with photos and icons it is over 30 MB): up to 40 MB is taken, as much as the upload by parts allows."""
+    import os
+    con, admin, _, _ = mundo
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("doc.kml", hacer_kmz(ACTUALIZACION) and zipfile.ZipFile(io.BytesIO(hacer_kmz(ACTUALIZACION))).read("doc.kml"))
+        z.writestr("files/foto.jpg", os.urandom(35 * 1024 * 1024))                       # photos inside the KMZ: they do not compress
+    grande = b.getvalue()
+    assert 35 * 1024 * 1024 < len(grande) < 40 * 1024 * 1024
+    r = importar_kmz.importar(con, admin, subida_id=_subir_por_partes(grande), nombre="red_grande.kmz")["importacion"]
+    assert r["id"]
+    with pytest.raises(db.DatosInvalidos) as e:
+        importar_kmz.importar(con, admin, datos=b64(b"PK" + b"0" * (40 * 1024 * 1024)), nombre="enorme.kmz")
+    assert "hasta 40 MB" in str(e.value.errores)

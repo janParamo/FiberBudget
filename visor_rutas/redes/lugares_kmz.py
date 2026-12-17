@@ -22,7 +22,7 @@ from lxml import etree
 from visor_rutas.redes import lugares, lugares_iconos
 from visor_rutas.redes.db import DatosInvalidos
 
-MAX_ARCHIVO = 30 * 1024 * 1024            # a KMZ / KML of this size at most (bytes, already decoded)
+MAX_ARCHIVO = 40 * 1024 * 1024            # a KMZ / KML of this size at most (bytes, already decoded); the same as an upload by parts (subidas.MAX_ARCHIVO)
 MAX_ELEMENTOS = 5_000
 MAX_CARPETAS = 2_000
 NS = ""                                      # the tags are read without namespace (KML 2.0, 2.1, 2.2): see _sin_espacios
