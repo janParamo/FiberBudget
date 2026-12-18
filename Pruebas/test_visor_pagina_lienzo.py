@@ -146,12 +146,21 @@ async def _recorrido(zona):
         assert _consulta(con, "SELECT count(*) AS n FROM redes.cables WHERE nombre = 'Nodo Jalapa – MF Dos' AND borrado_en IS NULL")[0]["n"] == 0
         assert await p_.evaluar("document.getElementById('lz-conectar').getAttribute('aria-pressed')") == "true"      # the mode stays on for the next cable; Esc / the button end it
         await p_.evaluar("document.getElementById('lz-conectar').click(); true")
-        # take a box off the schema: it stays in the network and goes back to the list
+        # take a box with a cable off the schema: it asks, the cable is deleted from the network (fibres too), the mufa stays and goes back to the list
+        cable_m2 = _consulta(con, "SELECT id FROM redes.cables WHERE borrado_en IS NULL AND (origen_id = %s OR destino_id = %s)", ids["m2"], ids["m2"])
+        assert len(cable_m2) == 1
         await p_.evaluar("window.Esquema._st.cajas.get(%d).fire('click'); document.getElementById('lz-quitar').click(); true" % ids["m2"])
-        await p_.esperar("window.Esquema._st.cajas.size === 2 && document.querySelectorAll('#lz-lista .lz-item').length === 1", 10)
-        await p_.esperar("document.getElementById('lz-estado').textContent.includes('Guardado')", 10)
+        await p_.esperar("!document.getElementById('modal-confirmar').hidden", 5)
+        texto = await p_.evaluar("document.getElementById('modal-confirmar').textContent")
+        assert "se eliminan de la red su cable" in texto and "MF Dos" in texto and "no se puede deshacer" in texto, texto
+        await p_.captura(os.path.join(tempfile.gettempdir(), "lienzo_quitar_con_cables.png"))
+        await p_.evaluar("document.getElementById('conf-si').click(); true")
+        await p_.esperar("window.Esquema._st.cajas.size === 2 && document.querySelectorAll('#lz-lista .lz-item').length === 1 && window.Esquema._st.lineas.size === 1", 15)
+        await p_.esperar("document.getElementById('lz-estado').textContent.includes('sus cables se eliminaron')", 10)
         assert _consulta(con, "SELECT count(*) AS n FROM redes.lienzo_elementos")[0]["n"] == 2
         assert _consulta(con, "SELECT count(*) AS n FROM redes.elementos WHERE id = %s AND borrado_en IS NULL", ids["m2"])[0]["n"] == 1
+        assert _consulta(con, "SELECT count(*) AS n FROM redes.cables WHERE id = %s AND borrado_en IS NULL", cable_m2[0]["id"])[0]["n"] == 0
+        assert _consulta(con, "SELECT count(*) AS n FROM redes.hilos WHERE cable_id = %s AND borrado_en IS NULL", cable_m2[0]["id"])[0]["n"] == 0
         # closed and opened again: the schema is where it was left
         await p_.evaluar("window.Esquema.cerrar(); window.Esquema.abrir(%d); true" % p["id"])
         await p_.esperar("window.Esquema._st.cajas.size === 2", 10)

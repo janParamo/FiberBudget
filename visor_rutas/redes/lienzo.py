@@ -235,8 +235,10 @@ def _referencia(origen: Any, escala: Any) -> dict[str, Any]:
 
 def guardar_lienzo(con: Any, actor: dict[str, Any], *, proyecto_id: int, lienzo_id: int | None = None, version: int | None = None,
                    colocados: list[dict[str, Any]] | None = None, quitados: list[int] | None = None, origen: dict[str, Any] | None = None,
-                   escala: float | None = None) -> dict[str, Any]:
+                   escala: float | None = None, con_cables: bool = False) -> dict[str, Any]:
     """Places (or moves) the elements in `colocados` [{elemento_id, x, y}] and takes `quitados` off the canvas (they stay in the network).
+    With `con_cables`, every cable of the elements taken off is deleted too (with its fibres and their splices, in every mufa: `red.borrar_cable`),
+    so the mufa goes back to the list clean, to be placed again. Moving a box never touches its coordinate nor its cables.
     `origen` {lat, lon} and `escala` (pixels per metre) set the reference of the real-coordinates layout."""
     p = _proyecto(con, actor, proyecto_id)
     if not proyectos.puede_editar(con, actor, p["id"]):
@@ -269,7 +271,23 @@ def guardar_lienzo(con: Any, actor: dict[str, Any], *, proyecto_id: int, lienzo_
                         "ON CONFLICT (lienzo_id, elemento_id) DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y", (lz["id"], eid, x, y))
         if quitados:
             con.execute("DELETE FROM redes.lienzo_elementos WHERE lienzo_id = %s AND elemento_id = ANY(%s)", (lz["id"], quitados))
+        if quitados and con_cables:
+            _borrar_cables_de(con, actor, p["id"], quitados)
     return lienzo(con, actor, proyecto_id=p["id"], lienzo_id=lz["id"])
+
+
+def _borrar_cables_de(con: Any, actor: dict[str, Any], proyecto_id: int, elementos: list[int]) -> None:
+    """Deletes every active cable that starts or ends at one of `elementos` (of this zone), as the map editor does."""
+    from visor_rutas.redes import red                                            # red imports the mufa editor: loaded only when needed
+    suyos = con.execute("SELECT id FROM redes.elementos WHERE proyecto_id = %s AND id = ANY(%s)", (proyecto_id, elementos)).fetchall()
+    ids = [f["id"] for f in suyos]
+    if not ids:
+        return
+    for c in con.execute("SELECT id, nombre, version, proyecto_id FROM redes.cables WHERE borrado_en IS NULL AND (origen_id = ANY(%(e)s) OR destino_id = ANY(%(e)s)) "
+                         "ORDER BY id FOR UPDATE", {"e": ids}).fetchall():
+        if c["proyecto_id"] != proyecto_id and not proyectos.puede_editar(con, actor, c["proyecto_id"]):
+            raise SinPermiso(f"El cable {c['nombre']} es de otro proyecto que usted no puede editar")
+        red.borrar_cable(con, actor, c["proyecto_id"], {"id": c["id"], "version": c["version"]}, f"«{c['nombre']}»")
 
 
 # --------------------------------------------------------------------------- los esquemas de una zona (cada uno con su nombre)

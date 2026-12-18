@@ -126,3 +126,48 @@ def test_the_schema_keeps_its_reference_point_and_scale(zona):
     for malo in ({"origen": {"lat": 99, "lon": 0}}, {"origen": {"lat": "x", "lon": 0}}, {"origen": {"lat": 1}}, {"escala": 0}, {"escala": 500}, {"escala": "alta"}):
         with pytest.raises(db.DatosInvalidos):
             lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], **malo)
+
+
+def _hilo(con, cable_id, numero):
+    return con.execute("SELECT id FROM redes.hilos WHERE cable_id = %s AND numero = %s AND borrado_en IS NULL", (cable_id, numero)).fetchone()["id"]
+
+
+def test_taking_a_box_off_with_its_cables_deletes_them_with_their_splices_and_the_mufa_stays_in_the_list(zona):
+    """«Quitar del esquema» with `con_cables`: every cable of the box goes (its fibres and splices, in every mufa), the mufa stays in the zone."""
+    from visor_rutas.redes import mufa
+    con, admin, p, ids = zona
+    r = lienzo.lienzo(con, admin, proyecto_id=p["id"])
+    r = lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=r["lienzo"]["version"], colocados=[
+        {"elemento_id": ids["n"], "x": 0, "y": 0}, {"elemento_id": ids["m1"], "x": 100, "y": 0}, {"elemento_id": ids["m2"], "x": 200, "y": 0}])
+    mufa.guardar(con, admin, mufa_id=ids["m1"], cambios={"conexiones": [{"id": "x", "a": {"hilo": _hilo(con, ids["k0"], 1)}, "b": {"hilo": _hilo(con, ids["k1"], 1)}}]})
+    assert len(mufa.leer(con, admin, mufa_id=ids["m1"])["cables"]) == 2
+    r = lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=r["lienzo"]["version"], quitados=[ids["m2"]], con_cables=True)
+    assert {c["elemento_id"] for c in r["colocados"]} == {ids["n"], ids["m1"]}
+    assert "MF Dos" in {e["nombre"] for e in r["elementos"]}                                  # still in the zone: back in the list to place again
+    assert {c["nombre"] for c in r["cables"]} == {"Troncal"}
+    borrados = {f["nombre"] for f in con.execute("SELECT nombre FROM redes.cables WHERE borrado_en IS NOT NULL").fetchall()}
+    assert borrados == {"Distribución", "Acometida"}                                         # all its cables, also the drop to the client
+    assert [c["nombre"] for c in mufa.leer(con, admin, mufa_id=ids["m1"])["cables"]] == ["Troncal"]   # gone from the other mufa too
+    assert con.execute("SELECT count(*) AS n FROM redes.conexiones WHERE borrado_en IS NULL").fetchone()["n"] == 0
+    assert con.execute("SELECT count(*) AS n FROM redes.hilos WHERE borrado_en IS NULL AND cable_id = %s", (ids["k1"],)).fetchone()["n"] == 0
+
+
+def test_taking_a_box_off_without_cables_flag_keeps_its_cables(zona):
+    con, admin, p, ids = zona
+    r = lienzo.lienzo(con, admin, proyecto_id=p["id"])
+    r = lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=r["lienzo"]["version"], colocados=[{"elemento_id": ids["m2"], "x": 0, "y": 0}])
+    r = lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=r["lienzo"]["version"], quitados=[ids["m2"]])
+    assert r["colocados"] == [] and len(r["cables"]) == 2
+
+
+def test_moving_a_box_never_changes_its_coordinate_or_its_cables(zona):
+    """Moving a box in the schema is only how it looks: the map coordinate and the cable's trace stay as they were."""
+    con, admin, p, ids = zona
+    antes = (con.execute("SELECT ST_AsText(ubicacion) AS u FROM redes.elementos WHERE id = %s", (ids["m1"],)).fetchone()["u"],
+             [(f["id"], f["g"], f["version"]) for f in con.execute("SELECT id, ST_AsText(geom) AS g, version FROM redes.cables ORDER BY id").fetchall()])
+    r = lienzo.lienzo(con, admin, proyecto_id=p["id"])
+    r = lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=r["lienzo"]["version"], colocados=[{"elemento_id": ids["m1"], "x": 10, "y": 10}])
+    lienzo.guardar_lienzo(con, admin, proyecto_id=p["id"], version=r["lienzo"]["version"], colocados=[{"elemento_id": ids["m1"], "x": 900, "y": -400}])
+    despues = (con.execute("SELECT ST_AsText(ubicacion) AS u FROM redes.elementos WHERE id = %s", (ids["m1"],)).fetchone()["u"],
+               [(f["id"], f["g"], f["version"]) for f in con.execute("SELECT id, ST_AsText(geom) AS g, version FROM redes.cables ORDER BY id").fetchall()])
+    assert despues == antes

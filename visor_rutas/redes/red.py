@@ -287,13 +287,7 @@ def guardar(con: Any, actor: dict[str, Any], *, proyecto_id: int, cambios: dict[
             quien = _nombre_registro("cables", d)
             if d.get("eliminar"):
                 if not _es_nuevo(d.get("id")):
-                    cid = int(d["id"])
-                    mufa.quitar_conexiones(con, "a_hilo_id IN (SELECT id FROM redes.hilos WHERE cable_id = %s) OR "
-                                                "b_hilo_id IN (SELECT id FROM redes.hilos WHERE cable_id = %s)",
-                                           (cid, cid), actor["id"], proyecto_id, f"cable {quien} eliminado")
-                    _borrar(con, "cables", cid, d, proyecto_id, actor, quien, "cable")
-                    con.execute("UPDATE redes.hilos SET borrado_en = now(), version = version + 1 WHERE cable_id = %s "
-                                "AND borrado_en IS NULL", (cid,))
+                    borrar_cable(con, actor, proyecto_id, d, quien)
                 continue
             v = _validar_cable(d, quien)
             origen, destino = real(v["origen"]), real(v["destino"])
@@ -402,6 +396,17 @@ def guardar(con: Any, actor: dict[str, Any], *, proyecto_id: int, cambios: dict[
         if movidos:
             _seguir_elementos(con, proyecto_id, movidos, actor["id"])
     return {**red(con, actor, proyecto_id=proyecto_id), "ids": ids}
+
+
+def borrar_cable(con: Any, actor: dict[str, Any], proyecto_id: int, d: dict[str, Any], quien: str) -> None:
+    """Deletes the cable `d` ({id, version}) with its fibres and every splice of those fibres (in every mufa). Inside the caller's transaction."""
+    cid = int(d["id"])
+    mufa.quitar_conexiones(con, "a_hilo_id IN (SELECT id FROM redes.hilos WHERE cable_id = %s) OR "
+                                "b_hilo_id IN (SELECT id FROM redes.hilos WHERE cable_id = %s)",
+                           (cid, cid), actor["id"], proyecto_id, f"cable {quien} eliminado")
+    _borrar(con, "cables", cid, d, proyecto_id, actor, quien, "cable")
+    con.execute("UPDATE redes.hilos SET borrado_en = now(), version = version + 1 WHERE cable_id = %s "
+                "AND borrado_en IS NULL", (cid,))
 
 
 def _es_nuevo(ref: Any) -> bool:

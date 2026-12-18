@@ -818,14 +818,27 @@
     }
   }
 
-  function quitarSeleccion() {
+  /** «Quitar del esquema»: a box that has cables takes them with it (deleted from the network with their fibres and splices, in every mufa),
+   *  after asking; the mufa goes back to the list, clean, to be placed again. A box without cables just leaves the schema (it can be undone). */
+  async function quitarSeleccion() {
     const ids = elegidas();
     if (!ids.length || !puedeEditar()) return;
-    recordar();
+    const quitadas = new Set(ids);
+    const cables = st.cables.filter((c) => quitadas.has(c.origen_id) || quitadas.has(c.destino_id));
+    if (cables.length) {
+      const nombres = ids.map((id) => st.elementos.get(id)).filter(Boolean).map((e) => `«${e.nombre}»`);
+      const lista = cables.slice(0, 8).map((c) => `«${c.nombre || "sin nombre"}»`).join(", ") + (cables.length > 8 ? ` y ${cables.length - 8} más` : "");
+      const fusiones = cables.reduce((n, c) => n + (Number(c.conectados) || 0), 0);
+      const texto = `Al quitar ${nombres.join(", ")} del esquema se eliminan de la red ${cables.length === 1 ? "su cable" : `sus ${cables.length} cables`} (${lista})`
+        + `${fusiones ? `, con ${fusiones} fusión(es) de hilos` : ""}, y también las acometidas a clientes que salgan de ${ids.length > 1 ? "ellas" : "ella"}. `
+        + `Desaparecen de las mufas donde llegaban y del mapa. ${ids.length > 1 ? "Las mufas quedan" : "La mufa queda"} en la lista para volver a ponerla. Esto no se puede deshacer.`;
+      if (!(await Redes.confirmar(texto, "Quitar y eliminar cables"))) return;
+      st.conCables = true;
+    } else recordar();
     ids.forEach((id) => { st.pos.delete(id); st.pendientes.delete(id); st.quitar.add(id); });
     seleccionar(null);
     dibujar(); pintarLista();
-    programarGuardado();
+    if (st.conCables) guardarPosiciones(); else programarGuardado();
   }
 
   function programarGuardado() {
@@ -839,13 +852,16 @@
     st.guardando = st.guardando.then(async () => {
       if (!st.pendientes.size && !st.quitar.size && !st.referenciaPendiente) return;
       const colocados = [...st.pendientes].filter((id) => st.pos.has(id)).map((id) => ({ elemento_id: id, ...st.pos.get(id) }));
-      const quitados = [...st.quitar];
-      st.pendientes.clear(); st.quitar.clear();
+      const quitados = [...st.quitar], conCables = !!st.conCables;
+      st.pendientes.clear(); st.quitar.clear(); st.conCables = false;
       const ref = st.referenciaPendiente && st.datos.lienzo.origen_lat !== null && st.datos.lienzo.origen_lat !== undefined
         ? { origen: { lat: st.datos.lienzo.origen_lat, lon: st.datos.lienzo.origen_lon }, escala: st.datos.lienzo.escala } : {};
       st.referenciaPendiente = false;
-      const r = await Redes.llamar("guardar_lienzo", { proyecto_id: st.proyectoId, lienzo_id: st.lienzoId, version: st.datos.lienzo.version, colocados, quitados, ...ref });
-      if (r.ok) {
+      const r = await Redes.llamar("guardar_lienzo", { proyecto_id: st.proyectoId, lienzo_id: st.lienzoId, version: st.datos.lienzo.version, colocados, quitados, ...(conCables ? { con_cables: true } : {}), ...ref });
+      if (r.ok && conCables) {                                                     // cables went too: read the zone again (cables, counts, list)
+        await cargar(st.proyectoId, true, undefined, true);                         // inside the save queue: reading must not wait for it again
+        mensaje("Quitada del esquema; sus cables se eliminaron de la red", "ok");
+      } else if (r.ok) {
         st.datos.lienzo = r.lienzo;
         const z = st.zonas.find((x) => x.id === st.proyectoId);
         if (z) { z.colocados = st.pos.size; const v = $("lz-zona").value; pintarZonas(Number(v)); }
