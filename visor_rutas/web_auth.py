@@ -145,7 +145,9 @@ class SesionWeb:
 
 # --------------------------------------------------------------------------- pantallas
 def _pagina(nombre: str) -> HTMLResponse:
-    return HTMLResponse((PAGINAS / nombre).read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+    """An entry screen; its data-mfa="?" says whether MFA is on (read on every request: the emergency switch needs no restart), for the security note of entrada.js."""
+    html = (PAGINAS / nombre).read_text(encoding="utf-8").replace('data-mfa="?"', f'data-mfa="{1 if mfa.habilitado() else 0}"', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/login", include_in_schema=False)

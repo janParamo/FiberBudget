@@ -156,6 +156,16 @@ def test_the_style_logo_and_picture_of_the_entry_screens_are_public_and_the_othe
         assert "/auth/estilo.css" in cuerpo and "Bienvenido" in cuerpo and "Fiber Budget" in cuerpo and "/auth/red.svg" in cuerpo, pagina
 
 
+def test_the_entry_screens_say_whether_mfa_is_on(web, con_redes, monkeypatch):
+    anonimo = TestClient(main.app, follow_redirects=False)
+    for pagina in ("/login", "/olvido", "/mfa"):
+        assert 'data-mfa="1"' in anonimo.get(pagina).text, pagina
+    monkeypatch.setenv("MFA_HABILITADO", "0")                        # read on every request: no restart
+    for pagina in ("/login", "/olvido", "/mfa"):
+        cuerpo = anonimo.get(pagina).text
+        assert 'data-mfa="0"' in cuerpo and 'data-mfa="?"' not in cuerpo, pagina
+
+
 def test_five_wrong_codes_close_the_session_and_the_cookie_is_gone(web, con_redes):
     c, _ = _cliente(web, con_redes, "root", "administrador")
     _activar(c)
