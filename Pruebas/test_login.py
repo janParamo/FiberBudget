@@ -173,6 +173,11 @@ def test_login_sets_an_httponly_cookie_and_the_session_opens_the_pages(web):
     assert web.get("/", headers={"Accept": "text/html"}).status_code == 200
 
 
+def test_the_viewer_tab_shows_the_fiber_budget_icon(web):
+    _entrar(web)
+    assert '<link rel="icon" href="/auth/logo.svg" type="image/svg+xml">' in web.get("/", headers={"Accept": "text/html"}).text
+
+
 def test_a_wrong_password_is_401_and_a_form_post_is_not_accepted(web):
     r = _entrar(web, "mala-Clave-9")
     assert r.status_code == 401 and r.json()["error"] == auth.ERROR_ENTRADA and "set-cookie" not in r.headers

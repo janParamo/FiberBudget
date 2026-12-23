@@ -141,9 +141,14 @@ def test_the_recovery_endpoint_has_a_rate_limit(web, con_redes):
 
 def test_the_style_logo_and_picture_of_the_entry_screens_are_public_and_the_other_auth_routes_still_work(web, con_redes):
     anonimo = TestClient(main.app, follow_redirects=False)
-    for ruta, tipo in (("/auth/estilo.css", "text/css"), ("/auth/logo.svg", "image/svg+xml"), ("/auth/red.svg", "image/svg+xml")):
+    for ruta, tipo in (("/auth/estilo.css", "text/css"), ("/auth/logo.svg", "image/svg+xml"), ("/auth/red.svg", "image/svg+xml"),
+                       ("/auth/tema.css", "text/css"), ("/auth/entrada.js", "text/javascript")):
         r = anonimo.get(ruta)
         assert r.status_code == 200 and r.headers["content-type"].startswith(tipo) and len(r.content) > 200, ruta
+    tema = anonimo.get("/auth/tema.css").text
+    assert "--fb-celeste: #19b5ff" in tema and "--fb-azul: #2f80ff" in tema and ".fb-ico" in tema
+    logo = anonimo.get("/auth/logo.svg").text
+    assert 'aria-label="Fiber Budget"' in logo and logo.count("<circle") >= 8          # the cable cut: sheath, six fibres, centre
     assert anonimo.get("/auth/otra.css").status_code in (401, 404)
     assert anonimo.get("/auth/yo").status_code == 401 and anonimo.get("/auth/consultas").status_code == 401           # they are still behind the session
     for pagina in ("/login", "/olvido", "/mfa"):
