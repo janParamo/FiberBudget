@@ -72,6 +72,45 @@ def mundo(entorno, con_redes, base_redes, monkeypatch):
     servicio.cerrar()
 
 
+def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.readyState === 'complete' && window.Entrada && document.querySelector('.pie-seguridad') && document.querySelector('.pie-seguridad').textContent", 20)
+            # ---- the security note tells the truth: plain http, MFA off
+            assert (await p.evaluar("document.querySelector('.pie-seguridad').textContent")).strip() == "Red interna de IDEAY"
+            assert await p.evaluar("Entrada.textoPie('https:', true)") == {"texto": "Conexión cifrada · Verificación en dos pasos activa", "cifrada": True}
+            assert (await p.evaluar("Entrada.textoPie('http:', true)"))["texto"] == "Red interna de IDEAY · Verificación en dos pasos activa"
+            # ---- the eye shows and hides the password
+            assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
+            assert await p.evaluar("document.getElementById('password').type") == "password"
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            assert await p.evaluar("[document.getElementById('password').type, document.querySelector('.ojo').title]") == ["text", "Ocultar contraseña"]
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            assert await p.evaluar("[document.getElementById('password').type, document.querySelector('.ojo').title]") == ["password", "Mostrar contraseña"]
+            # ---- no eye on a code field, and running it again does not duplicate the eye
+            await p.evaluar("""(() => { const l = document.createElement('label'); l.className = 'campo'; l.innerHTML = '<input class="codigo" type="password">';
+                                        document.getElementById('form').appendChild(l); Entrada.ponerOjos(); Entrada.ponerOjos(); l.remove(); return true; })()""")
+            assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
+            # ---- with the eye open, the same password goes and the viewer opens
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/'", 30)
+        async with navegador(ancho=390, alto=844) as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.readyState === 'complete' && document.getElementById('entrar')", 20)
+            # ---- on a phone only the card is left, and the button fits
+            assert await p.evaluar("getComputedStyle(document.querySelector('.heroe')).display") == "none"
+            assert await p.evaluar("document.getElementById('entrar').getBoundingClientRect().right <= 390")
+            assert await p.evaluar("document.querySelector('.vidrio').getBoundingClientRect().right <= 390 && document.documentElement.scrollWidth <= 390")
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
 def test_login_then_the_viewer_works_in_a_real_browser(mundo):
     async def correr(puerto):
         base = f"http://127.0.0.1:{puerto}"

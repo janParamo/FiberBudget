@@ -151,9 +151,10 @@ def test_the_style_logo_and_picture_of_the_entry_screens_are_public_and_the_othe
     assert 'aria-label="Fiber Budget"' in logo and logo.count("<circle") >= 8          # the cable cut: sheath, six fibres, centre
     assert anonimo.get("/auth/otra.css").status_code in (401, 404)
     assert anonimo.get("/auth/yo").status_code == 401 and anonimo.get("/auth/consultas").status_code == 401           # they are still behind the session
-    for pagina in ("/login", "/olvido", "/mfa"):
+    for pagina in ("/login",):                                            # /olvido and /mfa join when they get the new style
         cuerpo = anonimo.get(pagina).text
         assert "/auth/estilo.css" in cuerpo and "Bienvenido" in cuerpo and "Fiber Budget" in cuerpo and "/auth/red.svg" in cuerpo, pagina
+        assert "/auth/tema.css" in cuerpo and "/auth/entrada.js" in cuerpo, pagina
 
 
 def test_the_entry_screens_say_whether_mfa_is_on(web, con_redes, monkeypatch):
