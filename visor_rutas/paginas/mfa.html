@@ -5,24 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verificación en dos pasos – Fiber Budget</title>
 <link rel="icon" href="/auth/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/auth/tema.css">
 <link rel="stylesheet" href="/auth/estilo.css">
+<script src="/auth/entrada.js" defer></script>
 </head>
 <body data-mfa="?">
+<img class="hilos" src="/auth/red.svg" alt="" aria-hidden="true">
 <div class="escena">
-  <main class="tarjeta">
-    <section class="panel-form" id="cuerpo">
-      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber Budget</span></div>
+  <section class="heroe">
+    <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber <b>Budget</b></span></div>
+    <h2>Su red de fibra, <span>de la mufa al cliente.</span></h2>
+    <p>Rutas, postes, mufas y la red de IDEAY en un solo lugar.</p>
+    <div class="rasgo"><span class="caja"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg></span>Red georreferenciada: KMZ, Visio, mufas y postes</div>
+    <div class="rasgo"><span class="caja"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></span>Rutas y metrajes sobre el mapa</div>
+    <div class="rasgo"><span class="caja"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg></span>Presupuesto y BOM de cada conexión</div>
+  </section>
+  <main class="vidrio">
+    <section id="cuerpo">
       <!-- carga -->
       <section id="v-carga"><h1>Un momento…</h1></section>
 
       <!-- paso 2 del login: el código de la aplicación (solo se ven asteriscos) -->
       <section id="v-codigo" hidden>
-        <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg></div>
+        <div class="icono-tarjeta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg></div>
         <h1>Verificación en dos pasos</h1>
         <p class="sub">Escriba el código de 6 dígitos de su aplicación (Microsoft Authenticator o Google Authenticator).</p>
         <form id="f-codigo" autocomplete="off">
           <label class="campo" for="codigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="codigo" class="codigo" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="Código" spellcheck="false" required autofocus></label>
-          <button type="submit" id="b-codigo">VERIFICAR</button>
+          <button type="submit" id="b-codigo">Verificar</button>
         </form>
         <a class="boton sec" href="/login">Volver a iniciar sesión</a>
         <p class="sub" style="margin:12px 0 0;font-size:12.5px">¿Perdió el teléfono? Pida a un administrador que restablezca su verificación.</p>
@@ -42,7 +52,7 @@
         <div class="secreto" id="secreto"></div>
         <form id="f-activar" autocomplete="off">
           <label class="campo" for="codigo2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg><input id="codigo2" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Código de 6 dígitos" required></label>
-          <button type="submit" id="b-activar">CONFIRMAR Y ACTIVAR</button>
+          <button type="submit" id="b-activar">Confirmar y activar</button>
         </form>
         <a class="boton sec" id="cancelar-activar" href="/login" hidden>Cancelar</a>
       </section>
@@ -55,23 +65,19 @@
         <form id="f-descarga" method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-codigos">
           <button type="submit" class="sec" style="margin-top:0">Descargar como .txt</button></form>
         <label class="marca-check"><input type="checkbox" id="guardados"> Ya los guardé</label>
-        <button type="button" id="b-seguir" disabled>CONTINUAR</button>
+        <button type="button" id="b-seguir" disabled>Continuar</button>
       </section>
 
       <!-- no se puede leer el secreto -->
       <section id="v-reenrolar" hidden>
-        <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg></div>
+        <div class="icono-tarjeta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg></div>
         <h1>Verificación en dos pasos</h1>
         <div class="aviso" id="t-reenrolar">Tu MFA debe configurarse de nuevo. Contacta al administrador.</div>
         <a class="boton sec" href="/login">Volver a iniciar sesión</a>
       </section>
       <div id="error" role="alert"></div>
     </section>
-    <section class="panel-visual" aria-hidden="true">
-      <img class="red" src="/auth/red.svg" alt="">
-      <span class="halo"></span>
-      <div class="bienvenido"><h2>Bienvenido.</h2><p>Presupuestos de fibra óptica, rutas y la red de IDEAY en un solo lugar.</p><div class="rayas"><i></i><i></i><i></i></div></div>
-    </section>
+    <div class="pie-seguridad" role="note"></div>
   </main>
 </div>
 <script>

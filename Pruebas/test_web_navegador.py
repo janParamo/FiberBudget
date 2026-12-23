@@ -111,6 +111,31 @@ def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
         asyncio.run(correr(puerto))
 
 
+def test_mfa_code_field_has_no_eye_and_account_password_fields_do(mundo, monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            # ---- «¿Olvidé mi contraseña?» without a session: the two new-password fields get an eye, and the note is there
+            await p.enviar("Page.navigate", url=base + "/olvido")
+            await p.esperar("document.readyState === 'complete' && window.Entrada && document.querySelector('.pie-seguridad').textContent", 20)
+            assert await p.evaluar("document.querySelectorAll('.campo .ojo').length") == 2
+            assert (await p.evaluar("document.querySelector('.pie-seguridad').textContent")).strip() == "Red interna de IDEAY"
+            # ---- «Mi cuenta»: four password fields with an eye, no security note (it is an inside screen)
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.readyState === 'complete' && document.getElementById('form')", 20)
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/'", 30)
+            await p.enviar("Page.navigate", url=base + "/cuenta")
+            await p.esperar("document.readyState === 'complete' && window.Entrada && document.querySelector('.vidrio.sola')", 20)
+            assert await p.evaluar("document.querySelectorAll('.campo .ojo').length") == 4
+            assert await p.evaluar("document.querySelector('.pie-seguridad') === null")
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
 def test_login_then_the_viewer_works_in_a_real_browser(mundo):
     async def correr(puerto):
         base = f"http://127.0.0.1:{puerto}"

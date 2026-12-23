@@ -5,27 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Recuperar contraseña – Fiber Budget</title>
 <link rel="icon" href="/auth/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/auth/tema.css">
 <link rel="stylesheet" href="/auth/estilo.css">
+<script src="/auth/entrada.js" defer></script>
 </head>
 <body data-mfa="?">
+<img class="hilos" src="/auth/red.svg" alt="" aria-hidden="true">
 <div class="escena">
-  <main class="tarjeta">
-    <section class="panel-form">
-      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber Budget</span></div>
-      <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l3 3M14 9l2 2"/></svg></div>
+  <section class="heroe">
+    <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber <b>Budget</b></span></div>
+    <h2>Su red de fibra, <span>de la mufa al cliente.</span></h2>
+    <p>Rutas, postes, mufas y la red de IDEAY en un solo lugar.</p>
+    <div class="rasgo"><span class="caja"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg></span>Red georreferenciada: KMZ, Visio, mufas y postes</div>
+    <div class="rasgo"><span class="caja"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></span>Rutas y metrajes sobre el mapa</div>
+    <div class="rasgo"><span class="caja"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg></span>Presupuesto y BOM de cada conexión</div>
+  </section>
+  <main class="vidrio">
+      <div class="icono-tarjeta"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg></div>
       <h1>¿Olvidó su contraseña?</h1>
       <p class="sub" id="sub">Escriba su usuario</p>
       <div class="pasos" aria-hidden="true"><i class="on" id="p1"></i><i id="p2"></i><i id="p3"></i></div>
 
       <form id="f-usuario" autocomplete="off">
         <label class="campo" for="usuario"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.9-3.7 3.9-5.5 7.5-5.5s6.6 1.8 7.5 5.5"/></svg><input id="usuario" placeholder="Usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
-        <button type="submit">CONTINUAR</button>
+        <button type="submit">Continuar</button>
       </form>
 
       <form id="f-codigo" autocomplete="off" hidden>
         <div class="aviso">Escriba uno de los <b>códigos de recuperación</b> que descargó al activar la verificación en dos pasos (formato XXXX-XXXX). Cada uno sirve una sola vez.</div>
         <label class="campo mono" for="codigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/></svg><input id="codigo" placeholder="ABCD-2345" maxlength="9" autocomplete="off" spellcheck="false" required></label>
-        <button type="submit" id="b-codigo">CONTINUAR</button>
+        <button type="submit" id="b-codigo">Continuar</button>
         <button type="button" class="sec" data-atras="1">Atrás</button>
       </form>
 
@@ -33,25 +42,20 @@
         <label class="campo" for="nueva"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="nueva" type="password" placeholder="Contraseña nueva" autocomplete="new-password" required></label>
         <small class="err" id="e-nueva">Mínimo 10 caracteres, con letras y números.</small>
         <label class="campo" for="repetir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="repetir" type="password" placeholder="Repita la contraseña" autocomplete="new-password" required></label>
-        <button type="submit" id="b-nueva">CAMBIAR CONTRASEÑA</button>
+        <button type="submit" id="b-nueva">Cambiar contraseña</button>
         <button type="button" class="sec" data-atras="2">Atrás</button>
       </form>
 
       <section id="listo" hidden>
         <div class="aviso" style="border-color:rgba(95,224,160,.45);color:var(--ok);background:rgba(95,224,160,.10)">Su contraseña se cambió. Todas sus sesiones abiertas se cerraron.</div>
         <p class="sub" id="restantes" style="margin-top:12px"></p>
-        <a class="boton" href="/login">IR A INICIAR SESIÓN</a>
+        <a class="boton" href="/login">Ir a iniciar sesión</a>
       </section>
 
       <div id="error" role="alert"></div>
       <div class="enlaces"><a href="/login">← Volver a iniciar sesión</a></div>
       <p class="sub" style="margin:14px 0 0;font-size:12.5px">¿No tiene códigos de recuperación (o no activó la verificación en dos pasos)? Pida a un administrador que restablezca su contraseña.</p>
-    </section>
-    <section class="panel-visual" aria-hidden="true">
-      <img class="red" src="/auth/red.svg" alt="">
-      <span class="halo"></span>
-      <div class="bienvenido"><h2>Bienvenido.</h2><p>Presupuestos de fibra óptica, rutas y la red de IDEAY en un solo lugar.</p><div class="rayas"><i></i><i></i><i></i></div></div>
-    </section>
+      <div class="pie-seguridad" role="note"></div>
   </main>
 </div>
 <script>

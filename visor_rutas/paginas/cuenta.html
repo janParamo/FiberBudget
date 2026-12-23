@@ -5,14 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mi cuenta – Fiber Budget</title>
 <link rel="icon" href="/auth/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/auth/tema.css">
 <link rel="stylesheet" href="/auth/estilo.css">
+<script src="/auth/entrada.js" defer></script>
 </head>
 <body data-mfa="?">
+<img class="hilos" src="/auth/red.svg" alt="" aria-hidden="true">
 <div class="escena">
-  <main class="tarjeta sola">
-    <section class="panel-form">
-      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber Budget</span></div>
-      <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.9-3.7 3.9-5.5 7.5-5.5s6.6 1.8 7.5 5.5"/></svg></div>
+  <main class="vidrio sola">
+    <section>
+      <div class="marca"><img src="/auth/logo.svg" alt=""><span>Fiber <b>Budget</b></span></div>
+      <div class="icono-tarjeta"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
       <h1>Mi cuenta</h1>
       <p class="sub" id="quien">…</p>
       <div class="aviso" id="aviso" hidden>Debe elegir una contraseña nueva para continuar.</div>
@@ -23,7 +26,7 @@
         <small class="err" id="e-password">Mínimo 10 caracteres, con letras y números.</small>
         <label class="campo" for="repetir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><input id="repetir" type="password" placeholder="Repita la contraseña nueva" autocomplete="new-password" required></label>
         <div class="botones">
-          <button type="submit" id="guardar">CAMBIAR CONTRASEÑA</button>
+          <button type="submit" id="guardar">Cambiar contraseña</button>
           <a class="boton sec" href="/" id="volver">Volver</a>
         </div>
         <div id="msg" class="mensaje" role="status"></div>
@@ -40,7 +43,7 @@
         <h2>Verificación en dos pasos</h2>
         <p class="sub" style="text-align:left">Estado: <span class="pastilla" id="mfa-estado">…</span> <span id="mfa-restantes"></span></p>
         <p class="sub" id="mfa-obligatorio" hidden style="text-align:left">Su rol exige la verificación en dos pasos: no se puede desactivar. Los códigos de recuperación sirven para recuperar su contraseña si la olvida; si pierde el teléfono, pida al administrador «Resetear MFA».</p>
-        <div class="botones"><a class="boton" id="mfa-activar" href="/mfa" hidden>ACTIVAR</a></div>
+        <div class="botones"><a class="boton" id="mfa-activar" href="/mfa" hidden>Activar</a></div>
 
         <div class="caja" id="mfa-regenerar" hidden>
           <h3>Códigos de recuperación nuevos</h3>
@@ -49,7 +52,7 @@
             <small class="err" id="e-regenerar"></small><button type="submit" class="sec" style="margin-top:6px">Generar códigos nuevos</button></form>
           <div id="nuevos" hidden>
             <div class="codigos" id="lista-nuevos"></div>
-            <form method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-nuevos"><button type="submit">DESCARGAR COMO .TXT</button></form>
+            <form method="post" action="/auth/mfa/descargar"><input type="hidden" name="codigos" id="d-nuevos"><button type="submit">Descargar como .txt</button></form>
             <p class="sub">Guárdelos ahora: no se vuelven a mostrar.</p>
           </div>
         </div>
