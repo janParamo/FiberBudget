@@ -24,7 +24,8 @@
     <div class="icono-tarjeta"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
     <h1>Bienvenido de vuelta</h1>
     <p class="sub">Ingrese a la gestión de su red de fibra.</p>
-    <form id="form" autocomplete="on">
+    <!-- onsubmit: never the old way (it put the password in the address); an Enter before the script below runs is kept and sent when it does -->
+    <form id="form" autocomplete="on" onsubmit="event.preventDefault(); window.__entrarPendiente = true;">
       <label class="etiqueta" for="usuario">Usuario</label>
       <div class="campo"><svg class="fb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><input id="usuario" name="usuario" placeholder="Su usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></div>
       <label class="etiqueta" for="password">Contraseña</label>
@@ -39,6 +40,7 @@
 <script>
   const form = document.getElementById("form"), error = document.getElementById("error"), boton = document.getElementById("entrar");
   const siguiente = new URLSearchParams(location.search).get("next") || "/";
+  form.onsubmit = null;
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     error.textContent = ""; boton.disabled = true;
@@ -53,6 +55,7 @@
     } catch (err) { error.textContent = "No se pudo conectar con el servidor"; }
     boton.disabled = false;
   });
+  if (window.__entrarPendiente) { window.__entrarPendiente = false; form.requestSubmit(); }
 </script>
 </body>
 </html>

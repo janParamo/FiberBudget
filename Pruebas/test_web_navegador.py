@@ -111,6 +111,31 @@ def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
         asyncio.run(correr(puerto))
 
 
+def test_a_login_sent_before_the_page_is_ready_never_puts_the_password_in_the_address(mundo, monkeypatch):
+    """The page script waits for the style sheets; a quick Enter (autofill) used to post the form the old way, with the password in the address."""
+    ruta = next(r for r in mundo.app.router.routes if getattr(r, "path", "") == "/auth/tema.css")
+    original = ruta.app
+
+    async def lenta(scope, receive, send):
+        await asyncio.sleep(3)
+        await original(scope, receive, send)
+    monkeypatch.setattr(ruta, "app", lenta)
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.getElementById('form')", 20)
+            assert await p.evaluar("document.readyState") != "complete"                   # the style sheet is still on its way
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/' || location.search.includes('password')", 30)
+            assert "password" not in await p.evaluar("location.href")
+            assert await p.evaluar("location.pathname") == "/"                               # and the early Enter still logs in
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
 def test_mfa_code_field_has_no_eye_and_account_password_fields_do(mundo, monkeypatch):
     monkeypatch.setenv("MFA_HABILITADO", "0")
 
