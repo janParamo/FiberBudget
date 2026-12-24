@@ -388,3 +388,14 @@ def test_the_viewer_page_is_still_the_home_of_the_other_roles(web, con_redes, mo
     c = _admin_dentro(web, con_redes, monkeypatch, "ana", "editor")
     assert c.get("/", headers=HTML).status_code == 200
     assert TestClient(main.app, follow_redirects=False).get("/visor/campo/config").status_code in (401, 404)         # no session and no key: closed
+
+
+def test_the_entry_screens_ask_for_their_shared_files_with_a_version_so_an_old_cached_copy_is_not_mixed_in(web, con_redes):
+    """estilo.css keeps its name and is cached an hour: after an update, a browser with the old copy would mix it with the new page."""
+    anonimo = TestClient(main.app, follow_redirects=False)
+    for pagina in ("/login", "/olvido", "/mfa"):
+        cuerpo = anonimo.get(pagina).text
+        for archivo in ("/auth/tema.css?v=", "/auth/estilo.css?v=", "/auth/entrada.js?v="):
+            assert archivo in cuerpo, (pagina, archivo)
+    r = anonimo.get("/auth/estilo.css?v=2")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/css")         # still public with the version on it

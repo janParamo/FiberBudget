@@ -84,6 +84,9 @@ def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
             assert (await p.evaluar("document.querySelector('.pie-seguridad').textContent")).strip() == "Red interna de IDEAY"
             assert await p.evaluar("Entrada.textoPie('https:', true)") == {"texto": "Conexión cifrada · Verificación en dos pasos activa", "cifrada": True}
             assert (await p.evaluar("Entrada.textoPie('http:', true)"))["texto"] == "Red interna de IDEAY · Verificación en dos pasos activa"
+            # ---- the light fields keep dark text even when the browser autofills them, and Edge's own eye is hidden (only ours shows)
+            assert await p.evaluar("getComputedStyle(document.getElementById('password')).colorScheme") == "light"
+            assert await p.evaluar("[...document.styleSheets].flatMap(s => [...s.cssRules]).some(r => (r.selectorText || '').includes('::-ms-reveal') && r.style.display === 'none')")
             # ---- the eye shows and hides the password
             assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
             assert await p.evaluar("document.getElementById('password').type") == "password"

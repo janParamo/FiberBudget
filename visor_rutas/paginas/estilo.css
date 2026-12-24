@@ -46,6 +46,9 @@ form { margin: 0; }
 .campo > .fb-ico, .campo > svg:not(.fb-ico) { width: 18px; height: 18px; flex: none; color: #4b5f8c; }
 .campo input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: #0c1a44; font: inherit; font-size: 15px; }
 .campo input::placeholder { color: #7186b3; }
+.campo input { color-scheme: light; }                                  /* the page is dark; these fields are light */
+.campo input:-webkit-autofill { -webkit-text-fill-color: #0c1a44; box-shadow: 0 0 0 40px var(--fb-campo) inset; }
+.campo input::-ms-reveal, .campo input::-ms-clear { display: none; }  /* Edge's own eye: ours is the one that shows */
 .campo input.codigo { letter-spacing: .35em; font-size: 20px; font-weight: 600; }
 .campo input.codigo::placeholder { letter-spacing: .2em; font-size: 15px; font-weight: 400; }
 .campo.mono input { font-family: ui-monospace, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; }
