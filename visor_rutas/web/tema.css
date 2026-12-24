@@ -4,6 +4,10 @@
  * Dirección: limpio y neutro, un solo acento azul, menú lateral oscuro, colores semánticos solo para estados. */
 
 :root {
+  /* tokens de las pantallas de entrada (visor_rutas/paginas/tema.css): la columna de herramientas y el panel de la herramienta los usan en los dos temas */
+  --fb-fondo-1: #030817; --fb-fondo-2: #06163f; --fb-azul: #2f80ff; --fb-celeste: #19b5ff; --fb-violeta: #8f7bff;
+  --fb-texto: #eaf1ff; --fb-suave: #9fb6e6; --fb-borde: rgba(110, 165, 255, .26); --fb-vidrio: rgba(8, 20, 54, .82);
+  --fb-sombra: 0 14px 34px rgba(0, 6, 30, .55);
   /* neutros con un matiz frío hacia el acento */
   --fondo: #ffffff;
   --fondo-suave: #f5f6f9;
@@ -64,6 +68,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 
 /* ---------------------------------------------------------------- menú lateral: oscuro, con un acento y modo riel que se abre al pasar el mouse */
 .menu-lateral { background: var(--menu-fondo); color: var(--menu-texto); box-shadow: 1px 0 0 var(--menu-borde), 2px 0 12px rgba(0, 0, 0, .18); transition: width .16s ease; }
+.menu-logo { display: block; flex: none; width: 28px; height: 28px; margin: 12px 0 6px 13px; filter: drop-shadow(0 0 10px rgba(47, 128, 255, .5)); }
 .menu-plegar { height: 36px; background: transparent; color: var(--menu-texto); border-bottom: 1px solid var(--menu-borde); }
 .menu-plegar:hover { background: var(--menu-hover); color: #fff; }
 .menu-items { padding: var(--e2) 0; }
@@ -256,27 +261,29 @@ body.es-guest .barra-herramientas { display: none; }
    los pasa a oscuro tema_oscuro.css (generado: herramientas/generar_tema_oscuro.py). Aquí va lo que necesita mano: los paneles sobre el mapa, el zoom, las
    ventanitas del mapa, el editor de texto y lo que el generador no puede ver (imágenes de fondo). Las reglas van anidadas: todas valen solo en oscuro. */
 body.tema-oscuro {
-  --fondo: #1a2132; --fondo-suave: #232c40; --fondo-hundido: #141a28; --borde: #2c3549; --borde-fuerte: #3b4660;
-  --texto: #e8ecf5; --texto-suave: #a9b3c6; --texto-tenue: #7c879c;
-  --primario: #5b8ef0; --primario-hover: #7aa5ff; --primario-suave: rgba(107, 155, 245, .18); --primario-borde: rgba(122, 165, 255, .5);
-  --ok: #4ade80; --ok-suave: rgba(74, 222, 128, .14); --error: #ff9388; --error-suave: rgba(239, 68, 68, .16);
-  --aviso-fondo: rgba(250, 204, 21, .12); --aviso-texto: #fcd34d;
-  --sombra: 0 1px 2px rgba(5, 8, 15, .4), 0 10px 30px rgba(5, 8, 15, .45); --foco: 0 0 0 3px rgba(122, 165, 255, .35);
-  color: var(--texto); color-scheme: dark; scrollbar-color: #3b4660 transparent;
+  /* colores de las pantallas de entrada (visor_rutas/paginas/tema.css): azul marino, acento #2f80ff, celeste para lo activo */
+  --fondo: #0a1736; --fondo-suave: #10214a; --fondo-hundido: #06112b; --borde: #1d3366; --borde-fuerte: #2b4685;
+  --texto: #eaf1ff; --texto-suave: #9fb6e6; --texto-tenue: #6f86b8;
+  --primario: #2f80ff; --primario-hover: #5598ff; --primario-suave: rgba(47, 128, 255, .18); --primario-borde: rgba(47, 128, 255, .5);
+  --ok: #5fe0a0; --ok-suave: rgba(95, 224, 160, .14); --error: #ff8a8a; --error-suave: rgba(255, 138, 138, .16);
+  --aviso-fondo: rgba(242, 217, 139, .12); --aviso-texto: #f2d98b;
+  --menu-fondo: #040d26; --menu-hover: #0d1d45; --menu-activo: rgba(25, 181, 255, .14); --menu-borde: rgba(110, 165, 255, .16); --menu-texto: #9fb6e6; --menu-acento: #19b5ff;
+  --sombra: 0 1px 2px rgba(0, 6, 30, .45), 0 12px 32px rgba(0, 6, 30, .55); --foco: 0 0 0 3px rgba(47, 128, 255, .38);
+  color: var(--texto); color-scheme: dark; scrollbar-color: #2b4685 transparent;
 
   .lugares, .panel, .buscador, .buscar-resultados, .leyenda, .estado-red, .mensaje, .menu, .lg-opacidad, .barra .historial { border: 1px solid var(--borde); }
-  .lugares { border-width: 0 1px 0 0; box-shadow: 6px 0 24px rgba(5, 8, 15, .3); background: linear-gradient(180deg, #1c2334, #171d2b); }
-  .panel { background: linear-gradient(180deg, #1c2334, #171d2b); }
-  .leyenda, .estado-red { background: rgba(23, 29, 43, .94); }
+  .lugares { border-width: 0 1px 0 0; box-shadow: 6px 0 24px rgba(5, 8, 15, .3); background: linear-gradient(180deg, #0a1736, #06163f); }
+  .panel { background: linear-gradient(180deg, #0a1736, #06163f); }
+  .leyenda, .estado-red { background: rgba(8, 20, 54, .86); }
   .abrir-lugares, .abrir-panel { color: var(--texto); border: 1px solid var(--borde); }
   .abrir-lugares { border-left: 0; }
   /* primary buttons keep the solid blue (the lighter --primario of the dark scope is for texts and marks) */
-  :is(.lugares, .panel, .leaflet-popup, .menu, .buscador) .btn-primario { background: #2563eb; border-color: #2563eb; color: #fff; box-shadow: 0 2px 10px rgba(37, 99, 235, .4); }
-  :is(.lugares, .panel, .leaflet-popup, .menu, .buscador) .btn-primario:hover:not(:disabled) { background: #3b76f6; border-color: #3b76f6; }
+  :is(.lugares, .panel, .leaflet-popup, .menu, .buscador) .btn-primario { background: #2f80ff; border-color: #2f80ff; color: #fff; box-shadow: 0 2px 10px rgba(47, 128, 255, .45); }
+  :is(.lugares, .panel, .leaflet-popup, .menu, .buscador) .btn-primario:hover:not(:disabled) { background: #4a90ff; border-color: #4a90ff; }
   :is(.lugares, .panel, .leaflet-popup) .btn:not(.btn-primario) { background: rgba(255, 255, 255, .05); }
   :is(.lugares, .panel, .leaflet-popup) .btn:not(.btn-primario):hover:not(:disabled) { background: rgba(255, 255, 255, .1); border-color: var(--texto-tenue); }
   :is(.lugares, .panel, .leaflet-popup) .btn.activo { background: var(--primario-suave); border-color: var(--primario-borde); color: var(--primario); }
-  :is(.lugares, .panel, .leaflet-popup, .buscador) :is(input[type="checkbox"], input[type="radio"]) { accent-color: #5b8ef0; }
+  :is(.lugares, .panel, .leaflet-popup, .buscador) :is(input[type="checkbox"], input[type="radio"]) { accent-color: #2f80ff; }
   /* Lugares */
   .lg-estado { color: #b9cdfb; }
   .lg-fila.vacia, .lg-fila.capa-visor.vacia .lg-nombre { color: #66708a; }
@@ -285,13 +292,13 @@ body.tema-oscuro {
   .lg-nombre mark { background: #facc15; color: #111; }
   .lg-ir:hover { background: var(--primario-suave); color: var(--primario); }
   .lg-muestra.punto, .lg-color, .sup-punto { border-color: #cfd6e4; }
-  .lg-tirador:hover, .lg-tirador.activo { background: linear-gradient(to right, transparent 3px, #5b8ef0 3px 6px, transparent 6px); }
+  .lg-tirador:hover, .lg-tirador.activo { background: linear-gradient(to right, transparent 3px, #2f80ff 3px 6px, transparent 6px); }
   /* buscador y menús */
   .buscador input { color: var(--texto); }
   .buscador input::placeholder, .lugares input::placeholder { color: var(--texto-tenue); }
   .buscar-resultados li:hover, .buscar-resultados li.marcado, .menu li:hover, .barra .historial li:hover, .barra .historial li.marcado { background: rgba(122, 165, 255, .16); }
   .menu .menu-titulo:hover, .buscar-resultados .vacio:hover, .barra .historial .vacio:hover { background: none; }
-  .mensaje { background: rgba(23, 29, 43, .96); color: var(--texto); }
+  .mensaje { background: rgba(8, 20, 54, .94); color: var(--texto); }
   /* panel de resultados */
   .tarjeta { background: rgba(255, 255, 255, .035); }
   .tarjeta.avisos { border-color: rgba(250, 204, 21, .35); }
@@ -304,7 +311,7 @@ body.tema-oscuro {
   .panel .insignia.splitter-secundario { background: rgba(192, 132, 252, .18); color: #d8b4fe; }
   .panel .diagnostico, .panel .bloque-piloto { background: rgba(251, 146, 60, .09); }
   .panel .pres-lineas td { border-bottom-color: var(--borde); }
-  .panel .parada .punto { background: #171d2b; }
+  .panel .parada .punto { background: #06163f; }
   .panel .dg-bus-fila:hover, .panel .dg-bus-fila.activa { background: rgba(122, 165, 255, .16); }
   /* zoom y ventanitas del mapa */
   .leaflet-bar { border: 1px solid var(--borde) !important; box-shadow: var(--sombra); border-radius: var(--radio-md); overflow: hidden; }
@@ -320,21 +327,21 @@ body.tema-oscuro {
   .lg-popup .lg-foto { background: var(--fondo-hundido); }
 
   /* vistas y ventanas */
-  .vista-presupuesto, .vista-modulo { background: radial-gradient(1200px 500px at 100% -10%, #1d2740 0%, transparent 60%), #121724; }
-  .vp-cabecera { background: rgba(23, 29, 43, .88); box-shadow: 0 1px 0 var(--borde), 0 6px 18px rgba(0, 0, 0, .25); }
+  .vista-presupuesto, .vista-modulo { background: radial-gradient(1200px 500px at 100% -10%, #0b2260 0%, transparent 60%), #030817; }
+  .vp-cabecera { background: rgba(6, 18, 48, .9); box-shadow: 0 1px 0 var(--borde), 0 6px 18px rgba(0, 0, 0, .25); }
   .modal-caja { border-color: var(--borde); box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 30px 80px rgba(0, 0, 0, .6); }
   .vm-tabla, .pr-tarjeta, .vp-form, .vp-historial, .vp-resultado, .tk-tabla-caja, .tk-detalle { box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
   .vm-tabla td.vacio::before, .tk-tabla td.vacio::before, .vp-vacio::before, .pr-lista > .vacio::before, .tk-detalle > .vacio::before {
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237aa5ff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z'/%3E%3Cpath d='M4 13h4.5a3.5 3.5 0 0 0 7 0H20'/%3E%3C/svg%3E") center / 30px no-repeat,
-                linear-gradient(145deg, #222c44, #1a2236);
-    box-shadow: inset 0 0 0 1px #2f3b57;
+                linear-gradient(145deg, #10214a, #0a1736);
+    box-shadow: inset 0 0 0 1px #1d3366;
   }
   .btn:not(.btn-primario) { background: rgba(255, 255, 255, .05); }
   .btn:not(.btn-primario):hover:not(:disabled) { background: rgba(255, 255, 255, .1); border-color: var(--texto-tenue); }
-  .btn-primario { background: linear-gradient(180deg, #3d7af6, #2563eb); border-color: #1f58d8; color: #fff; }
-  .btn-primario:hover:not(:disabled) { background: linear-gradient(180deg, #4a84f8, #2b6af0); }
+  .btn-primario { background: linear-gradient(90deg, #2f80ff, #19b5ff); border-color: #2f80ff; color: #fff; }
+  .btn-primario:hover:not(:disabled) { background: linear-gradient(90deg, #4a90ff, #3cc2ff); }
   .btn-icono:hover { background: rgba(255, 255, 255, .08); color: #fff; }
-  :is(input[type="checkbox"], input[type="radio"]) { accent-color: #5b8ef0; }
+  :is(input[type="checkbox"], input[type="radio"]) { accent-color: #2f80ff; }
   ::placeholder { color: var(--texto-tenue); }
   .pastilla.ok::before { box-shadow: 0 0 0 3px rgba(74, 222, 128, .18); }
   .rol-super_administrador { background: #6d3fd1; color: #fff; }
