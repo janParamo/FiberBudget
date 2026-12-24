@@ -87,6 +87,9 @@ def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
             # ---- the light fields keep dark text even when the browser autofills them, and Edge's own eye is hidden (only ours shows)
             assert await p.evaluar("getComputedStyle(document.getElementById('password')).colorScheme") == "light"
             assert await p.evaluar("[...document.styleSheets].flatMap(s => [...s.cssRules]).some(r => (r.selectorText || '').includes('::-ms-reveal') && r.style.display === 'none')")
+            # ---- each icon of the presentation sits in the middle of its little box
+            assert await p.evaluar("""[...document.querySelectorAll('.rasgo > span')].every(c => { const a = c.getBoundingClientRect(), b = c.querySelector('svg').getBoundingClientRect();
+                                        return Math.abs((a.left + a.right) - (b.left + b.right)) <= 2 && Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 2; })""")
             # ---- the eye shows and hides the password
             assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
             assert await p.evaluar("document.getElementById('password').type") == "password"
