@@ -852,6 +852,17 @@ class Api:
                     "resultado": presupuesto_visor.resultado_para_visor(estimacion["respuesta"])}
         return self._presupuesto(accion)
 
+    def reglas_metraje(self) -> dict[str, Any]:
+        """The route numbers of the business rules that give the metraje final (presupuesto.calcular_metraje_final): the viewer shows it while measuring
+        (mapa/metraje.js applies the same rule in the page)."""
+        try:
+            ruta = presupuesto_visor.main.load_rules(get_settings().rules_path).get("route") or {}
+            claves = ("safety_margin", "reserve_interval_m", "reserve_percent", "connection_reserve_m", "slack_per_endpoint_m", "metraje_multiplo_m")
+            return {"ok": True, "route": {k: float(ruta.get(k) or 0) for k in claves}}
+        except Exception as exc:                                 # noqa: BLE001  (the page then shows only the total)
+            log.warning("Visor web: rules for the metraje failed (%s)", type(exc).__name__)
+            return {"ok": False, "error": f"No se pudieron leer las reglas: {exc}"}
+
     def medir_ruta(self, puntos: list[list[float]], con_total: bool = False) -> dict[str, Any]:
         """Metraje final (business rules) of a line measured on the map; con_total also fills the Excel template and
         recalculates it (LibreOffice) to give the total. No Google involved."""

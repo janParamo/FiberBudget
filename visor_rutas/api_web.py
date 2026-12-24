@@ -71,7 +71,7 @@ METODOS_WEB: dict[str, Metodo] = {
     "capas_estado": Metodo(TODOS, propio=True), "guardar_capas_estado": Metodo(TODOS, propio=True),
     # --- routes and budgets
     "calcular": Metodo(TODOS, google=True), "calcular_con_ruta": Metodo(TODOS, google=True), "estimar_presupuesto": Metodo(TODOS, google=True),
-    "medir_ruta": Metodo(TODOS), "generar_presupuesto": Metodo(TODOS, google=True, propio=True, auditar="presupuesto_generado"),
+    "medir_ruta": Metodo(TODOS), "reglas_metraje": Metodo(TODOS), "generar_presupuesto": Metodo(TODOS, google=True, propio=True, auditar="presupuesto_generado"),
     "subir_excel_editado": Metodo(TODOS - {"prueba"}, auditar="excel_editado_subido"),            # the role «prueba» only reads
     "historial_presupuestos": Metodo(TODOS), "abrir_presupuesto_guardado": Metodo(TODOS), "hoja_excel": Metodo(TODOS), "pdf_presupuesto": Metodo(TODOS),
     "bom_abrir": Metodo(TODOS), "bom_guardar": Metodo(TODOS - {"prueba"}, auditar="bom_editado"), "bom_mapa": Metodo(TODOS), "bom_pdf": Metodo(TODOS),   # the BOM format of a budget
