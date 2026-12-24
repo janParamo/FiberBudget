@@ -1,0 +1,120 @@
+<style>
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .card-image { padding: 0 !important; }
+  .mapa { position: relative; height: 400px; border-radius: 14px; overflow: hidden; background: #06163f url(/files/mapa.png) center/cover; font-family: system-ui, "Segoe UI", Roboto, sans-serif; color: #eaf1ff; }
+  .vid { background: rgba(8,20,54,.80); border: 1px solid rgba(110,165,255,.26); backdrop-filter: blur(10px); box-shadow: 0 14px 34px rgba(0,6,30,.55); }
+  .pildora { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; }
+  .b { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: #c9d7f5; position: relative; }
+  .b svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .b.on { color: #19b5ff; background: rgba(25,181,255,.14); box-shadow: inset 0 0 0 1.5px rgba(25,181,255,.55); }
+  .b .flecha { position: absolute; right: 3px; bottom: 3px; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 3px solid #7f93c0; }
+  .sep { width: 1px; height: 20px; margin: 0 4px; background: rgba(160,190,255,.18); }
+  .ctx { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 14px; white-space: nowrap; font-size: 13px; }
+  .ctx .grande { font-size: 19px; font-weight: 700; color: #19b5ff; }
+  .ctx .tenue { color: #9fb6e6; }
+  .ctx svg { width: 17px; height: 17px; fill: none; stroke: #c9d7f5; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ayuda { position: absolute; left: 50%; transform: translateX(-50%); padding: 5px 14px; border-radius: 999px; font-size: 12px; color: #c9d7f5; white-space: nowrap; background: rgba(8,20,54,.72); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 10px; font-size: 12.5px; color: #c9d7f5; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .chip.on { background: rgba(25,181,255,.14); color: #fff; box-shadow: inset 0 0 0 1.5px rgba(25,181,255,.5); }
+  .esquina { position: absolute; right: 12px; bottom: 16px; display: flex; gap: 6px; }
+  .mini { padding: 5px 10px; border-radius: 10px; font-size: 11.5px; color: #9fb6e6; display: flex; align-items: center; gap: 6px; }
+  .mini kbd { font: inherit; font-size: 10.5px; padding: 0 5px; border: 1px solid rgba(160,190,255,.3); border-radius: 5px; }
+  .punto { width: 7px; height: 7px; border-radius: 50%; background: #5fe0a0; }
+  .rail { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 5px; border-radius: 16px; }
+  .rail .sep { width: 20px; height: 1px; margin: 4px auto; }
+  .menu { position: absolute; padding: 6px; border-radius: 12px; font-size: 12.5px; min-width: 170px; }
+  .menu div { padding: 6px 9px; border-radius: 8px; color: #c9d7f5; display: flex; gap: 8px; align-items: center; }
+  .menu div:first-child { background: rgba(25,181,255,.12); color: #fff; }
+  .menu svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hoy { height: 46px; position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg,#1c2334,#171d2b); border-top: 1px solid #0d111a; display: flex; align-items: center; gap: 3px; padding: 0 10px; }
+  .hoy .b { width: 30px; height: 30px; }
+  .hoy .b svg { width: 16px; height: 16px; }
+  .notas { font-size: 13px; color: #586174; margin: 8px 2px 0; line-height: 1.45; }
+</style>
+
+<h2>Barra de herramientas del mapa: tres formas más compactas</h2>
+<p class="subtitle">Todas quitan la franja oscura de lado a lado. Cada una tiene un ejemplo de herramienta en uso: medir, colocar una mufa o el menú «Más». Haga clic en la que le guste; puede mezclar ideas.</p>
+
+<div class="cards">
+
+  <!-- HOY -->
+  <div class="card" data-choice="hoy" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="mapa" style="height:220px">
+      <div class="hoy">
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="M5 8 12 4l7 5-2 10H7z"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="M4 18 9 9l5 6 6-10"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="m3 16 13-13 5 5L8 21z"/></svg></span><span class="sep"></span>
+        <span class="b"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="M12 3v18M7 7h10"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9H4z"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3z"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 6 8 9 0s6 8 9 0"/></svg></span><span class="sep"></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5"/></svg></span><span class="b"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14"/></svg></span><span class="sep"></span><span class="b"><svg viewBox="0 0 24 24"><path d="M12 3v18M7 7h10"/></svg></span>
+        <span style="flex:1"></span><span class="mini" style="border:1px solid rgba(255,255,255,.1)">Comandos <kbd>Ctrl</kbd><kbd>K</kbd></span><span class="mini" style="border:1px solid rgba(255,255,255,.1)"><span class="punto"></span>Remoto · servidor interno</span>
+      </div>
+    </div></div>
+    <div class="card-body"><h3>Hoy (para comparar)</h3><p>Franja fija de lado a lado con 14 íconos, más ruta a mano, captura, recientes, medir, comandos y estado. Le quita alto al mapa.</p></div>
+  </div>
+
+  <!-- A -->
+  <div class="card" data-choice="a" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="mapa">
+      <div class="ctx vid" style="bottom:104px"><span class="grande">1,24 km</span><span class="tenue">6 puntos</span>
+        <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/></svg><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></div>
+      <div class="ayuda" style="bottom:70px">Clic para cada punto. Doble clic o Enter para terminar.</div>
+      <div class="pildora vid">
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/></svg></span>
+        <span class="b on"><svg viewBox="0 0 24 24"><path d="m3 16 13-13 5 5L8 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg><span class="flecha"></span></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 6 8 9 0s6 8 9 0"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></span>
+        <span class="sep"></span>
+        <span class="b"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+      </div>
+      <div class="esquina" style="top:12px;bottom:auto"><span class="mini vid">Comandos <kbd>Ctrl</kbd><kbd>K</kbd></span><span class="mini vid"><span class="punto"></span>Servidor interno</span></div>
+    </div></div>
+    <div class="card-body"><h3>A · Píldora con 7 herramientas</h3><p><b>Mano · Medir · Dibujar ▾</b> (marca, polígono o ruta) <b>· Agregar a la red · Cable · Ruta a mano · Más</b>. Arriba, un panelito solo con lo de la herramienta activa y una línea de ayuda. Comandos y estado pasan a chips pequeños en una esquina.</p></div>
+  </div>
+
+  <!-- B -->
+  <div class="card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="mapa">
+      <div class="ctx vid" style="bottom:104px;gap:4px;padding:5px">
+        <span class="chip"><i style="background:#8f7bff"></i>Nodo / OLT</span><span class="chip on"><i style="background:#19b5ff"></i>Mufa</span><span class="chip"><i style="background:#5fe0a0"></i>Poste</span><span class="chip"><i style="background:#f2d98b"></i>Cliente</span><span class="chip"><i style="background:#9fb6e6"></i>ODF</span><span class="chip"><i style="background:#ff8a8a"></i>Cable</span></div>
+      <div class="ayuda" style="bottom:70px">Elija el tipo y toque el mapa para colocarlo. Puede colocar varios seguidos.</div>
+      <div class="pildora vid">
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="m3 16 13-13 5 5L8 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M5 8 12 4l7 5-2 10H7z"/></svg></span>
+        <span class="b on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg></span>
+        <span class="sep"></span>
+        <span class="b"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+      </div>
+      <div class="esquina" style="top:12px;bottom:auto"><span class="mini vid"><kbd>Ctrl</kbd><kbd>K</kbd></span><span class="mini vid"><span class="punto"></span></span></div>
+    </div></div>
+    <div class="card-body"><h3>B · Píldora mínima con 5 grupos</h3><p><b>Mano · Medir · Dibujar</b> (marca, polígono, ruta, ruta a mano) <b>· Red</b> (mufa, poste, cliente, nodo, ODF y cable) <b>· Más</b>. Cada grupo muestra sus opciones como chips arriba, como en FiberLoom. Es la más pequeña, pero se necesita un clic más para llegar a cada cosa.</p></div>
+  </div>
+
+  <!-- C -->
+  <div class="card" data-choice="c" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="mapa">
+      <div class="menu vid" style="right:64px;top:178px">
+        <div><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Importar KMZ a la red</div>
+        <div><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M10 10v9"/></svg>Coordenadas masivas</div>
+        <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Recientes</div>
+        <div><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/></svg>Captura del mapa</div>
+        <div><svg viewBox="0 0 24 24"><path d="M12 3v18M7 7h10M8 11h8"/></svg>Ocultar postes</div>
+      </div>
+      <div class="rail vid">
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="m3 16 13-13 5 5L8 21z"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 6 8 9 0s6 8 9 0"/></svg></span>
+        <span class="b"><svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></span>
+        <span class="sep"></span>
+        <span class="b on"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+      </div>
+      <div class="esquina"><span class="mini vid">Comandos <kbd>Ctrl</kbd><kbd>K</kbd></span><span class="mini vid"><span class="punto"></span>Servidor interno</span></div>
+    </div></div>
+    <div class="card-body"><h3>C · Columna a la derecha</h3><p>Las mismas 7 herramientas de A, en una columna junto al borde derecho, como en Google Maps. Deja libre todo el borde de abajo. El panelito de la herramienta activa sale a su lado. En el ejemplo está abierto el menú «Más».</p></div>
+  </div>
+
+</div>
+<p class="notas">En las tres, el menú «Más» guarda lo que se usa menos: importar KMZ, coordenadas masivas, recientes, captura y ocultar postes. Las teclas y Ctrl+K siguen igual. No se quita ninguna función, solo se reacomoda.</p>
