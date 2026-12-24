@@ -84,6 +84,7 @@
     if (ayuda && er.ayudaPropia) { ayuda.hidden = true; er.ayudaPropia = false; }
     er.modo = null;
     er.puntos = [];
+    if (window.BarraHerramientas && window.BarraHerramientas.activo === "ruta-mano") window.BarraHerramientas.marcarActivo(null);
   }
 
   function terminar() {

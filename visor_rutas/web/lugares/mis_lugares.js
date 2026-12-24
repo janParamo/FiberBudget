@@ -841,7 +841,7 @@
     } else if (clave.t === "c") {
       const ed = editable(c);
       if (ed) m.push(["Nueva carpeta", () => nuevaCarpeta(c.id)], ["Agregar marca de posición aquí", () => nuevo("marca", c.id, { centro: true })],
-        ["Agregar ruta", () => nuevo("ruta", c.id)], ["Agregar polígono", () => nuevo("poligono", c.id)], null,
+        ["Agregar ruta", () => nuevo("ruta", c.id)], null,          // no «Agregar polígono»: Jan no lo usa (paso 2); los polígonos guardados se siguen viendo y editando
         ["Agregar mufa", () => nuevo("mufa", c.id)], ["Agregar poste", () => nuevo("poste", c.id)], ["Agregar cliente", () => nuevo("cliente", c.id)],
         ["Agregar nodo / OLT", () => nuevo("nodo", c.id)], ["Agregar ODF", () => nuevo("odf", c.id)], ["Agregar cable", () => nuevo("cable", c.id)], null);
       m.push(["Encuadrar", () => encuadrar(c.id)]);

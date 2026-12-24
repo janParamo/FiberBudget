@@ -1,8 +1,7 @@
 /* Mis lugares y la barra de herramientas del mapa (visor v2, fase 3). Los colores y z-index son los de visor.css. */
 
 /* ---------------------------------------------------------------- barra de herramientas (arriba, bajo el buscador) */
-.barra-herramientas { display: flex; align-items: center; gap: 2px; flex: none; }        /* inside the bottom bar (tema.css gives it its look) */
-body.editando-red .barra-herramientas { display: none; }
+body.editando-red #herramientas .bh-dibujo { display: none; }        /* the network editor has its own tools (the column keeps Mano, Ruta a mano and Más) */
 .bh-boton { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: #3b4452; cursor: pointer; }
 .bh-boton:hover { background: var(--fondo-suave); }
 .bh-boton.activo { background: #e7f0ff; color: var(--primario); box-shadow: inset 0 0 0 1.5px var(--primario); }

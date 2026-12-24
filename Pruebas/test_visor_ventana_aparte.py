@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 import main  # noqa: F401  (before the fixtures: visor_api reads the environment on import)
-from arnes_pagina import crear_api_prueba, hay_edge, pagina_edge
+from arnes_pagina import crear_api_prueba, hay_edge, pagina_edge, se_cruzan
 
 
 # ---------------------------------------------------------------------------- Python
@@ -76,10 +76,10 @@ async def _aviso_con_ventana_angosta():
     async with pagina_edge(760, 600) as p:
         await p.esperar("window.visor && window.visor.mapa", 20)
         await p.evaluar("window.visor.mensaje('MF ARMANDO VAZQUES: no tiene diagrama Visio', 'error'); true")
-        cajas = await p.cajas(aviso="#mensaje", barra="#barra")
-        assert cajas["aviso"] and cajas["barra"], cajas
+        cajas = await p.cajas(aviso="#mensaje", barra="#herramientas", esquina="#esquina-mapa")
+        assert cajas["aviso"] and cajas["barra"] and cajas["esquina"], cajas
         assert cajas["aviso"]["w"] > 250, cajas                                                           # the whole text, not a squeezed corner
-        assert cajas["aviso"]["y"] + cajas["aviso"]["h"] <= cajas["barra"]["y"], cajas                    # above the bar, not under it
+        assert not se_cruzan(cajas["aviso"], cajas["barra"]) and not se_cruzan(cajas["aviso"], cajas["esquina"]), cajas    # nothing of the tools over it
         assert cajas["aviso"]["x"] >= 0 and cajas["aviso"]["x"] + cajas["aviso"]["w"] <= 760, cajas       # inside the window
         assert "no tiene diagrama Visio" in await p.evaluar("document.getElementById('mensaje').innerText")
         # nothing on top of it: the element at its centre is the notice itself (or its text)
@@ -122,7 +122,7 @@ async def _ventana_de_diagrama():
         assert await p.evaluar("window.visor.aparte") == "diagrama"
         assert await p.evaluar("document.getElementById('diagrama-titulo').textContent") == "MF ARMANDO VAZQUES"
         # only the diagram window is on screen: no map, no bar, no panels, no side menu, nothing to pop out again
-        cajas = await p.cajas(mapa="#mapa", barra="#barra", lugares="#lugares", menu="#menu-lateral", panel="#panel", cerrar="#diagrama-cerrar")
+        cajas = await p.cajas(mapa="#mapa", barra="#herramientas", lugares="#lugares", menu="#menu-lateral", panel="#panel", cerrar="#diagrama-cerrar")
         assert all(v is None for v in cajas.values()), cajas
         modal = (await p.cajas(m="#modal-diagrama"))["m"]
         assert modal["w"] == 1000 and modal["h"] == 700, modal                                           # it fills the window
@@ -142,7 +142,7 @@ async def _ventana_de_mufa():
         # the window asks the editor for mufa 7 once the module answers (this test API has no network module: it says so on screen)
         await p.esperar("document.getElementById('mensaje-texto').textContent.includes('módulo de redes no está disponible')", 15)
         await p.evaluar(stubs + "; true")
-        cajas = await p.cajas(mapa="#mapa", barra="#barra", lugares="#lugares", aparte="#mu-aparte", max="#mu-max")
+        cajas = await p.cajas(mapa="#mapa", barra="#herramientas", lugares="#lugares", aparte="#mu-aparte", max="#mu-max")
         assert all(v is None for v in cajas.values()), cajas                                             # nothing but the editor's window
         assert await p.evaluar("document.title") == "Mufa · MF UNO – Fiber Budget"
         # «Ver Visio original» from the editor's own window asks for the diagram in a window of its own (when the mufa has one)

@@ -1,5 +1,5 @@
 :root {
-  --barra-alto: 52px;
+  --barra-alto: 0px;          /* ya no hay franja de abajo: las herramientas son una columna sobre el mapa (paso 2) */
   --fondo: #ffffff;
   --fondo-suave: #f4f5f7;
   --borde: #d5d8de;
@@ -765,7 +765,7 @@ table.xl td.sin-calculo { color: #9a9a9a; text-align: center; }
   background: rgba(20, 24, 31, .85); color: #fff; font-size: 13px; pointer-events: none; }
 .aviso-captura[hidden] { display: none; }
 body.modo-captura #mapa { inset: 0; }
-body.modo-captura #barra, body.modo-captura .barra-herramientas, body.modo-captura .buscador, body.modo-captura #lugares, body.modo-captura #abrir-lugares,
+body.modo-captura #herramientas, body.modo-captura #esquina-mapa, body.modo-captura #panel-herramienta, body.modo-captura .buscador, body.modo-captura #lugares, body.modo-captura #abrir-lugares,
 body.modo-captura #panel, body.modo-captura #abrir-panel, body.modo-captura .menu-lateral, body.modo-captura .vista, body.modo-captura .leaflet-control-container,
 body.modo-captura .leyenda, body.modo-captura .leyenda-troncales, body.modo-captura .estado-red, body.modo-captura .medir-ayuda, body.modo-captura .ml-ayuda,
 body.modo-captura .ik-ventana, body.modo-captura .ml-dialogo, body.modo-captura .menu, body.modo-captura .modal, body.modo-captura .mensaje { display: none !important; }
@@ -773,8 +773,8 @@ body.modo-captura .ik-ventana, body.modo-captura .ml-dialogo, body.modo-captura 
 /* ---------------------------------------------------------------- ventana aparte (?ventana=diagrama | mufa)
    El diagrama Visio o el editor de una mufa en su propia ventana de Windows: solo se ve esa ventana, a todo el tamaño. */
 body.ventana-aparte #mapa, body.ventana-aparte #lugares, body.ventana-aparte #abrir-lugares, body.ventana-aparte #menu-lateral,
-body.ventana-aparte #buscador, body.ventana-aparte #panel, body.ventana-aparte #abrir-panel, body.ventana-aparte #barra,
-body.ventana-aparte .barra-herramientas, body.ventana-aparte .leaflet-control-container, body.ventana-aparte #medir-ayuda,
+body.ventana-aparte #buscador, body.ventana-aparte #panel, body.ventana-aparte #abrir-panel, body.ventana-aparte #herramientas,
+body.ventana-aparte #esquina-mapa, body.ventana-aparte #panel-herramienta, body.ventana-aparte .leaflet-control-container, body.ventana-aparte #medir-ayuda,
 body.ventana-aparte #diagrama-aparte, body.ventana-aparte #mu-aparte, body.ventana-aparte #mu-max { display: none !important; }
 body.ventana-aparte #modal-diagrama, body.ventana-aparte #modal-mufa { background: var(--fondo); padding: 0; }
 body.ventana-aparte #modal-diagrama .modal-caja, body.ventana-aparte #modal-mufa .mu-caja { border-radius: 0; box-shadow: none; max-width: none; }

@@ -36,7 +36,7 @@ async def _recorrido(mundo):
     api = _api(con, previa)
     async with pagina_edge(1366, 768, api=api) as p:
         await p.esperar("window.ImportarKmz && window.ImportarKmz.estado.listo", 20)
-        await p.clic_en('[data-bh="importar"]')
+        await p.herramienta("importar")
         await p.esperar("!document.getElementById('ik-ventana').hidden && document.querySelector('[data-ik=red_incorporar]')", 10)
         texto = await p.evaluar("document.getElementById('ik-cuerpo').innerText")
         assert "Incorporar a la red" in texto and "3 nuevo(s), 2 modificado(s) y 1 eliminado(s)" in texto and "1 cambio(s) hechos a mano" in texto and "red_nueva.kmz" in texto

@@ -58,7 +58,7 @@ async def _recorrido(mundo, tmp_path):
     kmz.write_bytes(b"PK\x03\x04" + b"x" * 5000)
     async with pagina_edge(1366, 768, api=api) as p:
         await p.esperar("window.ImportarKmz && window.ImportarKmz.estado.listo", 20)
-        await p.clic_en('[data-bh="importar"]')
+        await p.herramienta("importar")
         await p.esperar("!document.getElementById('ik-ventana').hidden && document.getElementById('ik-cuerpo').innerText.includes('KMZ vigente: RED.kmz')", 10)
         texto = await p.evaluar("document.getElementById('ik-cuerpo').innerText")
         assert "KMZ vigente: RED.kmz" in texto and "usan la base del presupuesto" in texto

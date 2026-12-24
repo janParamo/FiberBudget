@@ -26,7 +26,7 @@ DATOS = {
     "avisos": [], "ruta_fusion": [],
 }
 FLOTANTES = {"zoom": ".leaflet-control-zoom", "buscador": "#buscador", "panel": "#panel", "abrirPanel": "#abrir-panel",
-             "abrirLugares": "#abrir-lugares", "lugares": "#lugares", "barra": "#barra", "leyenda": ".leyenda:not(.leyenda-troncales)",
+             "abrirLugares": "#abrir-lugares", "lugares": "#lugares", "barra": "#herramientas", "esquina": "#esquina-mapa", "leyenda": ".leyenda:not(.leyenda-troncales)",
              "troncales": ".leyenda-troncales"}
 
 
@@ -67,9 +67,9 @@ async def _recorrido(ancho, alto):
         assert await p.evaluar("document.getElementById('panel').hidden && document.getElementById('abrir-panel').hidden")
         inicio = await _sin_solapes(p, "inicio")
         assert inicio["panel"] is None
-        # --- zoom at the bottom right, inside the map, above the bottom bar
+        # --- zoom at the bottom right, inside the map, under the tools' column (paso 2: no bottom bar)
         z = inicio["zoom"]
-        assert z["x"] > ancho / 2 and z["y"] > alto / 2 and z["y"] + z["h"] <= inicio["barra"]["y"], z
+        assert z["x"] > ancho / 2 and z["y"] > alto / 2 and z["y"] >= inicio["barra"]["y"] + inicio["barra"]["h"] and z["y"] + z["h"] <= alto, z
         # --- collapsed Lugares: its tab is free (it was under the zoom control)
         await p.evaluar("document.getElementById('lg-plegar').click()")
         plegado = await _sin_solapes(p, "Lugares plegado")
@@ -105,7 +105,7 @@ async def _recorrido(ancho, alto):
         assert contraido["abrirPanel"]
         await p.evaluar("document.getElementById('abrir-panel').click()")
         # --- clear: nothing to show, so the panel and its tab go away and the route layers are disabled again
-        await p.evaluar("document.getElementById('limpiar').click()")
+        await p.herramienta("limpiar")                                                              # «Más» › Quitar ruta
         assert await p.evaluar("document.getElementById('panel').hidden && document.getElementById('abrir-panel').hidden")
         assert await p.evaluar("document.querySelectorAll('#lg-filas .capa-visor.vacia').length") == 10      # with «Etiqueta del cliente»
         assert await p.errores() == []

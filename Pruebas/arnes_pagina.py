@@ -186,6 +186,23 @@ class Pagina:
         assert c["x"], f"{selector} no está visible"
         await self.clic(c["x"]["x"] + c["x"]["w"] / 2 + dx, c["x"]["y"] + c["x"]["h"] / 2 + dy, boton, n)
 
+    async def herramienta(self, bh):
+        """Takes a tool of the map's column (mapa/barra_herramientas.js) as a person would: opens its menu («Dibujar», «Más») or the chips of
+        «Agregar a la red» first, then clicks it."""
+        donde = await self.evaluar("(() => { const b = document.querySelector('#herramientas [data-bh=\"%s\"]'); if (!b) return null;"
+                                   " const m = b.closest('.bh-menu'); return m ? m.id : 'columna'; })()" % bh)
+        assert donde, f"no hay herramienta {bh}"
+        if donde == "bh-menu-red":
+            await self.clic_en('#barra-herramientas > [data-bh="red"]')
+            await self.esperar("document.querySelector('#panel-herramienta [data-chip=\"%s\"]')" % bh, 5)
+            await self.clic_en(f'#panel-herramienta [data-chip="{bh}"]')
+        elif donde != "columna":
+            await self.clic_en(f'#barra-herramientas > [data-bh="{donde[len("bh-menu-"):]}"]')
+            await self.esperar(f"document.querySelector('#{donde}:not([hidden])')", 5)
+            await self.clic_en(f'#{donde} [data-bh="{bh}"]')
+        else:
+            await self.clic_en(f'#barra-herramientas > [data-bh="{bh}"]')
+
     async def subir_archivo(self, selector, ruta):
         """Puts a file in an <input type=file> (as if the user picked it)."""
         doc = await self.enviar("DOM.getDocument", depth=0)

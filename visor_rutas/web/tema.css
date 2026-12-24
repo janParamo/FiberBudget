@@ -119,7 +119,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 /* ---------------------------------------------------------------- barra inferior: un solo botón primario y el resto discretos */
 /* Oscura, del mismo tono que el menú lateral (forman una «L» que enmarca el mapa). De izquierda a derecha: las herramientas del mapa (íconos), las acciones
    de la ruta, las de medir y limpiar, y el estado del servidor. Ya no tiene el campo de coordenada: la ruta se genera desde el pincho. */
-:root { --barra-alto: 56px; --dock-texto: #c4cddd; --dock-tenue: #8a95aa; --dock-linea: rgba(255, 255, 255, .09); --dock-hover: rgba(255, 255, 255, .09); --dock-acento: #8fb4ff; }
+:root { --barra-alto: 0px; --dock-texto: #c4cddd; --dock-tenue: #8a95aa; --dock-linea: rgba(255, 255, 255, .09); --dock-hover: rgba(255, 255, 255, .09); --dock-acento: #8fb4ff; }
 .barra { padding: 0 var(--e3); gap: var(--e3); border-top: 1px solid #0d111a; color: var(--dock-texto);
          background: linear-gradient(180deg, #1c2334 0%, var(--menu-fondo) 55%, #131826 100%); box-shadow: 0 -8px 24px rgba(10, 14, 24, .22), inset 0 1px 0 rgba(255, 255, 255, .06); }
 .barra-herramientas, .barra-grupo { display: flex; align-items: center; gap: 2px; flex: none; padding: 3px; border: 1px solid var(--dock-linea); border-radius: 12px;
@@ -141,14 +141,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 .barra #medir:not(.activo) { display: none; }                 /* measuring starts with the ruler of the tools; this one only ends it */
 .barra .campo { position: relative; }
 .barra .historial { bottom: 46px; left: auto; right: 0; width: 240px; border-radius: var(--radio-md); color: var(--texto); }
-.barra .estado-modo { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--dock-linea);
-                      background: rgba(255, 255, 255, .05); color: var(--dock-texto); }
-.barra .estado-modo::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, .18); }
-.barra .estado-modo:hover { background: var(--dock-hover); color: #fff; }
-.barra .estado-modo.remoto { background: rgba(255, 255, 255, .05); border-color: var(--dock-linea); color: var(--dock-texto); }
-.barra .estado-modo.error { background: rgba(239, 68, 68, .16); border-color: rgba(239, 68, 68, .5); color: #ffb4ab; }
-.barra .estado-modo.error::before { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .2); }
-.barra .estado-modo:empty { display: none; }
+.esquina-mapa .estado-modo::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #5fe0a0; box-shadow: 0 0 0 3px rgba(95, 224, 160, .18); }
+.esquina-mapa .estado-modo.error { background: rgba(255, 138, 138, .16); border-color: rgba(255, 138, 138, .5); color: #ffb4ab; }
+.esquina-mapa .estado-modo.error::before { background: #ff8a8a; box-shadow: 0 0 0 3px rgba(255, 138, 138, .2); }
+.esquina-mapa .estado-modo:empty { display: none; }
 @media (max-width: 1500px) { .barra .barra-grupo .btn:not(.activo) span { display: none; } .barra .barra-grupo .btn { padding: 0 9px; } }       /* narrow window: only the icons (the title says what each does) */
 @media (max-width: 1100px) { .barra { gap: var(--e2); padding: 0 var(--e2); } .barra .bh-boton { width: 31px; } .barra .estado-modo { max-width: 150px; } }
 .mensaje { border-radius: var(--radio-md); box-shadow: var(--sombra); }
@@ -246,7 +242,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 }
 
 /* guest: el mapa, las rutas y los presupuestos; sin herramientas de dibujo ni edición */
-body.es-guest .barra-herramientas { display: none; }
+body.es-guest #herramientas .bh-dibujo { display: none; }            /* a guest does not draw (Mano, Ruta a mano and Más stay) */
 
 /* el botón de postes: rojo mientras los postes están ocultos (para que se note que falta algo en el mapa) */
 .barra .bh-boton.apagado { background: rgba(239, 68, 68, .2); color: #ff9d94; box-shadow: inset 0 0 0 1.5px rgba(239, 68, 68, .7); }
@@ -254,6 +250,56 @@ body.es-guest .barra-herramientas { display: none; }
 /* Mis lugares › ruta de un presupuesto: la casilla de «volver a generar el presupuesto» */
 .ml-d-rehacer { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--primario-suave, rgba(37, 99, 235, .1)); font-size: 12.5px; line-height: 1.35; cursor: pointer; }
 .ml-d-rehacer input { margin-top: 2px; }
+
+/* ---------------------------------------------------------------- herramientas del mapa (paso 2 de la mejora visual; maquetas en docs/superpowers/specs/maquetas-visor/)
+   Columna de vidrio junto al borde derecho del mapa («C»), sus menús a la izquierda, el panel de la herramienta en uso abajo al centro («2») y los chips de la
+   esquina. Son iguales en los dos temas (vidrio azul marino de las pantallas de entrada). */
+.columna-herramientas { position: absolute; z-index: var(--z-barra); top: 50%; right: calc(var(--ocupado-derecha, 0px) + 12px); transform: translateY(-50%); }
+.barra-herramientas { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; color: var(--fb-texto);
+                      background: var(--fb-vidrio); border: 1px solid var(--fb-borde); box-shadow: var(--fb-sombra); backdrop-filter: blur(10px); }
+.barra-herramientas .bh-boton { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 11px;
+                                background: transparent; color: #c9d7f5; cursor: pointer; transition: background-color .12s, color .12s, transform .12s; }
+.barra-herramientas .bh-boton:hover { background: rgba(160, 190, 255, .12); color: #fff; }
+.barra-herramientas .bh-boton:active { transform: scale(.94); }
+.barra-herramientas .bh-boton.activo, .barra-herramientas .bh-boton[aria-expanded="true"] { color: var(--fb-celeste); background: rgba(25, 181, 255, .14); box-shadow: inset 0 0 0 1.5px rgba(25, 181, 255, .55); }
+.barra-herramientas .bh-flecha { position: absolute; left: 3px; bottom: 3px; border-top: 3px solid transparent; border-bottom: 3px solid transparent; border-right: 3px solid #7f93c0; }
+.barra-herramientas .bh-sep { width: 20px; height: 1px; margin: 4px auto; background: rgba(160, 190, 255, .18); }
+.bh-menu { position: absolute; right: calc(100% + 8px); min-width: 196px; padding: 6px; border-radius: 12px; color: var(--fb-texto);
+           background: var(--fb-vidrio); border: 1px solid var(--fb-borde); box-shadow: var(--fb-sombra); backdrop-filter: blur(10px); }
+.bh-menu[hidden], #bh-menu-red { display: none; }
+.bh-menu .bh-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent;
+                    color: #c9d7f5; font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
+.bh-menu .bh-item:hover, .bh-menu .bh-item.activo { background: rgba(25, 181, 255, .12); color: #fff; }
+.bh-menu .bh-item[aria-disabled="true"] { color: #5d6f99; cursor: default; background: none; }
+.bh-menu .bh-item.apagado { color: #ff8a8a; }
+.columna-herramientas .historial.junto-columna { position: absolute; top: 0; right: calc(100% + 8px); bottom: auto; left: auto; width: 240px; color: var(--texto); border-radius: var(--radio-md); }
+.panel-herramienta { position: absolute; z-index: var(--z-barra); bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+                     left: calc(var(--ocupado-izquierda, 0px) + (100vw - var(--ocupado-izquierda, 0px) - var(--ocupado-derecha, 0px)) / 2); transform: translateX(-50%); }
+.panel-herramienta[hidden] { display: none; }
+.panel-herramienta .ph-caja { display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 14px; white-space: nowrap; pointer-events: auto; color: var(--fb-texto);
+                              background: var(--fb-vidrio); border: 1px solid var(--fb-borde); box-shadow: var(--fb-sombra); backdrop-filter: blur(10px); }
+.panel-herramienta .ph-total { font-size: 19px; font-weight: 700; color: var(--fb-celeste); font-variant-numeric: tabular-nums; }
+.panel-herramienta .ph-final { color: var(--fb-suave); font-size: 13px; font-variant-numeric: tabular-nums; }
+.panel-herramienta .ph-final[hidden] { display: none; }
+.panel-herramienta .ph-acciones { display: flex; gap: 2px; }
+.panel-herramienta .ph-accion { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #c9d7f5; cursor: pointer; }
+.panel-herramienta .ph-accion:hover { background: rgba(160, 190, 255, .12); color: #fff; }
+.panel-herramienta .ph-accion[aria-disabled="true"] { color: #5d6f99; cursor: default; background: none; }
+.panel-herramienta .ph-chips { display: flex; gap: 4px; }
+.panel-herramienta .ph-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 0; border-radius: 10px; background: transparent; color: #c9d7f5; font: inherit; font-size: 12.5px; cursor: pointer; }
+.panel-herramienta .ph-chip i { width: 9px; height: 9px; border-radius: 50%; }
+.panel-herramienta .ph-chip:hover { background: rgba(160, 190, 255, .12); }
+.panel-herramienta .ph-chip.activo { background: rgba(25, 181, 255, .14); color: #fff; box-shadow: inset 0 0 0 1.5px rgba(25, 181, 255, .5); }
+.panel-herramienta .ph-ayuda { padding: 5px 13px; border-radius: 999px; font-size: 12px; color: #c9d7f5; white-space: nowrap; background: rgba(8, 20, 54, .78); }
+.esquina-mapa { position: absolute; z-index: var(--z-barra); bottom: 24px; right: calc(var(--ocupado-derecha, 0px) + 12px); display: flex; gap: 6px; }
+.esquina-mapa > button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 10px; font: inherit; font-size: 11.5px; cursor: pointer;
+                         color: var(--fb-suave); background: var(--fb-vidrio); border: 1px solid var(--fb-borde); box-shadow: var(--fb-sombra); backdrop-filter: blur(10px); }
+.esquina-mapa > button:hover { color: #fff; }
+.esquina-mapa kbd { font: inherit; font-size: 10.5px; padding: 0 5px; border: 1px solid rgba(160, 190, 255, .3); border-radius: 5px; background: none; color: inherit; box-shadow: none; }
+.leaflet-bottom.leaflet-right .leaflet-control-zoom { margin-bottom: 62px; }
+body.tema-oscuro .leaflet-bar, .leaflet-control-zoom.leaflet-bar { border: 1px solid var(--fb-borde) !important; border-radius: 12px; overflow: hidden; box-shadow: var(--fb-sombra); }
+.leaflet-control-zoom.leaflet-bar a { width: 40px; height: 34px; line-height: 34px; background: var(--fb-vidrio); color: #c9d7f5; border-bottom-color: var(--fb-borde); backdrop-filter: blur(10px); }
+.leaflet-control-zoom.leaflet-bar a:hover { background: rgba(16, 33, 74, .92); color: #fff; }
 
 /* <tema-oscuro> */
 /* ---------------------------------------------------------------- tema oscuro (body.tema-oscuro; el claro es no tenerla: Configuración > Apariencia, tema.js)
