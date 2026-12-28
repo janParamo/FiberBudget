@@ -57,7 +57,7 @@ async def _recorrido():
         assert cabecera == ["Ticket ID", "Prioridad", "Organización", "Estado · Abierto ▾", "Asunto", "Última actividad ▾", "Último en responder", "Respuestas", "Dueño"]
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"]').classList.contains('vencido')") is False
         assert await p.evaluar("document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.prioridad').classList.contains('nivel')") is True
-        assert await p.evaluar("getComputedStyle(document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.estado')).backgroundColor") == "rgba(250, 204, 21, 0.12)"      # the soft yellow of the dark theme, the default one (tema.css: --aviso-fondo)
+        assert await p.evaluar("getComputedStyle(document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.estado')).backgroundColor") == "rgba(242, 217, 139, 0.12)"      # the soft yellow of the dark theme (paso 2: from --aviso-texto #f2d98b), the default one (tema.css: --aviso-fondo)
         await p.evaluar("window.Tema.elegir('claro'); true")                                           # Configuración > Apariencia: the light theme
         assert await p.evaluar("getComputedStyle(document.querySelector('#tk-lista [data-ticket=\"DTF-377-48662\"] td.estado')).backgroundColor") == "rgb(255, 244, 204)"      # ...and the one of the light theme
         await p.evaluar("window.Tema.elegir('oscuro'); true")

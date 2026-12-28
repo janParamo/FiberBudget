@@ -26,11 +26,11 @@ async def _recorrido(mundo_):
         assert not any("|" in t and "MF Dos" in t for t in nombres)                            # no more «cable | origin | destination | hilos»
         assert await p.evaluar("window.EditorMufa._st.capa.find('Path').length") >= 2          # the sign of the mufa on each head
         fondo = lambda: p.evaluar("getComputedStyle(document.getElementById('mu-lienzo')).backgroundColor")
-        for tema, esperado in (("claro", "rgb(255, 255, 255)"), ("oscuro", "rgb(0, 43, 54)")):
+        for tema, esperado in (("claro", "rgb(255, 255, 255)"), ("oscuro", "rgb(7, 19, 48)")):
             await p.evaluar("(() => { document.body.classList.toggle('tema-oscuro', %s); document.dispatchEvent(new CustomEvent('tema-cambiado')); return true; })()" % ("true" if tema == "oscuro" else "false"))
             assert await fondo() == esperado
             marco = await p.evaluar("window.EditorMufa._st.capa.find('.marco')[0].fill()")
-            assert marco == ("#073642" if tema == "oscuro" else "#ffffff")
+            assert marco == ("#0f2250" if tema == "oscuro" else "#ffffff")
             if os.environ.get("CAPTURAS"):
                 await p.captura(os.path.join(tempfile.gettempdir(), f"cabecera_{tema}.png"))
         assert await p.errores() == []
