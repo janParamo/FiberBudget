@@ -2,8 +2,8 @@
 
 Imagen satelital (las teselas Esri de mapa_ruta.py), sin leyenda ni títulos: toda la red del KMZ que cae en la imagen en azul y sus puntos en blanco (como está), y
 encima la ruta de fusión del cliente coloreando las mismas líneas del KMZ (lo que no está en el KMZ no se dibuja): en rojo de la casa al corte
-(sin servicio) y en verde del corte al nodo (sigue activa); un cuadro amarillo con cuatro
-rayitas (una mira) alrededor del posible corte y su coordenada; las mufas por donde pasa el cliente van como marcador rosado con su nombre (los puntos blancos son solo los postes) («Corte: …») escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
+(sin servicio) y en verde del corte al nodo (sigue activa); una mira amarilla (círculo
+con cruz, 𖦏) alrededor del posible corte y su coordenada; las mufas por donde pasa el cliente van como marcador rosado con su nombre (los puntos blancos son solo los postes) («Corte: …») escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
 separados, lo justo para ver los dos. Si las teselas no bajan devuelve None: el resultado se muestra igual, sin imagen.
 """
 import io
@@ -111,18 +111,18 @@ def a_pixel(p: LatLon, zoom: int, xc: float, yc: float) -> tuple[float, float]:
 
 
 def _mira(draw: ImageDraw.ImageDraw, x: float, y: float, medio: float) -> None:
-    """A sight like the crews' example: the yellow square with a cross through its middle that comes out
-    the same length on all four sides, everything with a dark edge so it does not blend into the route."""
+    """The sight Jan chose (𖦏): a yellow ring with a cross through its middle whose arms come out the same
+    length on all four sides, with a dark edge so it does not blend into the route. Drawn, not written:
+    the servers have no font with that symbol."""
     raya = max(14.0, medio * 0.45)
     alto = medio + raya
     cruz = (((x, y - alto), (x, y + alto)), ((x - alto, y), (x + alto, y)))
-    caja = (x - medio, y - medio, x + medio, y + medio)
     borde = ANCHO_CUADRO + 4
     for a, b in cruz:                                                  # the dark edge first, a bit longer and wider
         draw.line((a[0] - (2 if a[0] != b[0] else 0), a[1] - (2 if a[1] != b[1] else 0),
                    b[0] + (2 if a[0] != b[0] else 0), b[1] + (2 if a[1] != b[1] else 0)), fill=HALO, width=borde)
-    draw.rectangle((caja[0] - 2, caja[1] - 2, caja[2] + 2, caja[3] + 2), outline=HALO, width=borde)
-    draw.rectangle(caja, outline=AMARILLO, width=ANCHO_CUADRO)
+    draw.ellipse((x - medio - 2, y - medio - 2, x + medio + 2, y + medio + 2), outline=HALO, width=borde)
+    draw.ellipse((x - medio, y - medio, x + medio, y + medio), outline=AMARILLO, width=ANCHO_CUADRO)
     for a, b in cruz:
         draw.line((*a, *b), fill=AMARILLO, width=ANCHO_CUADRO)
 
