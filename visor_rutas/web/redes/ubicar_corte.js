@@ -63,7 +63,7 @@
   }
 
   function pintarOpciones(r) {
-    estado(`${r.cliente.codigo} está en ${r.opciones.length} lugares del esquema: elija por cuál va la fibra medida`);
+    estado(`No se pudo decidir solo: ${r.cliente.codigo} sale de ${r.opciones.length} lugares del esquema igual de cercanos. Elija por cuál va la fibra medida`);
     $("uc-opciones").innerHTML = r.opciones.map((o) => `<button type="button" class="btn uc-opcion" data-uc-ubicacion="${o.id}">${esc(o.texto)}</button>`).join("");
     $("uc-opciones").hidden = false;
   }
@@ -83,6 +83,8 @@
     $("uc-descargar").href = r.imagen || "#";
     $("uc-descargar").setAttribute("download", nombreArchivo(r));
     $("uc-coordenada").textContent = r.corte.texto;
+    $("uc-eleccion").textContent = (r.cliente && r.cliente.eleccion) || "";
+    $("uc-eleccion").hidden = !$("uc-eleccion").textContent;
     $("uc-avisos").innerHTML = (r.avisos || []).map((a) => `<li>${esc(a)}</li>`).join("");
     $("uc-avisos").hidden = !(r.avisos || []).length;
 

@@ -916,3 +916,5 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .uc-guardado-nota { margin: 10px 0 0; }
 .uc-guardado-nota[hidden] { display: none; }
 #uc-guardados-buscar { min-width: 320px; }
+.uc-eleccion { margin: 6px 0 0; }
+.uc-eleccion[hidden] { display: none; }

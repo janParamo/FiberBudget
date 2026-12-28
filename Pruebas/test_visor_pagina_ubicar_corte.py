@@ -13,7 +13,8 @@ PUNTAS = ["Desde el cliente (hacia el nodo)", "Desde el splitter del cliente, ha
           "Desde el splitter del cliente, hacia la alimentación", "Desde el nodo (hacia el cliente)"]
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 RESULTADO = {
-    "ok": True, "cliente": {"codigo": "C12345", "nombre": "Casa Pérez", "lugar": "MF Cli · Distribución H3"},
+    "ok": True, "cliente": {"codigo": "C12345", "nombre": "Casa Pérez", "lugar": "MF Cli · Distribución H3",
+                                     "eleccion": "Elegido por la zona y la mufa más cercana: MF Cli a 10 m"},
     "tramos": [{"tipo": "cable", "cable": {"id": 1, "nombre": "Distribución"}, "hilo": 3, "desde": "MF Cli", "hasta": "MF Spl", "fuente": "kmz", "longitud_m": 108.9, "puntos": []},
                {"tipo": "cable", "cable": {"id": 2, "nombre": "Alimentación"}, "hilo": 1, "desde": "MF Spl", "hasta": "Nodo Jalapa", "fuente": "a_mano", "longitud_m": 108.9, "puntos": []}],
     "splitters": [{"mufa": "MF Spl", "nombre": "SPL 1/8", "salida": 3, "despues_de_tramo": 1}], "splitter_indice": 1, "fin": "nodo",
@@ -93,6 +94,7 @@ def test_the_result_shows_the_picture_the_coordinate_and_the_detail(con_redes):
             for texto in ("Distribución H3", "Alimentación H1", "SPL 1/8 salida 3", "41,1 m de MF Spl", "Poste 14", "Ruta de fusión",
                           "ingresar la acometida del cliente. H1 del cliente fusionarlo con H3 hacia MF Spl"):
                 assert texto in detalle, texto
+            assert "Elegido por la zona y la mufa más cercana: MF Cli a 10 m" in await p.evaluar("document.getElementById('uc-eleccion').textContent")
             assert "Recorrido" not in detalle                                       # the fusion route, as in the zone schema, instead of the list of tramos
             assert "Sin trazo del KMZ" in await p.evaluar("document.getElementById('uc-avisos').textContent")
             assert await p.errores() == []
@@ -109,6 +111,7 @@ def test_several_places_ask_which_one(con_redes):
             await p.evaluar("document.getElementById('uc-cliente').value = 'C12345'; document.getElementById('uc-metros1').value = '150';"
                             "document.getElementById('uc-form').requestSubmit(); true")
             await p.esperar("document.querySelectorAll('#uc-opciones [data-uc-ubicacion]').length === 2", 10)
+            assert "No se pudo decidir solo" in await p.evaluar("document.getElementById('uc-estado').textContent")
             await p.evaluar("document.querySelector('#uc-opciones [data-uc-ubicacion=\"2\"]').click(); true")
             await p.esperar("!document.getElementById('uc-resultado').hidden", 10)
             assert await p.evaluar("window.__pedidos.filter(x => x.metodo === 'ubicar_corte').map(x => x.args.ubicacion || null)") == [None, 2]
