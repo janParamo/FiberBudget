@@ -16,7 +16,7 @@ from pathlib import Path
 import main  # noqa: F401  (loads visor_api before the fixtures change the environment, as in the whole suite)
 import pytest
 
-from arnes_pagina import Pagina, hay_edge, ruta_edge
+from arnes_pagina import SIN_INTERNET, Pagina, hay_edge, ruta_edge
 from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
 from test_campo import _servicio, jpeg, usuarios  # noqa: F401
 from test_visor_api import JAN, entorno  # noqa: F401  (fixture of the /visor/* API)
@@ -107,7 +107,7 @@ def servidor_real(app):
 async def telefono(puerto, precision=5.0, cdp=9341, ua=None):
     """Headless Edge sized like a phone, on /campo, with the GPS at (LAT, LON) with the accuracy given."""
     perfil = tempfile.mkdtemp(prefix="edge_campo_")
-    proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={cdp}", f"--window-size={ANCHO},{ALTO}", f"--user-data-dir={perfil}",
+    proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={cdp}", f"--window-size={ANCHO},{ALTO}", f"--user-data-dir={perfil}", *SIN_INTERNET,
                                 "--no-first-run", "--disable-gpu", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(60):

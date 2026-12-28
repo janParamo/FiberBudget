@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import main  # noqa: F401  (first: it loads the application in the order it needs)
-from arnes_pagina import Pagina, hay_edge, ruta_edge
+from arnes_pagina import SIN_INTERNET, Pagina, hay_edge, ruta_edge
 from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
 from test_api_web import CLAVE
 from test_campo_pwa import servidor_real, websockets
@@ -31,7 +31,7 @@ CDP = 9355
 @contextlib.asynccontextmanager
 async def navegador(ancho=1366, alto=900):
     perfil = tempfile.mkdtemp(prefix="edge_web_")
-    proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={CDP}", f"--window-size={ancho},{alto}", f"--user-data-dir={perfil}",
+    proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={CDP}", f"--window-size={ancho},{alto}", f"--user-data-dir={perfil}", *SIN_INTERNET,
                                 "--no-first-run", "--disable-gpu", "--hide-scrollbars", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(60):
