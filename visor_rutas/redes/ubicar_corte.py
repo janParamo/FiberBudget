@@ -196,12 +196,14 @@ POSTE_CERCANO_M = 50.0
 
 
 def metraje(valor: Any) -> float:
-    """The metres of a trace as typed: «1234», «1234,5», «1.234,5», «1,234.5», «87 m». Zero, negative or not a number: DatosInvalidos."""
+    """The metres of a trace as typed: «1234», «1234,5», «1.234» (= 1234), «1.234,5», «1,234.5», «150.5», «87 m». Zero, negative or not a number: DatosInvalidos."""
     texto = re.sub(r"[^\d,.\-]", "", str(valor if valor is not None else "")).strip()
     if "," in texto and "." in texto:
         texto = texto.replace(".", "").replace(",", ".") if texto.rfind(",") > texto.rfind(".") else texto.replace(",", "")
     elif "," in texto:
         texto = texto.replace(",", ".")
+    elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", texto):                # «1.234» / «12.500»: the technicians' thousands separator, not a decimal
+        texto = texto.replace(".", "")
     try:
         metros = float(texto)
     except ValueError:
