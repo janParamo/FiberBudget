@@ -962,6 +962,7 @@
       <h1>Ubicar corte</h1>
       <div class="uc-pestanas" role="tablist">
         <button type="button" class="uc-pestana activa" data-uc-pestana="corte" role="tab">Ubicar corte</button>
+        <button type="button" class="uc-pestana" data-uc-pestana="guardados" role="tab">Cortes guardados</button>
         <button type="button" class="uc-pestana" data-uc-pestana="registros" role="tab">Registros anteriores</button>
       </div>
     </header>
@@ -985,6 +986,7 @@
       </form>
       <div id="uc-estado" class="vp-estado vm-estado" role="status"></div>
       <div id="uc-opciones" class="uc-opciones" hidden></div>
+      <p id="uc-guardado-nota" class="nota uc-guardado-nota" hidden></p>
       <div id="uc-resultado" class="uc-resultado" hidden>
         <figure class="uc-captura"><img id="uc-imagen" alt="Captura del posible corte"></figure>
         <div class="uc-lado">
@@ -993,6 +995,7 @@
           <div class="uc-botones">
             <a id="uc-descargar" class="btn btn-chico" download="corte.png">Descargar PNG</a>
             <button id="uc-copiar-imagen" type="button" class="btn btn-chico">Copiar imagen</button>
+            <button id="uc-ver-mapa" type="button" class="btn btn-chico btn-primario" title="Dibuja la ruta del cliente en el mapa: verde donde debería haber servicio, rojo donde no">Ver en el mapa</button>
           </div>
           <ul id="uc-avisos" class="uc-avisos"></ul>
           <div id="uc-detalle" class="uc-detalle"></div>
@@ -1000,6 +1003,16 @@
       </div>
       <p class="vm-ayuda">El metraje de la traza se camina tal cual (sin descontar reservas) sobre la fibra del cliente: su hilo, el splitter del que depende y la alimentación
         hasta el nodo, según el esquema de zona y por el trazo de los cables en el KMZ.</p>
+    </div>
+    <div id="uc-panel-guardados" class="uc-panel vm-cuerpo" data-uc-panel="guardados" hidden>
+      <div class="uc-registros-cabecera">
+        <input id="uc-guardados-buscar" type="search" placeholder="Buscar por código o nombre del cliente" aria-label="Buscar cortes guardados">
+        <span id="uc-guardados-estado" class="estado"></span>
+      </div>
+      <table class="tabla uc-guardados">
+        <thead><tr><th>Fecha</th><th>Cliente</th><th>Traza</th><th>Coordenada del corte</th><th>Proyecto</th><th>Quién</th></tr></thead>
+        <tbody id="uc-guardados-filas"></tbody>
+      </table>
     </div>
     <div id="uc-panel-registros" class="uc-panel" data-uc-panel="registros" hidden>
       <div class="uc-registros-cabecera">
@@ -1666,7 +1679,7 @@
   <script src="redes/fusion_hilos.js"></script>
   <script src="redes/lienzo.js"></script>
   <script src="redes/problemas.js?v=2"></script>
-  <script src="redes/ubicar_corte.js?v=2"></script>
+  <script src="redes/ubicar_corte.js?v=5"></script>
   <script src="redes/pendientes.js"></script>
   <script src="redes/migracion.js"></script>
   <script src="redes/respaldos.js"></script>

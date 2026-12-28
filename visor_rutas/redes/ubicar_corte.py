@@ -185,8 +185,20 @@ def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, cas
             v = vivos.get(t["cable"]["id"]) if t["cable"] else None
             if t["fuente"] == "a_mano" and v and v["estado"] != "enlazado":
                 avisos.append(f"{t['cable']['nombre']}: {(v['motivo'] or 'sin camino en el KMZ').rstrip('.')}; se midió por el trazo a mano")
+    vistos: list[dict[str, Any]] = []                              # the mufas the fibre goes through, from the house to the node
+    def mufa_del_camino(e: dict[str, Any] | None) -> None:
+        if e and e.get("lat") is not None and all(v["id"] != e["id"] for v in vistos):
+            vistos.append({"id": e["id"], "nombre": e["nombre"], "lat": float(e["lat"]), "lon": float(e["lon"])})
+    if propio is not None:
+        c = propio["cable"]
+        mufa_del_camino(red.elemento(c["destino_id"] if c["origen_id"] == inicio["id"] else c["origen_id"]))
+    mufa_del_camino(inicio)
+    for p in pasos:
+        if p["tipo"] == "tramo":
+            mufa_del_camino(red.elemento(p["desde"]["id"]))
+            mufa_del_camino(red.elemento(p["hasta"]["id"]))
     return {"tramos": tramos, "splitter_indice": splitters[0]["despues_de_tramo"] if splitters else None, "splitters": splitters, "fin": fin,
-            "avisos": avisos}
+            "avisos": avisos, "mufas": vistos}
 
 
 # --------------------------------------------------------------------------- walking the metres of the trace
@@ -285,18 +297,57 @@ def _poste_cercano(kmz: Any, p: LatLon) -> dict[str, Any] | None:
 
 
 def red_en_imagen(kmz: Any, cuadros: list[dict[str, Any]]) -> tuple[list[list[LatLon]], list[LatLon]]:
-    """The KMZ network inside the picture, as it is (Jan): every line of red_lineas and every point of red_puntos."""
+    """The KMZ network inside the picture, as it is (Jan): every line of red_lineas, and the poles of red_puntos (a mufa as a white dot would look like
+    a pole: the mufas of the client's route are drawn apart, as pins)."""
     if kmz is None:
         return [], []
     import mapa_corte
     o, s, e, n = mapa_corte.caja(cuadros)
     try:
         lineas = enlace_kmz.lineas_en_caja(kmz, o, s, e, n)
-        filas = kmz.execute("SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM red_puntos WHERE geom IS NOT NULL "
+        filas = kmz.execute("SELECT categoria, ST_Y(geom) AS lat, ST_X(geom) AS lon FROM red_puntos WHERE geom IS NOT NULL "
                             "AND geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326) LIMIT 5000", (o, s, e, n)).fetchall()
     except Exception:                                                # noqa: BLE001 - a picture without the rest of the network is still useful
         return [], []
-    return lineas, [(float(f["lat"]), float(f["lon"])) for f in filas]
+    return lineas, [(float(f["lat"]), float(f["lon"])) for f in filas if "poste" in str(f.get("categoria") or "").lower()]
+
+
+def _ruta_fusion(con: Any, actor: dict[str, Any], lugar: dict[str, Any]) -> dict[str, Any] | None:
+    """The client's fusion route, the same texts as «Ruta de fusión» of the zone schema (ruta_hilos): {"lineas", "fin", "avisos"}; None if it cannot be built."""
+    from visor_rutas.redes import ruta_hilos
+    try:
+        if lugar["tipo"] == "puerto":
+            r = ruta_hilos.ruta_cliente(con, actor, mufa_id=lugar["mufa_id"], splitter_id=lugar["splitter_id"], numero=lugar["numero"])
+        else:
+            r = ruta_hilos.ruta_cliente(con, actor, mufa_id=lugar["mufa_id"], hilo_id=lugar["hilo_id"])
+    except Exception:                                                # noqa: BLE001 - the cut is still located without it
+        return None
+    return {"lineas": list(r["plan"]["lineas"]), "fin": r["fin"], "avisos": list(r.get("avisos") or [])}
+
+
+def _mufas_en_kmz(con: Any, kmz: Any, mufas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The mufas of the route where the KMZ has them (a point with the same name), else at their own coordinate."""
+    if kmz is None or not mufas:
+        return [{k: m[k] for k in ("nombre", "lat", "lon")} for m in mufas]
+    try:
+        en_kmz = lienzo.coincidencias_kmz(mufas, kmz, lienzo._cambios_puntos(con))
+    except Exception:                                                # noqa: BLE001 - their own coordinate is good enough
+        en_kmz = {}
+    return [{"nombre": m["nombre"], "lat": (en_kmz.get(m["id"]) or m)["lat"], "lon": (en_kmz.get(m["id"]) or m)["lon"]} for m in mufas]
+
+
+def _ruta_para_mapa(kmz: Any, recorrido: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon]) -> dict[str, list[list[LatLon]]]:
+    """The client's route for the visor map, split at the cut and coloured over the same KMZ lines as the picture (without the KMZ: as walked)."""
+    import mapa_corte
+    lineas: list[list[LatLon]] = []
+    if kmz is not None and recorrido:
+        try:
+            lineas = enlace_kmz.lineas_en_caja(kmz, *enlace_kmz._caja(recorrido, 30.0))
+        except Exception:                                            # noqa: BLE001
+            lineas = []
+    if not lineas:
+        return {"sin_servicio": [sin_servicio] if len(sin_servicio) > 1 else [], "con_servicio": [con_servicio] if len(con_servicio) > 1 else []}
+    return {"sin_servicio": mapa_corte.sobre_red(sin_servicio, lineas), "con_servicio": mapa_corte.sobre_red(con_servicio, lineas)}
 
 
 def partir(tramos: list[dict[str, Any]], indice: int, corte: LatLon) -> tuple[list[LatLon], list[LatLon]]:
@@ -463,16 +514,21 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
         recorrido_puntos = [p for t in rec["tramos"] for p in t["puntos"]]
         sin_servicio, con_servicio = partir(rec["tramos"], puntos[0]["tramo"], (corte["lat"], corte["lon"]))
         red_lineas, red_puntos = red_en_imagen(kmz, corte["cuadros"])
+        mufas = _mufas_en_kmz(con, kmz, rec["mufas"])
+        ruta_mapa = _ruta_para_mapa(kmz, recorrido_puntos, sin_servicio, con_servicio)
         resultado = {"cliente": {"codigo": codigo, "nombre": (cliente or {}).get("nombre") or "", "lugar": lugar["texto"]},
                      "tramos": rec["tramos"], "splitters": rec["splitters"], "splitter_indice": rec["splitter_indice"], "fin": rec["fin"],
                      "puntos": puntos, "corte": {**corte, "texto": _texto((corte["lat"], corte["lon"]))}, "coinciden": coinciden,
-                     "suma_vs_recorrido": suma, "poste_cercano": poste, "avisos": avisos, "recorrido": recorrido_puntos}
+                     "suma_vs_recorrido": suma, "poste_cercano": poste, "avisos": avisos, "recorrido": recorrido_puntos,
+                     "mufas": mufas, "ruta_mapa": ruta_mapa, "ruta_fusion": _ruta_fusion(con, actor, lugar)}
     finally:
         if cerrar and kmz is not None:
             kmz.close()
-    resultado["imagen"] = _imagen(resultado, red_lineas, red_puntos, sin_servicio, con_servicio)
-    if resultado["imagen"] is None:
+    png = _imagen(resultado, red_lineas, red_puntos, sin_servicio, con_servicio, mufas)
+    resultado["imagen"] = _data_url(png)
+    if png is None:
         resultado["avisos"].append("Sin captura: no se pudo bajar la imagen satelital (copie la coordenada)")
+    resultado["corte_id"] = _guardar(con, actor, lugar, limpias, resultado, png)
     con.execute("INSERT INTO redes.auditoria (usuario_id, usuario, accion, detalle) VALUES (%s, %s, 'ubicar_corte', %s)",
                 (actor.get("id"), actor.get("nombre"), json.dumps({"cliente": codigo, "trazas": limpias, "corte": resultado["corte"]["texto"]})))
     return resultado
@@ -482,10 +538,56 @@ def red_elemento(con: Any, elemento_id: int) -> dict[str, Any]:
     return trazado._Red(con).elemento(int(elemento_id))
 
 
-def _imagen(r: dict[str, Any], red_lineas: list[list[LatLon]], red_puntos: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon]) -> str | None:
-    """The picture for the crews as a data URL (None when the satellite tiles cannot be downloaded)."""
+def _data_url(png: bytes | None) -> str | None:
     import base64
-
-    import mapa_corte
-    png = mapa_corte.generar(red=red_lineas, puntos=red_puntos, sin_servicio=sin_servicio, con_servicio=con_servicio, cuadros=r["corte"]["cuadros"])
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii") if png else None
+
+
+def _guardar(con: Any, actor: dict[str, Any], lugar: dict[str, Any], trazas: list[dict[str, Any]], resultado: dict[str, Any], png: bytes | None) -> int:
+    """Every located cut is kept (Jan: to look at it again): the whole answer without the picture, and the picture apart."""
+    from psycopg.types.json import Jsonb
+    datos = json.loads(json.dumps({k: v for k, v in resultado.items() if k not in ("imagen", "corte_id")}))
+    fila = con.execute(
+        "INSERT INTO redes.cortes (proyecto_id, codigo_cliente, nombre_cliente, trazas, lat, lon, coordenada, resultado, imagen, creado_por) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        (int(lugar["proyecto_id"]), resultado["cliente"]["codigo"], resultado["cliente"].get("nombre") or None, Jsonb(trazas), resultado["corte"]["lat"],
+         resultado["corte"]["lon"], resultado["corte"]["texto"], Jsonb(datos), png, actor.get("id"))).fetchone()
+    return int(fila["id"])
+
+
+def cortes_guardados(con: Any, actor: dict[str, Any], *, texto: str | None = None, limite: int = 200) -> dict[str, Any]:
+    """The saved cuts the actor can see (those of the projects they see), newest first; `texto` filters by the client's code or name."""
+    filtro, args = "c.borrado_en IS NULL", []
+    t = " ".join(str(texto or "").split())
+    if t:
+        filtro += " AND (c.codigo_cliente ILIKE %s OR c.nombre_cliente ILIKE %s)"
+        args += [f"%{t}%", f"%{t}%"]
+    filas = con.execute(
+        "SELECT c.id, c.proyecto_id, p.nombre AS proyecto, c.codigo_cliente, c.nombre_cliente, c.trazas, c.coordenada, c.lat, c.lon, c.creado_en, "
+        "u.nombre AS usuario FROM redes.cortes c JOIN redes.proyectos p ON p.id = c.proyecto_id LEFT JOIN redes.usuarios u ON u.id = c.creado_por "
+        f"WHERE {filtro} ORDER BY c.creado_en DESC, c.id DESC LIMIT %s", (*args, max(1, min(int(limite), 1000)))).fetchall()
+    vistos: dict[int, bool] = {}
+    cortes = []
+    for f in filas:
+        if f["proyecto_id"] not in vistos:
+            vistos[f["proyecto_id"]] = proyectos.puede_ver(con, actor, f["proyecto_id"])
+        if vistos[f["proyecto_id"]]:
+            cortes.append({**dict(f), "creado_en": f["creado_en"].isoformat()})
+    return {"cortes": cortes}
+
+
+def corte_guardado(con: Any, actor: dict[str, Any], *, id: int) -> dict[str, Any]:
+    """A saved cut as it was answered then (with its picture), plus {"guardado": {id, creado_en, usuario}}."""
+    f = con.execute("SELECT c.*, u.nombre AS usuario FROM redes.cortes c LEFT JOIN redes.usuarios u ON u.id = c.creado_por "
+                    "WHERE c.id = %s AND c.borrado_en IS NULL", (int(id),)).fetchone()
+    if f is None or not proyectos.puede_ver(con, actor, f["proyecto_id"]):
+        raise NoEncontrado("Ese corte no está guardado o no es de un proyecto que usted vea")
+    return {**f["resultado"], "imagen": _data_url(bytes(f["imagen"]) if f["imagen"] is not None else None), "corte_id": f["id"],
+            "guardado": {"id": f["id"], "creado_en": f["creado_en"].isoformat(), "usuario": f["usuario"]}}
+
+
+def _imagen(r: dict[str, Any], red_lineas: list[list[LatLon]], red_puntos: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon],
+            mufas: list[dict[str, Any]]) -> bytes | None:
+    """The picture for the crews (PNG), None when the satellite tiles cannot be downloaded."""
+    import mapa_corte
+    return mapa_corte.generar(red=red_lineas, puntos=red_puntos, sin_servicio=sin_servicio, con_servicio=con_servicio, cuadros=r["corte"]["cuadros"], mufas=mufas)

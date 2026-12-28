@@ -16,7 +16,6 @@
   };
   // the second trace looks at the same stretch from its other end
   const OPUESTAS = { cliente: ["splitter_cliente", "nodo"], splitter_cliente: ["cliente"], splitter_nodo: ["nodo"], nodo: ["cliente", "splitter_nodo"] };
-  const FUENTE = { kmz: "KMZ", a_mano: "a mano", recta: "línea recta" };
   const st = { conectado: false, pestana: "corte", ultimo: null, resultado: null };
   const estado = (t, tipo) => Redes.estadoEn($("uc-estado"), t, tipo);
   const m = (n) => String(Math.round(Number(n) * 10) / 10).replace(".", ",");
@@ -36,6 +35,7 @@
     document.querySelectorAll("#vista-problemas [data-uc-pestana]").forEach((b) => b.classList.toggle("activa", b.dataset.ucPestana === nombre));
     document.querySelectorAll("#vista-problemas [data-uc-panel]").forEach((p) => { p.hidden = p.dataset.ucPanel !== nombre; });
     if (nombre === "registros" && window.Problemas) window.Problemas.mostrarRegistros();
+    if (nombre === "guardados") cargarGuardados();
     if (nombre === "corte") $("uc-cliente").focus();
   }
 
@@ -57,6 +57,7 @@
     if (!r.ok) { estado(r.error, "error"); return r; }
     if (r.opciones) { pintarOpciones(r); return r; }
     estado("");
+    $("uc-guardado-nota").hidden = true;
     pintarResultado(r);
     return r;
   }
@@ -102,10 +103,16 @@
     });
     if (r.suma_vs_recorrido) filas.push(["Dos trazas", `suman ${m(r.suma_vs_recorrido.suma_m)} m; el tramo entre sus puntas mide ${m(r.suma_vs_recorrido.recorrido_m)} m`]);
     if (r.poste_cercano) filas.push(["Poste más cercano", `${r.poste_cercano.nombre}, a ${m(r.poste_cercano.distancia_m)} m (el punto no se mueve al poste)`]);
-    const tramos = r.tramos.map((t) => `<li>${esc(t.cable ? `${t.cable.nombre}${t.hilo ? " H" + t.hilo : ""}` : "Acometida")}: ${esc(t.desde)} → ${esc(t.hasta)}`
-      + ` · ${m(t.longitud_m)} m · <span class="uc-fuente uc-${t.fuente}">${FUENTE[t.fuente] || t.fuente}</span></li>`).join("");
-    $("uc-detalle").innerHTML = `<dl>${filas.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
-      + `<div class="uc-tramos"><b>Recorrido</b> (de la casa al nodo)<ol>${tramos}</ol></div>`;
+    const rf = r.ruta_fusion, NOTA = {
+      splitter: "Del H1 del cliente, siguiendo la fusión hasta el splitter al que está conectado.",
+      nodo: "El cliente está en punta con la mufa y no hay splitter en su camino: la fusión sigue hasta el nodo.",
+      sin_continuidad: "La fusión no llega a un splitter ni a un nodo con lo que hay en los diagramas.",
+    };
+    const fusion = rf && rf.lineas && rf.lineas.length
+      ? `<div class="uc-fusion"><b>Ruta de fusión</b><p class="nota">${esc(NOTA[rf.fin] || "")}</p><ol>${rf.lineas.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>`
+        + `${(rf.avisos || []).map((a) => `<div class="uc-fusion-aviso">${esc(a)}</div>`).join("")}</div>`
+      : `<p class="nota">No se pudo armar la ruta de fusión de este cliente.</p>`;
+    $("uc-detalle").innerHTML = `<dl>${filas.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` + fusion;
     $("uc-resultado").hidden = false;
   }
 
@@ -128,6 +135,97 @@
     }
   }
 
+  // ------------------------------------------------------------------ cortes guardados
+  // Cada corte que se ubica queda guardado (servidor: redes.cortes); aquí se buscan y se vuelven a abrir tal como salieron.
+  let buscarTimer = null;
+  const fecha = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("es-NI", { dateStyle: "short", timeStyle: "short" }); };
+  const textoTraza = (t) => `${m(t.metros)} m ${{ cliente: "desde el cliente", splitter_cliente: "desde el splitter hacia el cliente",
+    splitter_nodo: "desde el splitter hacia la alimentación", nodo: "desde el nodo" }[t.desde] || ""}`;
+
+  async function cargarGuardados() {
+    const texto = $("uc-guardados-buscar").value.trim();
+    Redes.estadoEn($("uc-guardados-estado"), "Buscando…", "cargando");
+    const r = await Redes.llamar("cortes_guardados", texto ? { texto } : {});
+    if (!r.ok) { Redes.estadoEn($("uc-guardados-estado"), r.error, "error"); return; }
+    Redes.estadoEn($("uc-guardados-estado"), r.cortes.length ? `${r.cortes.length} corte(s)` : "No hay cortes guardados" + (texto ? " con esa búsqueda" : ""));
+    $("uc-guardados-filas").innerHTML = r.cortes.map((c) => `<tr data-uc-guardado="${c.id}" tabindex="0" title="Abrir este corte otra vez">`
+      + `<td>${esc(fecha(c.creado_en))}</td><td><b>${esc(c.codigo_cliente)}</b> ${esc(c.nombre_cliente || "")}</td>`
+      + `<td>${(c.trazas || []).map((t) => esc(textoTraza(t))).join("<br>")}</td><td class="uc-num">${esc(c.coordenada)}</td>`
+      + `<td>${esc(c.proyecto || "")}</td><td>${esc(c.usuario || "")}</td></tr>`).join("");
+  }
+
+  async function abrirGuardado(id) {
+    estado("Abriendo el corte guardado…", "cargando");
+    mostrarPestana("corte");
+    const r = await Redes.llamar("corte_guardado", { id });
+    if (!r.ok) { estado(r.error, "error"); return; }
+    estado("");
+    $("uc-opciones").hidden = true;
+    pintarResultado(r);
+    const g = r.guardado || {};
+    $("uc-guardado-nota").textContent = `Guardado el ${fecha(g.creado_en)}${g.usuario ? ` por ${g.usuario}` : ""}: es el resultado de ese momento.`;
+    $("uc-guardado-nota").hidden = false;
+  }
+
+  // ------------------------------------------------------------------ en el mapa del visor
+  // La ruta del cliente sobre el mapa, encendida como en el esquema de zona: verde palpitante donde debería haber servicio (del corte al nodo) y rojo
+  // palpitante donde no (de la casa al corte); las mufas por donde pasa, la marca del corte (con su coordenada para copiar o abrir en Google Maps) y
+  // un aviso arriba para quitarla o volver al resultado.
+  let enMapa = null;
+
+  function quitarDelMapa() {
+    if (!enMapa) return;
+    enMapa.capa.remove();
+    enMapa.control.remove();
+    enMapa = null;
+  }
+
+  function lineaQueLate(capa, pieza, clase, color, texto) {
+    const pts = pieza.map((p) => [p[0], p[1]]);
+    L.polyline(pts, { pane: "ucCorte", color, weight: 12, opacity: 0.55, className: `uc-luz ${clase}`, interactive: false }).addTo(capa);
+    L.polyline(pts, { pane: "ucCorte", color, weight: 4, opacity: 1, className: `uc-nucleo ${clase}-nucleo` }).bindTooltip(texto, { sticky: true }).addTo(capa);
+  }
+
+  function verEnMapa() {
+    const r = st.resultado, mapa = window.visor && window.visor.mapa;
+    if (!r || !mapa) return;
+    quitarDelMapa();
+    if (window.visor.mostrarVista) window.visor.mostrarVista("mapa");
+    if (!mapa.getPane("ucCorte")) mapa.createPane("ucCorte").style.zIndex = 580;
+    const capa = L.layerGroup().addTo(mapa), ruta = r.ruta_mapa || { sin_servicio: [], con_servicio: [] };
+    ruta.con_servicio.forEach((p) => lineaQueLate(capa, p, "uc-luz-con", "#2bff6a", "Debería tener servicio (del corte hacia el nodo)"));
+    ruta.sin_servicio.forEach((p) => lineaQueLate(capa, p, "uc-luz-sin", "#ff3b3b", "Sin servicio (del corte hacia el cliente)"));
+    (r.mufas || []).forEach((m) => L.marker([m.lat, m.lon], { pane: "ucCorte", icon: L.divIcon({ className: "uc-marca-mufa", html: "<i></i>", iconSize: [16, 16] }) })
+      .bindTooltip(esc(m.nombre), { direction: "top", offset: [0, -8] }).addTo(capa));
+    const c = r.corte, texto = c.texto;
+    const gm = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.lat},${c.lon}`)}`;
+    L.marker([c.lat, c.lon], { pane: "ucCorte", icon: L.divIcon({ className: "uc-marca-corte", html: "<i></i>", iconSize: [34, 34] }) })
+      .bindPopup(`<b>Posible corte</b> · ${esc(r.cliente.codigo)}<br><span class="uc-pop-coord">${esc(texto)}</span><br>`
+        + `<button type="button" class="btn btn-chico" data-uc-pop="copiar">Copiar coordenada</button> <a class="btn btn-chico" target="_blank" rel="noopener" href="${gm}">Google Maps</a>`)
+      .on("popupopen", (e) => {
+        const b = e.popup.getElement().querySelector('[data-uc-pop="copiar"]');
+        if (b) b.onclick = () => navigator.clipboard.writeText(texto).then(() => window.visor.mensaje("Coordenada copiada", "ok"), () => {});
+      }).addTo(capa);
+    const Aviso = L.Control.extend({
+      options: { position: "topright" },
+      onAdd() {
+        const d = L.DomUtil.create("div", "uc-mapa-aviso");
+        d.innerHTML = `<b>Corte ${esc(r.cliente.codigo)}</b> <span class="uc-ley-sin"></span> sin servicio <span class="uc-ley-con"></span> con servicio `
+          + `<button type="button" class="btn btn-chico uc-mapa-volver">Resultado</button> <button type="button" class="btn btn-chico uc-mapa-quitar" title="Quitar la ruta del mapa">✕</button>`;
+        L.DomEvent.disableClickPropagation(d);
+        d.querySelector(".uc-mapa-quitar").onclick = quitarDelMapa;
+        d.querySelector(".uc-mapa-volver").onclick = () => { if (window.visor.mostrarVista) window.visor.mostrarVista("problemas"); };
+        return d;
+      },
+    });
+    const control = new Aviso().addTo(mapa);
+    enMapa = { capa, control };
+    const limites = L.latLngBounds([[c.lat, c.lon]]);
+    [...ruta.sin_servicio, ...ruta.con_servicio].forEach((p) => p.forEach((q) => limites.extend([q[0], q[1]])));
+    (r.mufas || []).forEach((m) => limites.extend([m.lat, m.lon]));
+    setTimeout(() => { mapa.invalidateSize(); mapa.fitBounds(limites, { padding: [60, 60], maxZoom: 19 }); }, 0);
+  }
+
   // ------------------------------------------------------------------ eventos
   function conectar() {
     if (st.conectado) return;
@@ -144,13 +242,20 @@
     });
     $("uc-copiar").addEventListener("click", copiarTexto);
     $("uc-copiar-imagen").addEventListener("click", copiarImagen);
+    $("uc-ver-mapa").addEventListener("click", verEnMapa);
+    $("uc-guardados-buscar").addEventListener("input", () => { clearTimeout(buscarTimer); buscarTimer = setTimeout(cargarGuardados, 300); });
+    $("uc-guardados-filas").addEventListener("click", (e) => { const f = e.target.closest("[data-uc-guardado]"); if (f) abrirGuardado(Number(f.dataset.ucGuardado)); });
+    $("uc-guardados-filas").addEventListener("keydown", (e) => {
+      const f = e.target.closest("[data-uc-guardado]");
+      if (f && e.key === "Enter") abrirGuardado(Number(f.dataset.ucGuardado));
+    });
     document.querySelectorAll("#vista-problemas [data-uc-pestana]").forEach((b) => b.addEventListener("click", () => mostrarPestana(b.dataset.ucPestana)));
   }
 
   document.addEventListener("DOMContentLoaded", conectar);
   if (document.readyState !== "loading") conectar();
 
-  window.UbicarCorte = { abrir: () => { conectar(); mostrarPestana("corte"); }, ubicar: (datos) => { conectar(); return ubicar(datos); }, _st: st };
+  window.UbicarCorte = { abrir: () => { conectar(); mostrarPestana("corte"); }, ubicar: (datos) => { conectar(); return ubicar(datos); }, verEnMapa, quitarDelMapa, _st: st };
   window.RedesVistas = window.RedesVistas || {};
   window.RedesVistas.problemas = { mostrar() { conectar(); mostrarPestana(st.pestana); } };
 })();
