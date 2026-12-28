@@ -39,6 +39,13 @@ class KmzFalso:
         pass
 
 
+@pytest.fixture(autouse=True)
+def _sin_teselas(monkeypatch):
+    """No test here downloads satellite tiles: the picture is tested in test_mapa_corte.py."""
+    import mapa_corte
+    monkeypatch.setattr(mapa_corte, "generar", lambda *a, **k: None)
+
+
 @pytest.fixture
 def red_corte(con_redes):
     """Nodo N (-86.3000) -(Alimentación)-> MF Spl (-86.2990) -(Distribución)-> MF Cli (-86.2980), all at 12.1000 (about 108.9 m apart).
@@ -261,3 +268,27 @@ def test_each_calculation_is_written_to_the_audit_log(red_corte):
     ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
     f = con.execute("SELECT detalle FROM redes.auditoria WHERE accion = 'ubicar_corte' ORDER BY id DESC LIMIT 1").fetchone()
     assert f["detalle"]["cliente"] == "C12345" and f["detalle"]["trazas"] == [{"desde": "cliente", "metros": 150.0}]
+
+
+# --------------------------------------------------------------------------- the picture (Task 5)
+import mapa_corte  # noqa: E402
+
+
+def test_the_result_carries_the_picture_as_a_data_url(red_corte, monkeypatch):
+    con, admin, p, ids = red_corte
+    pedido = {}
+
+    def falso(recorrido, cuadros, postes, **kw):
+        pedido.update(recorrido=recorrido, cuadros=cuadros)
+        return b"\x89PNG-falso"
+    monkeypatch.setattr(mapa_corte, "generar", falso)
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
+    assert r["imagen"].startswith("data:image/png;base64,") and len(pedido["recorrido"]) >= 4
+    assert pedido["cuadros"][0]["texto"] == r["corte"]["texto"]
+
+
+def test_without_tiles_the_result_says_there_is_no_picture(red_corte, monkeypatch):
+    con, admin, p, ids = red_corte
+    monkeypatch.setattr(mapa_corte, "generar", lambda *a, **k: None)
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
+    assert r["imagen"] is None and any("no se pudo bajar la imagen satelital" in a for a in r["avisos"])

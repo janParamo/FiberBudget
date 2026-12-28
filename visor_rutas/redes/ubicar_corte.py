@@ -421,6 +421,9 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
     finally:
         if cerrar and kmz is not None:
             kmz.close()
+    resultado["imagen"] = _imagen(resultado)
+    if resultado["imagen"] is None:
+        resultado["avisos"].append("Sin captura: no se pudo bajar la imagen satelital (copie la coordenada)")
     con.execute("INSERT INTO redes.auditoria (usuario_id, usuario, accion, detalle) VALUES (%s, %s, 'ubicar_corte', %s)",
                 (actor.get("id"), actor.get("nombre"), json.dumps({"cliente": codigo, "trazas": limpias, "corte": resultado["corte"]["texto"]})))
     return resultado
@@ -428,3 +431,12 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
 
 def red_elemento(con: Any, elemento_id: int) -> dict[str, Any]:
     return trazado._Red(con).elemento(int(elemento_id))
+
+
+def _imagen(r: dict[str, Any]) -> str | None:
+    """The picture for the crews as a data URL (None when the satellite tiles cannot be downloaded)."""
+    import base64
+
+    import mapa_corte
+    png = mapa_corte.generar(r["recorrido"], r["corte"]["cuadros"], r["postes"])
+    return "data:image/png;base64," + base64.b64encode(png).decode("ascii") if png else None
