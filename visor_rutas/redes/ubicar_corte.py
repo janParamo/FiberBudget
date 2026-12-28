@@ -252,16 +252,27 @@ def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, cas
                        "fuente": "recta", "longitud_m": round(enlace_kmz.largo_m(recta), 1)})
         avisos.append("La acometida no está en el KMZ: se midió en línea recta de la casa a " + inicio["nombre"])
 
+    def lugar(e: dict[str, Any]) -> dict[str, Any]:
+        return {"id": e["id"], "nombre": e["nombre"], "lat": e.get("lat"), "lon": e.get("lon")}
+
     splitters: list[dict[str, Any]] = []
+    cadena: list[dict[str, Any]] = []                              # what the fibre goes through, house -> node: splitters, fibres and cables (caídas masivas)
     for p in pasos:
         if p["tipo"] == "tramo":
             c = red.cable(p["cable"]["id"])
             puntos, fuente = puntos_de(c["id"], c["origen_id"], p["desde"]["id"])
             tramos.append({"tipo": "cable", "cable": {"id": c["id"], "nombre": c["nombre"]}, "hilo": p["hilo"]["numero"], "desde": p["desde"]["nombre"],
                            "hasta": p["hasta"]["nombre"], "puntos": puntos, "fuente": fuente, "longitud_m": round(enlace_kmz.largo_m(puntos), 1)})
+            junto = lugar(red.elemento(p["desde"]["id"]))
+            cadena.append({"clave": f"f:{c['id']}:{p['hilo']['numero']}", "tipo": "fibra", "mufa": junto, "splitter": None,
+                           "cable": f"{c['nombre']} H{p['hilo']['numero']}", "tramo": len(tramos)})
+            cadena.append({"clave": f"c:{c['id']}", "tipo": "cable", "mufa": junto, "splitter": None, "cable": c["nombre"], "tramo": len(tramos)})
         elif p["tipo"] == "splitter":
             puerto = red.con.execute("SELECT nombre FROM redes.splitters WHERE id = %s", (p["splitter_id"],)).fetchone()
-            splitters.append({"mufa": p["en"]["nombre"], "nombre": puerto["nombre"] if puerto else "Splitter", "salida": p["salida"], "despues_de_tramo": len(tramos)})
+            nombre = puerto["nombre"] if puerto else "Splitter"
+            splitters.append({"mufa": p["en"]["nombre"], "nombre": nombre, "salida": p["salida"], "despues_de_tramo": len(tramos)})
+            cadena.append({"clave": f"s:{p['splitter_id']}", "tipo": "splitter", "mufa": lugar(red.elemento(p["en"]["id"])), "splitter": nombre,
+                           "cable": None, "tramo": len(tramos)})
     if kmz is not None:                                   # why each one went by its hand trace (without the KMZ database, ubicar says it once)
         for t in tramos:
             v = vivos.get(t["cable"]["id"]) if t["cable"] else None
@@ -280,7 +291,7 @@ def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, cas
             mufa_del_camino(red.elemento(p["desde"]["id"]))
             mufa_del_camino(red.elemento(p["hasta"]["id"]))
     return {"tramos": tramos, "splitter_indice": splitters[0]["despues_de_tramo"] if splitters else None, "splitters": splitters, "fin": fin,
-            "avisos": avisos, "mufas": vistos}
+            "avisos": avisos, "mufas": vistos, "cadena": cadena}
 
 
 # --------------------------------------------------------------------------- walking the metres of the trace
