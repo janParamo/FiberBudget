@@ -827,52 +827,19 @@
     if (limites && limites.isValid()) ed.mapa.fitBounds(limites, { padding: [80, 80], maxZoom: 18 });
   }
 
-  // ------------------------------------------------------------------ problemas en el mapa (fase 7.1)
-  const SEVERIDAD = { baja: "Baja", media: "Media", alta: "Alta", critica: "Crítica" };
-  const ESTADO_PROBLEMA = { abierto: "Abierto", en_proceso: "En proceso", cerrado: "Cerrado" };
-
-  /** Alert icons of the open project's problems, with the strip's filter. */
+  // ------------------------------------------------------------------ problemas (fase 7.1)
+  // «Problemas» became «Ubicar corte» (2026-12-28): the old records are listed only in its «Registros anteriores» tab, no longer as icons on the map.
   async function cargarProblemas() {
-    if (!ed.capas) return;
-    ed.capas.problemas.clearLayers();
+    if (ed.capas) ed.capas.problemas.clearLayers();
     ed.problemas = new Map();
-    const filtro = $("er-problemas").value;
-    if (!ed.activo || !ed.proyecto || filtro === "ninguno" || !window.Problemas) return;
-    const proyecto = ed.proyecto.id;
-    const r = await Redes.llamar("problemas", { proyecto_id: proyecto, estado: filtro.startsWith("activos") ? "activos" : null,
-                                                severidad: filtro === "activos_alta" ? "alta_o_mas" : null });
-    if (!r.ok || !ed.proyecto || ed.proyecto.id !== proyecto) return;
-    ed.capas.problemas.clearLayers();
-    r.problemas.forEach((p) => {
-      if (p.lat == null) return;
-      const m = L.marker([p.lat, p.lon], { pane: "erProblemas", keyboard: false, riseOnHover: true,
-        icon: L.divIcon({ className: `er-problema sev-${p.severidad} est-${p.estado}`, html: "!", iconSize: [22, 20], iconAnchor: [-2, 26] }) });
-      m.bindTooltip(`⚠ ${esc(p.titulo)} · ${SEVERIDAD[p.severidad]} · ${ESTADO_PROBLEMA[p.estado]}`, { direction: "top", className: "hover" });
-      m.bindPopup(() => `<div class="er-pop-problema"><b>⚠ ${esc(p.titulo)}</b>
-          <div><span class="tk-sev sev-${p.severidad}">${SEVERIDAD[p.severidad]}</span> <span class="tk-est est-${p.estado}">${ESTADO_PROBLEMA[p.estado]}</span></div>
-          <div class="nota">${esc(p.vinculo)} · ${esc(p.creado_por || "")} · ${esc(Redes.fecha(p.creado_en))}</div>
-          ${p.descripcion ? `<div>${esc(p.descripcion.slice(0, 200))}</div>` : ""}
-          ${p.miniatura ? `<img src="${p.miniatura}" alt="Foto">` : ""}
-          <button type="button" class="btn btn-chico" data-er-problema="${p.id}">Abrir</button></div>`, { maxWidth: 280 });
-      m.on("click", (ev) => L.DomEvent.stop(ev));
-      m.addTo(ed.capas.problemas);
-      ed.problemas.set(p.id, m);
-    });
-    $("er-problemas").title = `${r.problemas.length} problema(s) en el mapa con este filtro`;
   }
 
-  /** "Ver en el mapa" from the Problemas view: opens the project and centres the alert icon. */
+  /** "Ver en el mapa" from an old record: opens its project centred where it was. */
   async function mostrarProblema(p) {
     if (!ed.activo || !ed.proyecto || ed.proyecto.id !== p.proyecto_id) {
       if (!(await abrir(p.proyecto_id))) return;
     } else if (window.visor) window.visor.mostrarVista("mapa");
-    if (p.estado === "cerrado" || ($("er-problemas").value === "activos_alta" && !["alta", "critica"].includes(p.severidad))
-        || $("er-problemas").value === "ninguno") $("er-problemas").value = "todos";
-    await cargarProblemas();
-    if (p.lat == null) return;
-    ed.mapa.setView([p.lat, p.lon], Math.max(ed.mapa.getZoom(), 18), { animate: false });
-    const m = ed.problemas.get(p.id);
-    if (m) m.openPopup();
+    if (p.lat != null) ed.mapa.setView([p.lat, p.lon], Math.max(ed.mapa.getZoom(), 18), { animate: false });
   }
 
   /** The strip may take one or two rows (narrow map): the map's top controls go below it. */
@@ -1029,12 +996,6 @@
       if (s && s.tipo === "cables") trazarCable(ed.cables.get(s.id));
     });
     document.addEventListener("trazado", (e) => pintarTrazado(e.detail));
-    $("er-problemas").addEventListener("change", cargarProblemas);
-    document.addEventListener("problemas-cambiaron", (e) => { if (ed.activo && ed.proyecto && e.detail.proyecto_id === ed.proyecto.id) cargarProblemas(); });
-    document.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-er-problema]");
-      if (b && window.Problemas) { ed.mapa.closePopup(); window.Problemas.abrir(Number(b.dataset.erProblema)); }
-    });
     ["modal-er-elemento", "modal-er-cable", "modal-er-nota"].forEach((id) => {
       $(id).addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); $(id).hidden = true; } });
     });

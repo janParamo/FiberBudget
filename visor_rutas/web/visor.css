@@ -855,3 +855,35 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .bom-resumen .bom-total td { background: #1f3a5f; color: #fff; font-weight: 700; font-size: 14px; padding: 8px 10px; }
 .bom-mapa img { max-width: 100%; border: 1px solid var(--borde); border-radius: 4px; }
 .bom-pct { width: 52px; text-align: right; }
+
+/* ---------------------------------------------------------------- ubicar corte (redes/ubicar_corte.js), antes «Problemas» */
+.uc-pestanas { display: flex; gap: 4px; margin-left: 16px; }
+.uc-pestana { border: 1px solid var(--borde); background: transparent; color: inherit; padding: 6px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
+.uc-pestana.activa { background: var(--acento, #2f80ff); border-color: transparent; color: #fff; }
+.uc-panel[hidden] { display: none; }
+.uc-form { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; max-width: 1100px; }
+.uc-form .uc-cliente { flex: 1 1 280px; }
+.uc-traza { display: flex; gap: 10px; align-items: flex-end; }
+.uc-traza[hidden] { display: none; }
+.uc-traza input { width: 130px; }
+.uc-traza select { width: 330px; }
+.uc-acciones { display: flex; gap: 8px; align-items: center; }
+.uc-opciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.uc-opciones[hidden], .uc-resultado[hidden] { display: none; }
+.uc-resultado { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; margin-top: 12px; align-items: start; }
+.uc-captura { margin: 0; }
+.uc-captura[hidden] { display: none; }
+.uc-captura img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--borde); display: block; }
+.uc-coord { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 18px; }
+.uc-coord b { font-variant-numeric: tabular-nums; color: #ffd400; }
+.uc-botones { display: flex; gap: 8px; margin: 10px 0; }
+.uc-avisos { margin: 8px 0; padding-left: 18px; color: #b26a00; }
+.uc-avisos[hidden] { display: none; }
+.uc-detalle dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 10px; }
+.uc-detalle dt { color: var(--texto-suave); }
+.uc-detalle dd { margin: 0; }
+.uc-detalle ol { margin: 6px 0 0; padding-left: 20px; }
+.uc-fuente { font-size: 12px; padding: 0 6px; border-radius: 6px; background: #e8f0ff; }
+.uc-fuente.uc-a_mano, .uc-fuente.uc-recta { background: #fff1d6; }
+.uc-registros-cabecera { display: flex; gap: 10px; align-items: center; padding: 10px 16px 0; flex-wrap: wrap; }
+@media (max-width: 900px) { .uc-resultado { grid-template-columns: 1fr; } .uc-traza select { width: 100%; } }

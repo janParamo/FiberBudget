@@ -1,0 +1,138 @@
+"""Vista «Ubicar corte» (redes/ubicar_corte.js), que reemplaza a «Problemas»: formulario, segunda traza, resultado con la captura y registros viejos solo para ver."""
+import asyncio
+import json
+
+import pytest
+
+from arnes_pagina import crear_api_prueba, hay_edge, pagina_edge
+from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
+
+pytestmark = pytest.mark.skipif(not hay_edge(), reason="necesita Edge y la librería websockets")
+
+PUNTAS = ["Desde el cliente (hacia el nodo)", "Desde el splitter del cliente, hacia el cliente",
+          "Desde el splitter del cliente, hacia la alimentación", "Desde el nodo (hacia el cliente)"]
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+RESULTADO = {
+    "ok": True, "cliente": {"codigo": "C12345", "nombre": "Casa Pérez", "lugar": "MF Cli · Distribución H3"},
+    "tramos": [{"tipo": "cable", "cable": {"id": 1, "nombre": "Distribución"}, "hilo": 3, "desde": "MF Cli", "hasta": "MF Spl", "fuente": "kmz", "longitud_m": 108.9, "puntos": []},
+               {"tipo": "cable", "cable": {"id": 2, "nombre": "Alimentación"}, "hilo": 1, "desde": "MF Spl", "hasta": "Nodo Jalapa", "fuente": "a_mano", "longitud_m": 108.9, "puntos": []}],
+    "splitters": [{"mufa": "MF Spl", "nombre": "SPL 1/8", "salida": 3, "despues_de_tramo": 1}], "splitter_indice": 1, "fin": "nodo",
+    "puntos": [{"traza": 1, "desde": "cliente", "metros": 150, "lat": 12.1, "lon": -86.29938, "tipo": "cable", "cable": "Alimentación", "hilo": 1, "fuente": "a_mano",
+                "desde_mufa": "MF Spl", "a_m": 41.1, "pasado_m": 0}],
+    "corte": {"lat": 12.1, "lon": -86.29938, "texto": "12.10000, -86.29938", "cuadros": []}, "coinciden": None, "suma_vs_recorrido": None,
+    "poste_cercano": {"nombre": "Poste 14", "distancia_m": 12.0}, "avisos": ["Sin trazo del KMZ (se usó el hecho a mano): Alimentación"],
+    "imagen": PNG, "postes": [], "recorrido": []}
+
+STUBS = """
+window.__pedidos = [];
+window.__stubs.redes = (metodo, args) => {
+  window.__pedidos.push({metodo, args});
+  if (window.__respuestas[metodo]) return window.__respuestas[metodo](args);
+  return fetch('/_api/redes', {method: 'POST', body: JSON.stringify([metodo, args])}).then(r => r.json());
+};
+window.__respuestas = {};
+true
+"""
+
+
+async def _abrir(p):
+    await p.esperar("window.Redes && window.Redes.disponible && window.UbicarCorte", 30)
+    await p.evaluar(STUBS)
+    await p.evaluar("document.querySelector('.menu-item[data-vista=\"problemas\"]').click(); true")
+    await p.esperar("!document.getElementById('vista-problemas').hidden", 10)
+
+
+def _api(con):
+    return crear_api_prueba(con)
+
+
+def test_the_menu_item_opens_cut_finder_with_its_four_starting_points(con_redes):
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await p.esperar("window.Redes && window.Redes.disponible", 30)
+            assert (await p.evaluar("document.querySelector('.menu-item[data-vista=\"problemas\"]').textContent.trim()")) == "Ubicar corte"
+            await _abrir(p)
+            assert await p.evaluar("document.querySelector('#vista-problemas h1').textContent") == "Ubicar corte"
+            assert await p.evaluar("[...document.querySelectorAll('#uc-desde1 option')].map(o => o.textContent)") == PUNTAS
+            assert await p.errores() == []
+    asyncio.run(caso())
+
+
+def test_the_second_trace_only_offers_the_opposite_ends(con_redes):
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            assert await p.evaluar("document.getElementById('uc-traza2').hidden") is True
+            await p.evaluar("document.getElementById('uc-agregar').click(); true")
+            await p.esperar("!document.getElementById('uc-traza2').hidden", 5)
+            assert await p.evaluar("[...document.querySelectorAll('#uc-desde2 option')].map(o => o.value)") == ["splitter_cliente", "nodo"]
+            await p.evaluar("(() => { const s = document.getElementById('uc-desde1'); s.value = 'splitter_nodo'; s.dispatchEvent(new Event('change')); return true; })()")
+            assert await p.evaluar("[...document.querySelectorAll('#uc-desde2 option')].map(o => o.value)") == ["nodo"]
+    asyncio.run(caso())
+
+
+def test_the_result_shows_the_picture_the_coordinate_and_the_detail(con_redes):
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            await p.evaluar("window.__respuestas.ubicar_corte = () => (%s); true" % json.dumps(RESULTADO))
+            await p.evaluar("document.getElementById('uc-cliente').value = 'C12345'; document.getElementById('uc-metros1').value = '150';"
+                            "document.getElementById('uc-form').requestSubmit(); true")
+            await p.esperar("!document.getElementById('uc-resultado').hidden", 10)
+            pedido = await p.evaluar("window.__pedidos.find(x => x.metodo === 'ubicar_corte').args")
+            assert pedido == {"coordenada": "C12345", "trazas": [{"desde": "cliente", "metros": "150"}]}
+            assert await p.evaluar("document.getElementById('uc-imagen').src") == PNG
+            assert (await p.evaluar("document.getElementById('uc-descargar').getAttribute('download')")).startswith("corte_C12345")
+            assert await p.evaluar("document.getElementById('uc-coordenada').textContent") == "12.10000, -86.29938"
+            assert await p.evaluar("!!document.getElementById('uc-copiar') && !!document.getElementById('uc-copiar-imagen')")
+            detalle = await p.evaluar("document.getElementById('uc-detalle').textContent")
+            for texto in ("Distribución H3", "Alimentación H1", "SPL 1/8 salida 3", "41,1 m de MF Spl", "Poste 14", "KMZ", "a mano"):
+                assert texto in detalle, texto
+            assert "Sin trazo del KMZ" in await p.evaluar("document.getElementById('uc-avisos').textContent")
+            assert await p.errores() == []
+    asyncio.run(caso())
+
+
+def test_several_places_ask_which_one(con_redes):
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            opciones = {"ok": True, "cliente": {"codigo": "C12345"}, "opciones": [{"id": 1, "tipo": "hilo", "texto": "MF Cli · Distribución H3"},
+                                                                                {"id": 2, "tipo": "puerto", "texto": "MF Spl · SPL 1/8 salida 5"}]}
+            await p.evaluar("window.__respuestas.ubicar_corte = (a) => a.ubicacion ? (%s) : (%s); true" % (json.dumps(RESULTADO), json.dumps(opciones)))
+            await p.evaluar("document.getElementById('uc-cliente').value = 'C12345'; document.getElementById('uc-metros1').value = '150';"
+                            "document.getElementById('uc-form').requestSubmit(); true")
+            await p.esperar("document.querySelectorAll('#uc-opciones [data-uc-ubicacion]').length === 2", 10)
+            await p.evaluar("document.querySelector('#uc-opciones [data-uc-ubicacion=\"2\"]').click(); true")
+            await p.esperar("!document.getElementById('uc-resultado').hidden", 10)
+            assert await p.evaluar("window.__pedidos.filter(x => x.metodo === 'ubicar_corte').map(x => x.args.ubicacion || null)") == [None, 2]
+    asyncio.run(caso())
+
+
+def test_old_problems_are_read_only(con_redes):
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            problema = {"id": 7, "proyecto_id": 1, "proyecto": "Jalapa", "titulo": "Mufa abierta", "severidad": "alta", "estado": "abierto", "vinculo": "MF Uno (mufa)",
+                        "descripcion": "", "creado_por": "Ana", "creado_en": "2026-12-01T10:00:00", "n_fotos": 0, "miniatura": None, "puede_editar": True,
+                        "version": 1, "elemento_id": 3, "cable_id": None, "lat": 12.1, "lon": -86.3}
+            await p.evaluar("window.__respuestas.problemas = () => ({ok: true, problemas: [%s]}); window.__respuestas.problema = () => ({ok: true, problema: %s, fotos: []});"
+                            "window.__respuestas.referencias_proyecto = () => ({ok: true, elementos: [], cables: []}); true" % (json.dumps(problema), json.dumps(problema)))
+            await p.evaluar("document.querySelector('[data-uc-pestana=\"registros\"]').click(); true")
+            await p.esperar("document.querySelectorAll('#pb-filas [data-pb]').length === 1", 10)
+            assert await p.evaluar("document.getElementById('pb-nuevo') === null")
+            await p.evaluar("document.querySelector('#pb-filas [data-pb]').click(); true")
+            await p.esperar("!document.getElementById('modal-problema').hidden", 10)
+            assert await p.evaluar("document.getElementById('pb-eliminar') === null && document.getElementById('pb-guardar') === null")
+            assert await p.evaluar("document.getElementById('pb-titulo').disabled && document.getElementById('pb-descripcion').disabled")
+            assert await p.errores() == []
+    asyncio.run(caso())
+
+
+def test_the_map_editor_has_no_problem_icons(con_redes):
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await p.esperar("window.Redes && window.EditorRed", 30)
+            assert await p.evaluar("document.getElementById('er-problemas') === null")
+            assert await p.errores() == []
+    asyncio.run(caso())

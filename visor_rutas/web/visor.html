@@ -117,8 +117,8 @@
         <svg><use href="#i-tickets"/></svg><span class="menu-texto">Tickets</span><span id="tickets-contador" class="menu-insignia" hidden>0</span></button>
       <button type="button" class="menu-item" data-vista="planificacion" title="Planificación: asignar las instalaciones a las cuadrillas y seguir su avance">
         <svg><use href="#i-plan"/></svg><span class="menu-texto">Planificación</span></button>
-      <button type="button" class="menu-item" data-vista="problemas" data-redes="1" title="Problemas">
-        <svg><use href="#i-problemas"/></svg><span class="menu-texto">Problemas</span></button>
+      <button type="button" class="menu-item" data-vista="problemas" data-redes="1" title="Ubicar corte: el posible corte de fibra con la traza OTDR">
+        <svg><use href="#i-problemas"/></svg><span class="menu-texto">Ubicar corte</span></button>
       <button type="button" class="menu-item" data-vista="pendientes" data-redes="1" title="Pendientes">
         <svg><use href="#i-pendientes"/></svg><span class="menu-texto">Pendientes</span></button>
       <button type="button" class="menu-item" data-vista="migracion" data-redes="1" title="Red existente (Visio): avance y cola de corrección">
@@ -199,9 +199,6 @@
     <div class="er-acciones">
       <button id="er-deshacer" type="button" class="btn-icono" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button>
       <button id="er-rehacer" type="button" class="btn-icono" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button>
-      <select id="er-problemas" class="er-select" title="Íconos de alerta de los problemas del proyecto en el mapa" aria-label="Problemas en el mapa">
-        <option value="activos">⚠ Problemas abiertos</option><option value="activos_alta">⚠ Abiertos de severidad alta y crítica</option>
-        <option value="todos">⚠ Todos los problemas</option><option value="ninguno">Ocultar problemas</option></select>
       <button id="er-diagrama" type="button" class="btn btn-chico" title="Diagrama lógico de red del proyecto">Diagrama lógico</button>
       <button id="er-guardar" type="button" class="btn btn-primario btn-chico" title="Guardar (Ctrl+S)">Guardar</button>
       <button id="er-cerrar" type="button" class="btn btn-chico">Cerrar proyecto</button>
@@ -959,10 +956,55 @@
     </div>
   </div>
 
-  <!-- Vista "Problemas" (redes/problemas.js, fase 7.1) -->
-  <section id="vista-problemas" class="vista vista-modulo" data-vista="problemas" hidden aria-label="Problemas">
+  <!-- Vista "Ubicar corte" (redes/ubicar_corte.js y redes/enlace_kmz.js), antes "Problemas": los registros viejos quedan en su pestaña, solo para ver -->
+  <section id="vista-problemas" class="vista vista-modulo" data-vista="problemas" hidden aria-label="Ubicar corte">
     <header class="vp-cabecera">
-      <h1>Problemas</h1>
+      <h1>Ubicar corte</h1>
+      <div class="uc-pestanas" role="tablist">
+        <button type="button" class="uc-pestana activa" data-uc-pestana="corte" role="tab">Ubicar corte</button>
+        <button type="button" class="uc-pestana" data-uc-pestana="enlace" role="tab">Enlace con el KMZ</button>
+        <button type="button" class="uc-pestana" data-uc-pestana="registros" role="tab">Registros anteriores</button>
+      </div>
+    </header>
+    <div id="uc-panel-corte" class="uc-panel vm-cuerpo" data-uc-panel="corte">
+      <form id="uc-form" class="uc-form" autocomplete="off" novalidate>
+        <div class="vp-campo uc-cliente"><label for="uc-cliente">Cliente (coordenada o código)</label>
+          <input id="uc-cliente" placeholder="12.12345, -86.12345  o  C12345"><small></small></div>
+        <div class="uc-traza">
+          <div class="vp-campo"><label for="uc-metros1">Metraje (m)</label><input id="uc-metros1" inputmode="decimal" placeholder="1234,5"><small></small></div>
+          <div class="vp-campo"><label for="uc-desde1">Desde</label><select id="uc-desde1"></select></div>
+        </div>
+        <div id="uc-traza2" class="uc-traza" hidden>
+          <div class="vp-campo"><label for="uc-metros2">Metraje de la otra punta (m)</label><input id="uc-metros2" inputmode="decimal"><small></small></div>
+          <div class="vp-campo"><label for="uc-desde2">Desde</label><select id="uc-desde2"></select></div>
+          <button id="uc-quitar2" type="button" class="btn-icono" title="Quitar la segunda traza" aria-label="Quitar la segunda traza">✕</button>
+        </div>
+        <div class="uc-acciones">
+          <button id="uc-agregar" type="button" class="btn btn-chico">+ Traza desde la otra punta</button>
+          <button id="uc-ubicar" type="submit" class="btn btn-primario">Ubicar</button>
+        </div>
+      </form>
+      <div id="uc-estado" class="vp-estado vm-estado" role="status"></div>
+      <div id="uc-opciones" class="uc-opciones" hidden></div>
+      <div id="uc-resultado" class="uc-resultado" hidden>
+        <figure class="uc-captura"><img id="uc-imagen" alt="Captura del posible corte"></figure>
+        <div class="uc-lado">
+          <div class="uc-coord"><span class="nota">Posible corte</span><b id="uc-coordenada"></b>
+            <button id="uc-copiar" type="button" class="btn btn-chico">Copiar</button></div>
+          <div class="uc-botones">
+            <a id="uc-descargar" class="btn btn-chico" download="corte.png">Descargar PNG</a>
+            <button id="uc-copiar-imagen" type="button" class="btn btn-chico">Copiar imagen</button>
+          </div>
+          <ul id="uc-avisos" class="uc-avisos"></ul>
+          <div id="uc-detalle" class="uc-detalle"></div>
+        </div>
+      </div>
+      <p class="vm-ayuda">El metraje de la traza se camina tal cual (sin descontar reservas) sobre la fibra del cliente: su hilo, el splitter del que depende y la alimentación
+        hasta el nodo, según el esquema de zona y por el trazo de los cables en el KMZ.</p>
+    </div>
+    <div id="uc-panel-enlace" class="uc-panel vm-cuerpo" data-uc-panel="enlace" hidden></div>
+    <div id="uc-panel-registros" class="uc-panel" data-uc-panel="registros" hidden>
+      <div class="uc-registros-cabecera">
       <div class="vm-filtros">
         <select id="pb-f-proyecto" aria-label="Proyecto"><option value="">Todos los proyectos</option></select>
         <select id="pb-f-estado" aria-label="Estado"><option value="activos">Abiertos y en proceso</option><option value="">Todos los estados</option>
@@ -971,18 +1013,16 @@
           <option value="critica">Crítica</option><option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option></select>
         <div class="pr-buscar"><svg><use href="#i-lupa"/></svg><input id="pb-f-texto" type="search" autocomplete="off" placeholder="Buscar" aria-label="Buscar"></div>
       </div>
-      <button id="pb-recargar" type="button" class="btn">Recargar</button>
-      <button id="pb-nuevo" type="button" class="btn btn-primario">+ Reportar problema</button>
-    </header>
-    <div id="pb-estado" class="vp-estado vm-estado" role="status"></div>
-    <div class="vm-cuerpo">
+        <button id="pb-recargar" type="button" class="btn">Recargar</button>
+      </div>
+      <div id="pb-estado" class="vp-estado vm-estado" role="status"></div>
+      <div class="vm-cuerpo">
       <table class="vm-tabla">
         <thead><tr><th></th><th>Problema</th><th>Proyecto</th><th>Elemento / cable</th><th>Severidad</th><th>Estado</th><th>Reportado</th><th></th></tr></thead>
         <tbody id="pb-filas"></tbody>
       </table>
-      <p class="vm-ayuda">Cada problema está ligado a un elemento (mufa, poste, cliente, nodo) o a un cable de un proyecto, y se ve en el
-        mapa del proyecto como un ícono de alerta del color de su severidad (filtro en la franja del proyecto). Cualquier usuario con
-        acceso al proyecto puede reportar uno; lo cambian quien edita el proyecto o quien lo reportó.</p>
+        <p class="vm-ayuda">Los problemas que se registraron antes: quedan para consultarlos; ya no se crean nuevos.</p>
+      </div>
     </div>
   </section>
 
@@ -1005,15 +1045,13 @@
         <div class="vp-campo"><label for="pb-descripcion">Descripción</label><textarea id="pb-descripcion" rows="4" maxlength="4000"></textarea><small></small></div>
         <div class="vp-campo"><label>Fotos (hasta 6, de hasta 2 MB)</label>
           <div id="pb-fotos" class="tk-fotos"></div>
-          <input id="pb-fotos-archivo" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple><small id="pb-fotos-error"></small></div>
+          <small id="pb-fotos-error"></small></div>
         <p id="pb-info" class="nota"></p>
         <div class="config-acciones tk-acciones">
           <button id="pb-historial" type="button" class="btn btn-chico">Historial</button>
           <button id="pb-mapa" type="button" class="btn btn-chico">Ver en el mapa</button>
-          <button id="pb-eliminar" type="button" class="btn btn-chico peligro">Eliminar</button>
           <span id="pb-form-estado" class="vp-estado"></span>
-          <button type="button" class="btn" data-tk-cerrar="modal-problema">Cancelar</button>
-          <button id="pb-guardar" type="submit" class="btn btn-primario">Guardar</button>
+          <button type="button" class="btn" data-tk-cerrar="modal-problema">Cerrar</button>
         </div>
       </form>
     </div>
@@ -1629,7 +1667,8 @@
   <script src="redes/diagrama.js"></script>
   <script src="redes/fusion_hilos.js"></script>
   <script src="redes/lienzo.js"></script>
-  <script src="redes/problemas.js"></script>
+  <script src="redes/problemas.js?v=2"></script>
+  <script src="redes/ubicar_corte.js?v=1"></script>
   <script src="redes/pendientes.js"></script>
   <script src="redes/migracion.js"></script>
   <script src="redes/respaldos.js"></script>

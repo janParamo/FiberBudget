@@ -1,4 +1,5 @@
-/* Vista "Problemas" del módulo de redes (fase 7.1) y su ventana de alta / edición.
+/* Registros anteriores de «Problemas» (fase 7.1), SOLO PARA VER: la vista pasó a ser «Ubicar corte» (redes/ubicar_corte.js) y esta lista es su pestaña
+ * «Registros anteriores». Ya no se crean, editan ni eliminan problemas.
  *
  * Lista con filtros (proyecto, estado, severidad, texto); cada problema está ligado a un elemento o
  * cable de un proyecto, con severidad, estado, descripción y fotos. Problemas.nuevo({proyecto_id,
@@ -63,7 +64,7 @@
     $("pb-fotos").innerHTML = existentes.concat(nuevas).join("") || `<span class="nota">Sin fotos</span>`;
   }
 
-  const puedeEditar = () => !st.editando || st.editando.puede_editar;
+  const puedeEditar = () => false;                 // the old records are read only
 
   async function abrirFormulario(problema, preset = {}) {
     st.editando = problema || null;
@@ -85,9 +86,7 @@
       : preset.elemento_id ? `e:${preset.elemento_id}` : preset.cable_id ? `c:${preset.cable_id}` : "";
     await cargarReferencias($("pb-proyecto").value, vinculo);
     const editable = puedeEditar();
-    ["pb-titulo", "pb-vinculo", "pb-severidad", "pb-estado-sel", "pb-descripcion", "pb-fotos-archivo"].forEach((id) => { $(id).disabled = !editable; });
-    $("pb-guardar").hidden = !editable;
-    $("pb-eliminar").hidden = !problema || !editable;
+    ["pb-titulo", "pb-vinculo", "pb-severidad", "pb-estado-sel", "pb-descripcion"].forEach((id) => { $(id).disabled = !editable; });
     $("pb-historial").hidden = $("pb-mapa").hidden = !problema;
     $("pb-info").textContent = problema ? `Reportado por ${problema.creado_por || "—"} el ${Redes.fecha(problema.creado_en)}`
       + (problema.actualizado_por ? ` · último cambio: ${problema.actualizado_por}, ${Redes.fecha(problema.actualizado_en)}` : "")
@@ -101,59 +100,6 @@
     const r = await Redes.llamar("problema", { id });
     if (!r.ok) { (window.visor ? window.visor.mensaje : alert)(r.error, "error"); return; }
     await abrirFormulario(r.problema);
-  }
-
-  async function agregarFotos(ev) {
-    const archivos = [...ev.target.files];
-    ev.target.value = "";
-    $("pb-fotos-error").textContent = "";
-    for (const a of archivos) {
-      if (a.size > 2 * 1024 * 1024) { $("pb-fotos-error").textContent = `${a.name}: pesa más de 2 MB`; continue; }
-      st.nuevas.push(await Redes.leerArchivo(a));
-    }
-    const total = st.fotos.filter((f) => !st.quitar.has(f.id)).length + st.nuevas.length;
-    if (total > 6) { st.nuevas = st.nuevas.slice(0, Math.max(0, 6 - (total - st.nuevas.length))); $("pb-fotos-error").textContent = "Máximo 6 fotos por problema"; }
-    pintarFotos();
-  }
-
-  async function guardar(ev) {
-    ev.preventDefault();
-    const [tipo, id] = ($("pb-vinculo").value || ":").split(":");
-    const datos = { proyecto_id: Number($("pb-proyecto").value) || null, titulo: $("pb-titulo").value, severidad: $("pb-severidad").value,
-                    estado: $("pb-estado-sel").value, descripcion: $("pb-descripcion").value,
-                    elemento_id: tipo === "e" ? Number(id) : null, cable_id: tipo === "c" ? Number(id) : null,
-                    fotos_nuevas: st.nuevas, fotos_quitar: [...st.quitar] };
-    if (st.editando) Object.assign(datos, { id: st.editando.id, version: st.editando.version });
-    if (!datos.proyecto_id) { Redes.marcarErrores("pb-", CAMPOS, { proyecto: "elija el proyecto" }); return; }
-    Redes.marcarErrores("pb-", CAMPOS, null);
-    formEstado("Guardando…", "cargando");
-    $("pb-guardar").disabled = true;
-    const r = await Redes.llamar("guardar_problema", { datos });
-    $("pb-guardar").disabled = false;
-    if (!r.ok) {
-      const e = r.errores || {};
-      Redes.marcarErrores("pb-", CAMPOS, e);
-      if (e.fotos) $("pb-fotos-error").textContent = e.fotos;
-      formEstado(r.error, "error");
-      return;
-    }
-    $("modal-problema").hidden = true;
-    avisar(r.problema.proyecto_id);
-    if (window.visor) window.visor.mensaje(`Problema "${r.problema.titulo}" guardado`, "ok");
-  }
-
-  function avisar(proyectoId) {
-    document.dispatchEvent(new CustomEvent("problemas-cambiaron", { detail: { proyecto_id: proyectoId } }));
-    if (!$("vista-problemas").hidden) cargar();
-  }
-
-  async function eliminar() {
-    const p = st.editando;
-    if (!p || !(await Redes.confirmar(`¿Eliminar el problema "${p.titulo}"? (Queda en el historial)`, "Eliminar"))) return;
-    const r = await Redes.llamar("eliminar_problema", { id: p.id, version: p.version });
-    if (!r.ok) { formEstado(r.error, "error"); return; }
-    $("modal-problema").hidden = true;
-    avisar(p.proyecto_id);
   }
 
   async function verFoto(id) {
@@ -174,7 +120,6 @@
     if (st.conectado) return;
     st.conectado = true;
     $("pb-recargar").addEventListener("click", cargar);
-    $("pb-nuevo").addEventListener("click", () => abrirFormulario(null));
     ["pb-f-proyecto", "pb-f-estado", "pb-f-severidad"].forEach((id) => $(id).addEventListener("change", cargar));
     let espera = null;
     $("pb-f-texto").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(cargar, 300); });
@@ -184,16 +129,13 @@
       const fila = e.target.closest("[data-pb]");
       if (fila) abrir(Number(fila.dataset.pb));
     });
-    $("pb-form").addEventListener("submit", guardar);
-    $("pb-proyecto").addEventListener("change", () => cargarReferencias($("pb-proyecto").value));
-    $("pb-fotos-archivo").addEventListener("change", agregarFotos);
+    $("pb-form").addEventListener("submit", (e) => e.preventDefault());
     $("pb-fotos").addEventListener("click", (e) => {
       const ver = e.target.closest("[data-pb-ver]"), q = e.target.closest("[data-pb-quitar]"), qn = e.target.closest("[data-pb-quitar-nueva]");
       if (ver) verFoto(Number(ver.dataset.pbVer));
       else if (q) { st.quitar.add(Number(q.dataset.pbQuitar)); pintarFotos(); }
       else if (qn) { st.nuevas.splice(Number(qn.dataset.pbQuitarNueva), 1); pintarFotos(); }
     });
-    $("pb-eliminar").addEventListener("click", eliminar);
     $("pb-mapa").addEventListener("click", () => verEnMapa(st.editando));
     $("pb-historial").addEventListener("click", async () => {
       const r = await Redes.llamar("historial_problema", { id: st.editando.id });
@@ -204,14 +146,14 @@
   document.addEventListener("DOMContentLoaded", conectar);
   if (document.readyState !== "loading") conectar();
 
-  window.Problemas = { nuevo: (preset) => { conectar(); return abrirFormulario(null, preset || {}); }, abrir: (id) => { conectar(); return abrir(id); },
-                       _st: st };
-  window.RedesVistas = window.RedesVistas || {};
-  window.RedesVistas.problemas = {
-    async mostrar() {
+  window.Problemas = {
+    abrir: (id) => { conectar(); return abrir(id); },
+    /** The «Registros anteriores» tab of «Ubicar corte». */
+    async mostrarRegistros() {
       conectar();
       await Redes.llenarProyectos($("pb-f-proyecto"), $("pb-f-proyecto").value, "Todos los proyectos");
       cargar();
     },
+    _st: st,
   };
 })();
