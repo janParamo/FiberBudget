@@ -111,12 +111,20 @@ def a_pixel(p: LatLon, zoom: int, xc: float, yc: float) -> tuple[float, float]:
 
 
 def _mira(draw: ImageDraw.ImageDraw, x: float, y: float, medio: float) -> None:
-    """The yellow box with a short line out of the middle of each side, like the example."""
-    draw.rectangle((x - medio, y - medio, x + medio, y + medio), outline=AMARILLO, width=ANCHO_CUADRO)
-    raya = max(18.0, medio * 0.9)
-    for (ax, ay), (bx, by) in (((x, y - medio), (x, y - medio - raya)), ((x, y + medio), (x, y + medio + raya)),
-                               ((x - medio, y), (x - medio - raya, y)), ((x + medio, y), (x + medio + raya, y))):
-        draw.line((ax, ay, bx, by), fill=AMARILLO, width=ANCHO_CUADRO)
+    """A sight like the crews' example: the yellow square with a cross through its middle that comes out
+    the same length on all four sides, everything with a dark edge so it does not blend into the route."""
+    raya = max(14.0, medio * 0.45)
+    alto = medio + raya
+    cruz = (((x, y - alto), (x, y + alto)), ((x - alto, y), (x + alto, y)))
+    caja = (x - medio, y - medio, x + medio, y + medio)
+    borde = ANCHO_CUADRO + 4
+    for a, b in cruz:                                                  # the dark edge first, a bit longer and wider
+        draw.line((a[0] - (2 if a[0] != b[0] else 0), a[1] - (2 if a[1] != b[1] else 0),
+                   b[0] + (2 if a[0] != b[0] else 0), b[1] + (2 if a[1] != b[1] else 0)), fill=HALO, width=borde)
+    draw.rectangle((caja[0] - 2, caja[1] - 2, caja[2] + 2, caja[3] + 2), outline=HALO, width=borde)
+    draw.rectangle(caja, outline=AMARILLO, width=ANCHO_CUADRO)
+    for a, b in cruz:
+        draw.line((*a, *b), fill=AMARILLO, width=ANCHO_CUADRO)
 
 
 def generar(*, red: list[list[LatLon]], puntos: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon], cuadros: list[dict[str, Any]],

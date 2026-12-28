@@ -98,3 +98,22 @@ def test_the_mufas_of_the_route_are_pins_not_white_dots(monkeypatch):
     assert not _cerca(sin, mapa_corte.MUFA)
     _, con = _colores(_generar(puntos=[], mufas=[{"nombre": "MUFA NODO", "lat": 12.1000, "lon": -86.2995}]))
     assert _cerca(con, mapa_corte.MUFA)
+
+
+def test_the_sight_is_a_square_with_a_cross_through_the_middle_even_on_every_side():
+    """Like the crews' example: the cross crosses the whole box and comes out the same length on all four sides, with a dark edge."""
+    from PIL import Image, ImageDraw
+    imagen = Image.new("RGB", (400, 400), (0, 120, 0))
+    mapa_corte._mira(ImageDraw.Draw(imagen), 200, 200, 40)
+    amarillo = lambda x, y: _cerca({imagen.getpixel((x, y))}, mapa_corte.AMARILLO)
+    assert amarillo(200, 200)                                          # the cross passes through the middle
+    assert amarillo(200, 220) and amarillo(220, 200)                   # inside the box too
+    hasta = {}
+    for nombre, paso in (("arriba", (0, -1)), ("abajo", (0, 1)), ("izquierda", (-1, 0)), ("derecha", (1, 0))):
+        d = 41
+        while amarillo(200 + paso[0] * (d + 1), 200 + paso[1] * (d + 1)):
+            d += 1
+        hasta[nombre] = d
+    assert len(set(hasta.values())) == 1 and hasta["arriba"] > 50, hasta  # the same arm on every side, clearly out of the box
+    fuera = hasta["arriba"] + 2
+    assert imagen.getpixel((200, 200 - fuera))[:3] == (0, 0, 0) or sum(imagen.getpixel((200, 200 - fuera))) < 90  # dark edge at the tip
