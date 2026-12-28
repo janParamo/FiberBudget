@@ -82,16 +82,6 @@ def _sin_reenlazar_real(monkeypatch):
     monkeypatch.setattr(vincular_visio, "reenlazar_tras_importar", lambda: None)
 
 
-@pytest.fixture(autouse=True)
-def _sin_reenlazar_kmz_real(monkeypatch):
-    """After a KMZ synchronization the app links the cables again in the background on the REAL databases: no test does."""
-    try:
-        from visor_rutas.redes import enlace_kmz
-    except Exception:                                               # noqa: BLE001
-        return
-    monkeypatch.setattr(enlace_kmz, "reenlazar_en_fondo", lambda: None)
-
-
 # ----------------------------------------------------------------------------- the tests that open the page in Edge are the heavy ones
 def pytest_configure(config):
     config.addinivalue_line("markers", "pagina: abre el visor en Edge sin ventana (lenta); -m \"not pagina\" corre solo la parte rápida")

@@ -1,7 +1,7 @@
 /* Vista «Ubicar corte» (antes «Problemas»): con la coordenada o el código del cliente y el metraje de la traza OTDR, el posible corte sobre la fibra del cliente
  * (servidor: visor_rutas/redes/ubicar_corte.py) y la captura como la que se manda a las cuadrillas.
  *
- * Pestañas: «Ubicar corte» (aquí), «Enlace con el KMZ» (redes/enlace_kmz.js, si está) y «Registros anteriores» (redes/problemas.js, solo para ver).
+ * Pestañas: «Ubicar corte» (aquí) y «Registros anteriores» (redes/problemas.js, solo para ver).
  */
 (function () {
   "use strict";
@@ -36,7 +36,6 @@
     document.querySelectorAll("#vista-problemas [data-uc-pestana]").forEach((b) => b.classList.toggle("activa", b.dataset.ucPestana === nombre));
     document.querySelectorAll("#vista-problemas [data-uc-panel]").forEach((p) => { p.hidden = p.dataset.ucPanel !== nombre; });
     if (nombre === "registros" && window.Problemas) window.Problemas.mostrarRegistros();
-    if (nombre === "enlace" && window.EnlaceKmz) window.EnlaceKmz.abrir();
     if (nombre === "corte") $("uc-cliente").focus();
   }
 

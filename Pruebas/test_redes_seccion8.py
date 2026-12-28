@@ -113,8 +113,7 @@ def test_schema_architecture_rules(base_redes, con_redes):
                    "sesiones", "auditoria", "preferencias_usuario", "usuarios_mfa", "mfa_codigos_recuperacion",     # MFA: one row per person (replaced or deleted whole) and one-use codes
                                          # login sessions (created and deleted whole) and the audit log (only inserted)
                    "presupuesto_bom",                           # BOM format of a budget: one row per Excel, replaced whole when the Excel changes (it has its own `editado` mark)
-                   "lienzo_elementos",                          # where each element is on a zone canvas: replaced whole on every save
-                   "cable_trazos_kmz"}                          # the KMZ trace of a cable: derived, replaced whole on each link and dropped when the cable is redrawn                          # where each element is on a zone canvas: replaced whole on every save        # the state of each control point (replaced) and two logs (only inserted)                       # files by (space, key): replaced whole, deleted by age                # images / shares: replaced or logically deleted by their owner; the rows of an import go away with it
+                   "lienzo_elementos"}                          # where each element is on a zone canvas: replaced whole on every save        # the state of each control point (replaced) and two logs (only inserted)                       # files by (space, key): replaced whole, deleted by age                # images / shares: replaced or logically deleted by their owner; the rows of an import go away with it
     for tabla, cols in columnas.items():
         if tabla in sin_version or tabla.startswith(("geography_", "geometry_")):
             continue

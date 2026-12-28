@@ -311,8 +311,6 @@ def sincronizar(con: Any, actor: dict[str, Any], *, quitar: bool = False) -> dic
     registro = {"id": id_, "archivo": archivo, "md5": md5, "por": actor.get("nombre") or actor.get("id"), "quitar": bool(quitar), "revertida": False,
                 "resumen": _resumen(d, archivo), **guardado}
     _guardar_registro(carpeta, registro)
-    from visor_rutas.redes import enlace_kmz                    # the KMZ lines changed: the cables are linked again (in the background)
-    enlace_kmz.tras_sincronizar(con)
     log.info("Budget network synchronized with %s: +%d points, +%d lines, -%d points, -%d lines", archivo, len(guardado["insertados"]["puntos"]),
              len(guardado["insertados"]["lineas"]), len(guardado["eliminados"]["puntos"]), len(guardado["eliminados"]["lineas"]))
     return {"id": id_, "resumen": registro["resumen"], "insertados": {k: len(v) for k, v in guardado["insertados"].items()},

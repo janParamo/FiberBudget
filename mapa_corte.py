@@ -1,7 +1,8 @@
 """Captura del posible corte de fibra (ubicar corte), como la que se manda a las cuadrillas.
 
-Imagen satelital (las teselas Esri de mapa_ruta.py), sin leyenda ni títulos: el recorrido de la fibra en azul, los postes del KMZ como puntos blancos, un cuadro amarillo
-con cuatro rayitas (una mira) alrededor del posible corte y la coordenada escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
+Imagen satelital (las teselas Esri de mapa_ruta.py), sin leyenda ni títulos: toda la red del KMZ que cae en la imagen en azul y sus puntos en blanco (como está), y
+encima la ruta de fusión del cliente: en rojo de la casa al corte (sin servicio) y en verde del corte al nodo (sigue activa); un cuadro amarillo con cuatro
+rayitas (una mira) alrededor del posible corte y su coordenada («Corte: …») escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
 separados, lo justo para ver los dos. Si las teselas no bajan devuelve None: el resultado se muestra igual, sin imagen.
 """
 import io
@@ -16,10 +17,13 @@ from mapa_ruta import SIZE, TILE_SIZE, _lat_to_y, _lon_to_x
 
 log = logging.getLogger(__name__)
 
-AZUL = (26, 26, 255)               # the fibre, as the line of the example sent to the crews
+AZUL = (26, 26, 255)               # the network, as the line of the example sent to the crews
+ROJO = (235, 30, 30)               # the client's path from the house to the cut: without service
+VERDE = (20, 200, 60)              # from the cut to the node: still working
 AMARILLO = (255, 212, 0)           # the box and the coordinate
 HALO = (0, 0, 0)
-ANCHO_RECORRIDO = 5
+ANCHO_RED = 4
+ANCHO_RECORRIDO = 7
 ANCHO_CUADRO = 5
 RADIO_POSTE = 6
 LETRA = 30
@@ -52,6 +56,20 @@ def encuadre(cuadros: list[dict[str, Any]]) -> tuple[int, tuple[float, float]]:
     return zoom, (_lon_to_x(medio[1], zoom), _lat_to_y(medio[0], zoom))
 
 
+def _a_latlon(x: float, y: float, zoom: int) -> LatLon:
+    n = 2 ** zoom
+    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n)))), x / n * 360.0 - 180.0
+
+
+def caja(cuadros: list[dict[str, Any]]) -> tuple[float, float, float, float]:
+    """(west, south, east, north) that holds the picture of these boxes (one zoom further out, in case the tiles make it go down one)."""
+    zoom, (xc, yc) = encuadre(cuadros)
+    medio_x, medio_y = SIZE[0] / TILE_SIZE, SIZE[1] / TILE_SIZE        # half the picture at zoom - 1, in tiles of `zoom`
+    norte, oeste = _a_latlon(xc - medio_x, yc - medio_y, zoom)
+    sur, este = _a_latlon(xc + medio_x, yc + medio_y, zoom)
+    return oeste, sur, este, norte
+
+
 def a_pixel(p: LatLon, zoom: int, xc: float, yc: float) -> tuple[float, float]:
     return ((_lon_to_x(p[1], zoom) - xc) * TILE_SIZE + SIZE[0] / 2, (_lat_to_y(p[0], zoom) - yc) * TILE_SIZE + SIZE[1] / 2)
 
@@ -65,8 +83,8 @@ def _mira(draw: ImageDraw.ImageDraw, x: float, y: float, medio: float) -> None:
         draw.line((ax, ay, bx, by), fill=AMARILLO, width=ANCHO_CUADRO)
 
 
-def generar(recorrido: list[LatLon], cuadros: list[dict[str, Any]], postes: list[LatLon], *, imagery_url: str | None = None,
-            timeout_s: float = 10) -> bytes | None:
+def generar(*, red: list[list[LatLon]], puntos: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon], cuadros: list[dict[str, Any]],
+            imagery_url: str | None = None, timeout_s: float = 10) -> bytes | None:
     """PNG of the cut (bytes), or None when the satellite tiles cannot be downloaded (logged)."""
     if not cuadros:
         return None
@@ -86,9 +104,13 @@ def generar(recorrido: list[LatLon], cuadros: list[dict[str, Any]], postes: list
             return None
         lienzo.alpha_composite(teselas)
         draw = ImageDraw.Draw(lienzo)
-        if len(recorrido) >= 2:
-            draw.line([a_pixel(p, zoom, xc, yc) for p in recorrido], fill=AZUL, width=ANCHO_RECORRIDO, joint="curve")
-        for p in postes:
+        for linea in red:
+            if len(linea) >= 2:
+                draw.line([a_pixel(p, zoom, xc, yc) for p in linea], fill=AZUL, width=ANCHO_RED, joint="curve")
+        for tramo, color in ((con_servicio, VERDE), (sin_servicio, ROJO)):
+            if len(tramo) >= 2:
+                draw.line([a_pixel(p, zoom, xc, yc) for p in tramo], fill=color, width=ANCHO_RECORRIDO, joint="curve")
+        for p in puntos:
             x, y = a_pixel(p, zoom, xc, yc)
             if -RADIO_POSTE <= x <= SIZE[0] + RADIO_POSTE and -RADIO_POSTE <= y <= SIZE[1] + RADIO_POSTE:
                 draw.ellipse((x - RADIO_POSTE, y - RADIO_POSTE, x + RADIO_POSTE, y + RADIO_POSTE), fill=(255, 255, 255), outline=(0, 0, 0), width=1)
