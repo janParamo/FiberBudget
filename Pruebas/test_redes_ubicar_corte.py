@@ -138,3 +138,126 @@ def test_a_client_without_fibre_in_the_scheme_says_so(red_corte):
     assert ubicar_corte.ubicaciones(con, admin, "C99999") == []
     assert ubicar_corte.listado_sin_hilo(con, admin, "C99999") == "MF Cli"
     assert ubicar_corte.listado_sin_hilo(con, admin, "C00001") is None
+
+
+# --------------------------------------------------------------------------- walking the metres (Task 4)
+from visor_rutas.redes import lienzo  # noqa: E402
+from visor_rutas.redes.db import DatosInvalidos  # noqa: E402
+
+MF_SPL, MF_CLI, NODO = (12.1000, -86.2990), (12.1000, -86.2980), (12.1000, -86.3000)
+CERO = KmzFalso()                                    # the KMZ database answers, with nothing near
+
+
+def _lon_a_m(lon_a, lon_b):
+    return abs(lon_a - lon_b) * 111320 * 0.97778        # metres along the parallel 12.1
+
+
+def test_walking_a_polyline_tramo_by_tramo():
+    r = ubicar_corte.caminar([[(12.1, -86.3), (12.1, -86.299)], [(12.1, -86.299), (12.1, -86.298)]], 150)
+    assert r["indice_tramo"] == 1 and 40 < r["a_m"] < 42 and r["pasado_m"] == 0
+    assert r["punto"][0] == pytest.approx(12.1) and _lon_a_m(r["punto"][1], -86.299) == pytest.approx(41.1, abs=1)
+
+
+def test_from_the_client_the_point_is_that_many_metres_along_the_fibre(red_corte):
+    con, admin, p, ids = red_corte
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
+    pt = r["puntos"][0]
+    assert pt["cable"] == "Alimentación" and pt["hilo"] == 1 and pt["desde_mufa"] == "MF Spl" and 39 < pt["a_m"] < 43
+    assert r["corte"]["lat"] == pytest.approx(12.1) and 39 < _lon_a_m(r["corte"]["lon"], MF_SPL[1]) < 43
+    assert len(r["corte"]["cuadros"]) == 1 and r["coinciden"] is None
+
+
+def test_from_the_splitter_towards_the_node(red_corte):
+    con, admin, p, ids = red_corte
+    pt = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "splitter_nodo", "metros": 50}], kmz=CERO)["puntos"][0]
+    assert pt["cable"] == "Alimentación" and pt["desde_mufa"] == "MF Spl" and 49 < pt["a_m"] < 51
+
+
+def test_from_the_splitter_towards_the_client(red_corte):
+    con, admin, p, ids = red_corte
+    pt = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "splitter_cliente", "metros": 30}], kmz=CERO)["puntos"][0]
+    assert pt["cable"] == "Distribución" and pt["desde_mufa"] == "MF Spl" and 29 < pt["a_m"] < 31
+
+
+def test_from_the_node_crosses_the_splitter_towards_the_client(red_corte):
+    con, admin, p, ids = red_corte
+    pt = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "nodo", "metros": 150}], kmz=CERO)["puntos"][0]
+    assert pt["cable"] == "Distribución" and pt["hilo"] == 3 and 39 < pt["a_m"] < 43
+
+
+def test_a_trace_longer_than_the_path_warns_and_stays_at_the_end(red_corte):
+    con, admin, p, ids = red_corte
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 500}], kmz=CERO)
+    assert any("pasa del final del recorrido por" in a for a in r["avisos"])
+    assert _lon_a_m(r["corte"]["lon"], NODO[1]) < 1
+
+
+def test_two_traces_that_meet_give_one_box_at_the_midpoint(red_corte):
+    con, admin, p, ids = red_corte
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 100}, {"desde": "nodo", "metros": 120}], kmz=CERO)
+    assert r["coinciden"] is True and len(r["corte"]["cuadros"]) == 1
+    a, b = r["puntos"][0], r["puntos"][1]
+    assert r["corte"]["lon"] == pytest.approx((a["lon"] + b["lon"]) / 2)
+    assert 215 < r["suma_vs_recorrido"]["recorrido_m"] < 220 and r["suma_vs_recorrido"]["suma_m"] == 220
+
+
+def test_two_traces_that_do_not_meet_give_two_boxes_and_a_warning(red_corte):
+    con, admin, p, ids = red_corte
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 40}, {"desde": "nodo", "metros": 60}], kmz=CERO)
+    assert r["coinciden"] is False and len(r["corte"]["cuadros"]) == 2
+    assert any("no coinciden por" in a for a in r["avisos"])
+
+
+def test_an_invalid_pair_of_traces_is_refused(red_corte):
+    con, admin, p, ids = red_corte
+    with pytest.raises(DatosInvalidos):
+        ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 10}, {"desde": "splitter_nodo", "metros": 10}], kmz=CERO)
+
+
+def test_metres_accept_decimal_comma_and_refuse_zero():
+    assert ubicar_corte.metraje("1234") == 1234 and ubicar_corte.metraje("1234,5") == 1234.5
+    assert ubicar_corte.metraje("1.234,5") == 1234.5 and ubicar_corte.metraje("1,234.5") == 1234.5 and ubicar_corte.metraje(" 87 m ") == 87
+    for malo in ("0", "-5", "", None, "abc"):
+        with pytest.raises(DatosInvalidos):
+            ubicar_corte.metraje(malo)
+
+
+def test_several_places_return_the_options_until_one_is_chosen(red_corte):
+    con, admin, p, ids = red_corte
+    puerto = con.execute("SELECT id FROM redes.puertos WHERE splitter_id = %s AND lado = 'salida' AND numero = 5", (ids["splitter"],)).fetchone()["id"]
+    con.execute("INSERT INTO redes.puerto_servicios (puerto_id, codigo_cliente, nombre) VALUES (%s, 'C12345', 'Casa Pérez (2)')", (puerto,))
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 10}], kmz=CERO)
+    assert len(r["opciones"]) == 2 and "puntos" not in r
+    elegido = next(o["id"] for o in r["opciones"] if o["tipo"] == "puerto")
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", ubicacion=elegido, trazas=[{"desde": "cliente", "metros": 10}], kmz=CERO)
+    assert r["puntos"][0]["cable"] == "Alimentación"
+
+
+def test_by_coordinate_the_drop_of_the_kmz_is_measured_first(red_corte):
+    con, admin, p, ids = red_corte
+    kmz = KmzFalso([("C12345 Casa Pérez", [(12.1000, -86.2980), (12.1000, -86.2975)])])          # 54 m of drop to the east of MF Cli
+    r = ubicar_corte.ubicar(con, admin, coordenada="12.10001, -86.29751", trazas=[{"desde": "cliente", "metros": 60}], kmz=kmz)
+    assert r["cliente"]["codigo"] == "C12345" and r["tramos"][0]["tipo"] == "acometida"
+    pt = r["puntos"][0]
+    assert pt["cable"] == "Distribución" and pt["desde_mufa"] == "MF Cli" and 4 < pt["a_m"] < 8          # «desde_mufa»: the end the walk came in by
+
+
+def test_a_coordinate_with_no_client_near_says_who_is_nearest(red_corte):
+    con, admin, p, ids = red_corte
+    kmz = KmzFalso([("C12345 Casa Pérez", [(12.1000, -86.2980), (12.1000, -86.2975)])])
+    with pytest.raises(DatosInvalidos, match="C12345"):
+        ubicar_corte.ubicar(con, admin, coordenada="12.1010, -86.2975", trazas=[{"desde": "cliente", "metros": 60}], kmz=kmz)
+
+
+def test_without_the_kmz_database_it_uses_saved_traces_and_says_so(red_corte, monkeypatch):
+    con, admin, p, ids = red_corte
+    monkeypatch.setattr(lienzo, "conexion_kmz", lambda: None)
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}])
+    assert r["puntos"][0]["cable"] == "Alimentación" and any("sin la base del KMZ" in a for a in r["avisos"])
+
+
+def test_each_calculation_is_written_to_the_audit_log(red_corte):
+    con, admin, p, ids = red_corte
+    ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
+    f = con.execute("SELECT detalle FROM redes.auditoria WHERE accion = 'ubicar_corte' ORDER BY id DESC LIMIT 1").fetchone()
+    assert f["detalle"]["cliente"] == "C12345" and f["detalle"]["trazas"] == [{"desde": "cliente", "metros": 150.0}]
