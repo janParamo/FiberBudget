@@ -83,6 +83,7 @@ def trazo_cable(a: LatLon, b: LatLon, a_mano: list[LatLon], lineas: list[list[La
 from visor_rutas.redes import lienzo  # noqa: E402
 
 _M_POR_GRADO = 111320.0
+MARGEN_LARGO = 0.3                 # the KMZ lines are read at least this share of the cable's length around it
 
 
 def _de_geojson(texto: Any) -> list[list[LatLon]]:
@@ -139,14 +140,15 @@ def trazos_en_vivo(con: Any, cable_ids: list[int], kmz: Any, cfg: dict[str, Any]
         elementos[c["origen_id"]] = {"id": c["origen_id"], "nombre": c["o_nombre"], "lat": c["o_lat"], "lon": c["o_lon"]}
         elementos[c["destino_id"]] = {"id": c["destino_id"], "nombre": c["d_nombre"], "lat": c["d_lat"], "lon": c["d_lon"]}
     puntos_kmz = lienzo.coincidencias_kmz(list(elementos.values()), kmz, lienzo._cambios_puntos(con))
-    margen = float(cfg["margen_caja_m"])
-    lineas = lineas_en_caja(kmz, *_caja([p for c in con_trazo for p in c["a_mano"]], margen))
+    def margen(c: dict[str, Any]) -> float:                          # a long cable drawn straight can have its street a few hundred metres away
+        return max(float(cfg["margen_caja_m"]), MARGEN_LARGO * largo_m(c["a_mano"]))
+    lineas = lineas_en_caja(kmz, *_caja([p for c in con_trazo for p in c["a_mano"]], max(margen(c) for c in con_trazo)))
     salida = dict(sin)
     for c in con_trazo:
         def punta(eid: int, propia: LatLon) -> LatLon:
             k = puntos_kmz.get(eid)
             return (k["lat"], k["lon"]) if k else propia
         a, b = punta(c["origen_id"], c["a_mano"][0]), punta(c["destino_id"], c["a_mano"][-1])
-        caja = _caja([a, b, *c["a_mano"]], margen)
+        caja = _caja([a, b, *c["a_mano"]], margen(c))
         salida[c["id"]] = {**trazo_cable(a, b, c["a_mano"], [l for l in lineas if _toca(l, caja)], cfg), "a_mano": c["a_mano"]}
     return salida

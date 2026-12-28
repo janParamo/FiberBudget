@@ -31,7 +31,7 @@ def _cerca(colores, objetivo, tol=12):
 
 
 def _generar(**kw):
-    datos = {"red": [[(12.1008, -86.3000), (12.1008, -86.2980)]], "puntos": [(12.1001, -86.2995)], "sin_servicio": RECORRIDO[2:][::-1] + [PUNTO],
+    datos = {"red": [RECORRIDO, [(12.1008, -86.3000), (12.1008, -86.2980)]], "puntos": [(12.1001, -86.2995)], "sin_servicio": RECORRIDO[2:][::-1] + [PUNTO],
              "con_servicio": [PUNTO, RECORRIDO[0]], "cuadros": [{"centro": PUNTO, "lado_m": 40, "texto": "Corte: 12.10000, -86.29900"}]}
     return mapa_corte.generar(**{**datos, **kw})
 
@@ -65,3 +65,28 @@ def test_without_tiles_it_returns_none(monkeypatch):
 def test_the_window_is_about_300_m_wide():
     zoom, _ = mapa_corte.encuadre([{"centro": PUNTO, "lado_m": 40, "texto": "x"}])
     assert 250 <= mapa_corte.ancho_m(zoom, PUNTO[0]) <= 450
+
+
+def test_repeated_points_are_drawn_once():
+    # the KMZ has a pole twice, or a pole and a mufa at the same spot: one white circle (also in the budget picture)
+    puntos = [(12.1000, -86.2990), (12.10001, -86.29901), (12.1000, -86.2980)]
+    assert mapa_ruta.sin_repetidos(puntos) == [(12.1000, -86.2990), (12.1000, -86.2980)]
+
+
+def test_the_path_is_drawn_only_where_it_lies_on_a_kmz_line(monkeypatch):
+    # the client's path is not redrawn: only its pieces that are on the KMZ lines get the red / green colour (no jumps to a mufa, no hand traces)
+    monkeypatch.setattr(mapa_ruta._session, "get", lambda url, **kw: _Respuesta(200, _tesela()))
+    monkeypatch.setattr(mapa_ruta, "_has_imagery", lambda *a, **k: True)           # the zoom stays the one of `encuadre`
+    calle = [(12.1000, -86.3000), (12.1000, -86.2980)]
+    salto = (12.1006, -86.2985)                                        # a hand-made jump, off the street
+    cuadros = [{"centro": PUNTO, "lado_m": 40, "texto": "Corte"}]
+    png = mapa_corte.generar(red=[calle], puntos=[], sin_servicio=[(12.1000, -86.2980), PUNTO], con_servicio=[PUNTO, (12.1000, -86.3000), salto],
+                             cuadros=cuadros)
+    imagen = Image.open(io.BytesIO(png)).convert("RGB")
+    zoom, (xc, yc) = mapa_corte.encuadre(cuadros)
+    x, y = mapa_corte.a_pixel(((12.1000 + salto[0]) / 2, (-86.3000 + salto[1]) / 2), zoom, xc, yc)
+    assert not _cerca({imagen.getpixel((int(x), int(y)))}, mapa_corte.VERDE)             # the jump is not drawn
+    x, y = mapa_corte.a_pixel((12.1000, -86.2995), zoom, xc, yc)
+    assert _cerca({imagen.getpixel((int(x), int(y)))}, mapa_corte.VERDE)                 # the street towards the node is green
+    x, y = mapa_corte.a_pixel((12.1000, -86.2985), zoom, xc, yc)
+    assert _cerca({imagen.getpixel((int(x), int(y)))}, mapa_corte.ROJO)                  # towards the client, red

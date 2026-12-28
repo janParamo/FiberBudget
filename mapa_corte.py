@@ -1,7 +1,8 @@
 """Captura del posible corte de fibra (ubicar corte), como la que se manda a las cuadrillas.
 
 Imagen satelital (las teselas Esri de mapa_ruta.py), sin leyenda ni títulos: toda la red del KMZ que cae en la imagen en azul y sus puntos en blanco (como está), y
-encima la ruta de fusión del cliente: en rojo de la casa al corte (sin servicio) y en verde del corte al nodo (sigue activa); un cuadro amarillo con cuatro
+encima la ruta de fusión del cliente coloreando las mismas líneas del KMZ (lo que no está en el KMZ no se dibuja): en rojo de la casa al corte
+(sin servicio) y en verde del corte al nodo (sigue activa); un cuadro amarillo con cuatro
 rayitas (una mira) alrededor del posible corte y su coordenada («Corte: …») escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
 separados, lo justo para ver los dos. Si las teselas no bajan devuelve None: el resultado se muestra igual, sin imagen.
 """
@@ -28,7 +29,8 @@ ANCHO_CUADRO = 5
 RADIO_POSTE = 6
 LETRA = 30
 MAX_ZOOM = 19
-MARGEN_PX = 90                     # the boxes and their text stay this far inside the picture
+MARGEN_PX = 90
+SOBRE_RED_M = 1.5                  # a step of the client's path this close to a KMZ line is that line                     # the boxes and their text stay this far inside the picture
 LatLon = tuple[float, float]
 
 
@@ -70,6 +72,38 @@ def caja(cuadros: list[dict[str, Any]]) -> tuple[float, float, float, float]:
     return oeste, sur, este, norte
 
 
+def _distancia_a_segmento_m(p: LatLon, a: LatLon, b: LatLon) -> float:
+    k = math.cos(math.radians(p[0])) * 111320.0
+    ax, ay, bx, by = (a[1] - p[1]) * k, (a[0] - p[0]) * 111320.0, (b[1] - p[1]) * k, (b[0] - p[0]) * 111320.0
+    dx, dy = bx - ax, by - ay
+    f = 0.0 if dx == dy == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy)))
+    return math.hypot(ax + f * dx, ay + f * dy)
+
+
+def sobre_red(tramo: list[LatLon], red: list[list[LatLon]], tolerancia_m: float = SOBRE_RED_M) -> list[list[LatLon]]:
+    """The pieces of the client's path that lie on a KMZ line (Jan: the KMZ itself is coloured, not a copy of it): a step whose two ends and middle are on a
+    line is kept; a jump to a mufa or a cable drawn by hand is left out."""
+    segmentos = [(a, b) for linea in red for a, b in zip(linea, linea[1:])]
+    if not segmentos:
+        return []
+    def en_red(p: LatLon) -> bool:
+        return any(_distancia_a_segmento_m(p, a, b) <= tolerancia_m for a, b in segmentos
+                   if min(a[0], b[0]) - 0.0002 <= p[0] <= max(a[0], b[0]) + 0.0002 and min(a[1], b[1]) - 0.0002 <= p[1] <= max(a[1], b[1]) + 0.0002)
+    piezas: list[list[LatLon]] = []
+    actual: list[LatLon] = []
+    for p, q in zip(tramo, tramo[1:]):
+        if en_red(p) and en_red(q) and en_red(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)):
+            if not actual:
+                actual = [p]
+            actual.append(q)
+        elif actual:
+            piezas.append(actual)
+            actual = []
+    if actual:
+        piezas.append(actual)
+    return piezas
+
+
 def a_pixel(p: LatLon, zoom: int, xc: float, yc: float) -> tuple[float, float]:
     return ((_lon_to_x(p[1], zoom) - xc) * TILE_SIZE + SIZE[0] / 2, (_lat_to_y(p[0], zoom) - yc) * TILE_SIZE + SIZE[1] / 2)
 
@@ -108,9 +142,9 @@ def generar(*, red: list[list[LatLon]], puntos: list[LatLon], sin_servicio: list
             if len(linea) >= 2:
                 draw.line([a_pixel(p, zoom, xc, yc) for p in linea], fill=AZUL, width=ANCHO_RED, joint="curve")
         for tramo, color in ((con_servicio, VERDE), (sin_servicio, ROJO)):
-            if len(tramo) >= 2:
-                draw.line([a_pixel(p, zoom, xc, yc) for p in tramo], fill=color, width=ANCHO_RECORRIDO, joint="curve")
-        for p in puntos:
+            for pieza in sobre_red(tramo, red):
+                draw.line([a_pixel(p, zoom, xc, yc) for p in pieza], fill=color, width=ANCHO_RECORRIDO, joint="curve")
+        for p in mapa_ruta.sin_repetidos(list(puntos)):
             x, y = a_pixel(p, zoom, xc, yc)
             if -RADIO_POSTE <= x <= SIZE[0] + RADIO_POSTE and -RADIO_POSTE <= y <= SIZE[1] + RADIO_POSTE:
                 draw.ellipse((x - RADIO_POSTE, y - RADIO_POSTE, x + RADIO_POSTE, y + RADIO_POSTE), fill=(255, 255, 255), outline=(0, 0, 0), width=1)
