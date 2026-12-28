@@ -10,6 +10,7 @@
  * El panel de la herramienta activa (#panel-herramienta, abajo al centro, maqueta «2»):
  *   BarraHerramientas.panel({total, final, acciones: [{id, titulo, icono, alClic}], ayuda, chips: [{id, texto, color}]} | null)
  *
+ *   BarraHerramientas.iconos (the drawings of the buttons, for the panel's own buttons)
  *   BarraHerramientas.iniciar({accion(id), mensaje})    BarraHerramientas.marcarActivo(id | null)    BarraHerramientas.activo
  */
 (function () {
@@ -40,6 +41,8 @@
     captura: '<rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
     borrar: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     limpiar: '<path d="M4 18 9 9l5 6 6-10"/><path d="M15 15l6 6M21 15l-6 6"/>',
+    deshacer: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    nueva: '<path d="M12 5v14M5 12h14"/>',
   };
   // `cmd`: a tool the command palette (Ctrl+K) lists; `dibujo`: hidden for a guest and while the network is edited
   const COLUMNA = [
@@ -212,5 +215,5 @@
     else if (panelDe === "red" && GRUPO_DE[id] === "red") document.querySelectorAll("#panel-herramienta [data-chip]").forEach((c) => c.classList.toggle("activo", c.dataset.chip === id));
   }
 
-  window.BarraHerramientas = { iniciar, marcarActivo, panel, panelCifras, get activo() { return activo; } };
+  window.BarraHerramientas = { iniciar, marcarActivo, panel, panelCifras, iconos: I, get activo() { return activo; } };
 })();

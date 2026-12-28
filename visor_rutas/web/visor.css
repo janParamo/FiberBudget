@@ -142,9 +142,6 @@ body.tema-oscuro .mensaje.aviso { color: #e3b341; }
 .confianza.alta { color: var(--ok); }
 .confianza.media { color: #a06000; }
 .confianza.baja { color: var(--error); }
-.medidas li { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.medidas .quitar { border: 0; background: none; color: var(--texto-suave); cursor: pointer; font-size: 14px; }
-.medidas .quitar:hover { color: var(--error); }
 
 .abrir-panel {
   position: absolute; top: 10px; right: 10px; z-index: var(--z-panel); height: 32px; padding: 0 12px;
@@ -173,7 +170,7 @@ body.tema-oscuro .mensaje.aviso { color: #e3b341; }
   border-left: 6px solid #00e5ff;        /* color of the measurement in progress (set by visor.js) */
 }
 .medir-total { margin-left: 10px; font-weight: 700; color: #7ff3ff; white-space: nowrap; }
-.tooltip-medida, .tooltip-tramo {
+.tooltip-medida {
   background: rgba(0, 0, 0, .78); color: #fff; border: 0; box-shadow: none;
   font-weight: 600; padding: 2px 6px; font-variant-numeric: tabular-nums;
 }
@@ -183,8 +180,7 @@ body.tema-oscuro .mensaje.aviso { color: #e3b341; }
   border: 1px solid rgba(0, 0, 0, .6); vertical-align: -1px;
 }
 .btn[hidden] { display: none; }
-.tooltip-tramo { font-size: 11px; }
-.tooltip-medida::before, .tooltip-tramo::before { display: none; }
+.tooltip-medida::before { display: none; }
 .vertice-medida { background: #00e5ff; border: 2px solid #003a40; border-radius: 50%; }
 .iman { border: 2px solid #00e5ff; border-radius: 50%; background: rgba(0, 229, 255, .25); }
 
@@ -738,10 +734,6 @@ table.xl td.sin-calculo { color: #9a9a9a; text-align: center; }
 
 /* Medir: metraje final y total con las reglas de negocio (mapa/medicion_total.js) */
 .medida-detalle { flex-basis: 100%; margin-top: 4px; }
-.medidas li { flex-wrap: wrap; }
-.medida-calc { margin: 4px 0; }
-.medida-total { font-size: 1.15em; color: var(--acento, #0a7d5a); }
-.medida-supuestos { margin: 4px 0; }
 
 /* Ruta de fusión editable (mapa/editar_fusion.js) */
 .ef-bloque { margin-top: 12px; }

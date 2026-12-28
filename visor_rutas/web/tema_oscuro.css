@@ -72,7 +72,6 @@ body.tema-oscuro .lg-abanico { background: #161b24; }
 body.tema-oscuro .lg-abanico:hover { background: #0f213f; }
 body.tema-oscuro .lg-popup .lg-foto { background: #212735; }
 body.tema-oscuro .leyenda-troncales .fila:hover { background: #0e1e3b; }
-body.tema-oscuro .medida-total { color: var(--acento, #89f5d4); }
 body.tema-oscuro .ef-estado.ok { color: var(--ok, #89f5d4); }
 body.tema-oscuro .lg-fila.accion:hover { background: #0f213f; }
 body.tema-oscuro .insignia.splitter-secundario { background: #2e1545; color: #b287d9; }
@@ -212,6 +211,7 @@ body.tema-oscuro .ml-d-aviso { background: #402c0f; color: #f5c387; border: 1px 
 /* ---- tema.css */
 body.tema-oscuro .lg-estado { color: #839ce4; }
 body.tema-oscuro .tk-nota-k { border-color: #887220; }
+body.tema-oscuro .panel-herramienta .ph-accion[aria-disabled="true"] { color: #7e8db0; }
 body.tema-oscuro .vista-presupuesto, body.tema-oscuro .vista-modulo { background: radial-gradient(1200px 500px at 100% -10%, #0f1e40 0%, transparent 60%), #182031; }
 body.tema-oscuro .vp-cabecera { background: rgba(22, 27, 36, 0.86); }
 body.tema-oscuro .vm-tabla td { border-bottom-color: #1c2534; }
