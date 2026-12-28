@@ -48,7 +48,7 @@ async def _recorrido(mundo, tmp_path, monkeypatch):
         await p.esperar("window.Lugares.estado.cargadas.length === %d" % len(ids), 15)
         # ---- el botón de la barra abre la ventana (ya no está deshabilitado) y se elige el archivo
         assert await p.evaluar("document.querySelector('[data-bh=importar]').getAttribute('aria-disabled')") is None
-        await p.clic_en('[data-bh="importar"]')
+        await p.herramienta("importar")
         await p.esperar("!document.getElementById('ik-ventana').hidden", 5)
         assert "Elegir archivo KMZ" in await p.evaluar("document.getElementById('ik-cuerpo').innerText")
         await p.subir_archivo("#ik-archivo", nuevo)

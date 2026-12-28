@@ -27,7 +27,7 @@ async def _pixel(p, lat, lon):
 
 
 async def _colocar(p, herramienta, x, y, nombre, **campos):
-    await p.clic_en(f'[data-bh="{herramienta}"]')
+    await p.herramienta(herramienta)
     await p.clic(x, y)
     await _ventana(p)
     assert await p.evaluar("document.querySelector('.ml-d-pest.activa').dataset.mlPest") == "red"          # the network data come first
@@ -55,7 +55,7 @@ async def _recorrido(mundo):
         assert filas["P-1"]["propiedades"] == {"subtipo": "madera"} and filas["P-1"]["estilo"]["etiqueta"]["visible"] is False
         assert filas["Casa Pérez"]["propiedades"] == {"codigo": "C4455", "id_servicio": "S-9"}
         # un código mal escrito no se guarda y la ventana lo dice
-        await p.clic_en('[data-bh="cliente"]')
+        await p.herramienta("cliente")
         await p.clic(900, 300)
         await _ventana(p)
         await _poner(p, "dr-codigo", "XX")
@@ -67,8 +67,8 @@ async def _recorrido(mundo):
         ids = {f["nombre"]: f["id"] for f in consulta("SELECT id, nombre FROM redes.lugares_elementos")}
         pos = {f["nombre"]: f["geom"]["coordinates"] for f in lugares.arbol(con, admin)["elementos"]}
         px = {n: await _pixel(p, c[1], c[0]) for n, c in pos.items()}
-        await p.clic_en('[data-bh="cable"]')
-        assert "elemento de inicio" in await p.evaluar("document.getElementById('ml-ayuda').textContent")
+        await p.evaluar("window.MisLugares.nuevo('cable', %d); true" % carpeta)          # (no button since Jan dropped the cable tool; the drawing code stays for the cables already saved)
+        assert "elemento de inicio" in await p.evaluar("document.getElementById('ph-ayuda').textContent")
         await p.clic(px["Casa Pérez"][0] + 300, px["Casa Pérez"][1] + 120)                     # a click on nothing does not start a cable
         assert await p.evaluar("window.DibujarRed.dibujando") is True
         assert await p.evaluar("window._dr_puntos === undefined")

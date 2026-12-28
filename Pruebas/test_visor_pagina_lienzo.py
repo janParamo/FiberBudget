@@ -74,9 +74,9 @@ async def _recorrido(zona):
         assert await p_.evaluar("document.getElementById('lz-cuenta').textContent") == "3 de 3 en el esquema"
         assert await p_.evaluar("document.querySelectorAll('#lz-lista .lz-item').length") == 0                     # what is placed leaves the list
         # the canvases follow the theme (bluish in the dark one); its grid follows the pan and the zoom; legend, zoom figure and the label under the pointer
-        assert await p_.evaluar("document.body.classList.contains('tema-oscuro') && getComputedStyle(document.getElementById('lz-lienzo')).backgroundColor") == "rgb(0, 43, 54)"
-        assert await p_.evaluar("getComputedStyle(document.getElementById('mu-lienzo')).backgroundColor") == "rgb(0, 43, 54)"
-        assert "29, 96, 112" in await p_.evaluar("getComputedStyle(document.getElementById('lz-lienzo')).backgroundImage")      # the squared paper is still there in the dark theme
+        assert await p_.evaluar("document.body.classList.contains('tema-oscuro') && getComputedStyle(document.getElementById('lz-lienzo')).backgroundColor") == "rgb(7, 19, 48)"
+        assert await p_.evaluar("getComputedStyle(document.getElementById('mu-lienzo')).backgroundColor") == "rgb(7, 19, 48)"
+        assert "29, 59, 122" in await p_.evaluar("getComputedStyle(document.getElementById('lz-lienzo')).backgroundImage")      # the squared paper is still there in the dark theme
         if os.environ.get("CAPTURAS"):
             await p_.captura(os.path.join(tempfile.gettempdir(), "esquema_oscuro.png"))
         leyenda = await p_.evaluar("document.getElementById('lz-leyenda').innerText")

@@ -118,9 +118,8 @@
     return mejor;
   }
 
-  function ayuda(texto) {
-    const caja = document.getElementById("ml-ayuda");
-    if (caja) { caja.hidden = !texto; caja.textContent = texto || ""; }
+  function ayuda(texto) {                                  // one line in the panel at the bottom of the map (mapa/barra_herramientas.js)
+    if (window.BarraHerramientas) window.BarraHerramientas.ayuda(texto);
   }
 
   function pintarCable() {
@@ -179,7 +178,7 @@
     mapa.getContainer().classList.add("ml-colocando");
     const c = dr.cable = { carpetaId, puntos: [], linea: L.polyline([], { color: "#1f6feb", weight: 4, interactive: false }).addTo(mapa),
                            guia: L.polyline([], { color: "#1f6feb", weight: 2, dashArray: "6 6", interactive: false }).addTo(mapa), anillos: L.layerGroup().addTo(mapa) };
-    c.alClic = (ev) => agregarPunto(ev.latlng);
+    c.alClic = (ev) => { if (!(ev.originalEvent && (ev.originalEvent.ctrlKey || ev.originalEvent.metaKey))) agregarPunto(ev.latlng); };
     c.alMover = (ev) => {
       if (!c.puntos.length) return;
       const el = elementoCerca(ev.latlng);
@@ -195,7 +194,7 @@
     };
     mapa.on("click", c.alClic).on("mousemove", c.alMover).on("dblclick", c.alDoble);
     document.addEventListener("keydown", c.alTecla, true);
-    ayuda("Cable: clic en el elemento de inicio, en el recorrido (se pega a postes y mufas) y en el elemento final · Enter termina · doble clic acerca el mapa (no termina) · Retroceso quita el último · Esc cancela");
+    ayuda("Cable: clic en el elemento de inicio, el recorrido y el final");
     if (window.BarraHerramientas) window.BarraHerramientas.marcarActivo("cable");
   }
 

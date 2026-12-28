@@ -141,14 +141,32 @@ def test_the_recovery_endpoint_has_a_rate_limit(web, con_redes):
 
 def test_the_style_logo_and_picture_of_the_entry_screens_are_public_and_the_other_auth_routes_still_work(web, con_redes):
     anonimo = TestClient(main.app, follow_redirects=False)
-    for ruta, tipo in (("/auth/estilo.css", "text/css"), ("/auth/logo.svg", "image/svg+xml"), ("/auth/red.svg", "image/svg+xml")):
+    for ruta, tipo in (("/auth/estilo.css", "text/css"), ("/auth/logo.svg", "image/svg+xml"), ("/auth/red.svg", "image/svg+xml"),
+                       ("/auth/tema.css", "text/css"), ("/auth/entrada.js", "text/javascript")):
         r = anonimo.get(ruta)
         assert r.status_code == 200 and r.headers["content-type"].startswith(tipo) and len(r.content) > 200, ruta
+    tema = anonimo.get("/auth/tema.css").text
+    assert "--fb-celeste: #19b5ff" in tema and "--fb-azul: #2f80ff" in tema and ".fb-ico" in tema
+    logo = anonimo.get("/auth/logo.svg").text
+    assert 'aria-label="Fiber Budget"' in logo and logo.count("<circle") >= 8          # the cable cut: sheath, six fibres, centre
     assert anonimo.get("/auth/otra.css").status_code in (401, 404)
     assert anonimo.get("/auth/yo").status_code == 401 and anonimo.get("/auth/consultas").status_code == 401           # they are still behind the session
     for pagina in ("/login", "/olvido", "/mfa"):
         cuerpo = anonimo.get(pagina).text
-        assert "/auth/estilo.css" in cuerpo and "Bienvenido" in cuerpo and "Fiber Budget" in cuerpo and "/auth/red.svg" in cuerpo, pagina
+        assert "/auth/estilo.css" in cuerpo and "Fiber <b>Budget</b>" in cuerpo and "/auth/red.svg" in cuerpo, pagina
+        assert pagina != "/login" or "Bienvenido de vuelta" in cuerpo
+        assert "/auth/tema.css" in cuerpo and "/auth/entrada.js" in cuerpo and 'class="heroe"' in cuerpo and 'class="pie-seguridad"' in cuerpo, pagina
+    assert 'class="codigo" type="password"' in anonimo.get("/mfa").text          # the 6-digit code stays hidden and, by its class, gets no eye
+
+
+def test_the_entry_screens_say_whether_mfa_is_on(web, con_redes, monkeypatch):
+    anonimo = TestClient(main.app, follow_redirects=False)
+    for pagina in ("/login", "/olvido", "/mfa"):
+        assert 'data-mfa="1"' in anonimo.get(pagina).text, pagina
+    monkeypatch.setenv("MFA_HABILITADO", "0")                        # read on every request: no restart
+    for pagina in ("/login", "/olvido", "/mfa"):
+        cuerpo = anonimo.get(pagina).text
+        assert 'data-mfa="0"' in cuerpo and 'data-mfa="?"' not in cuerpo, pagina
 
 
 def test_five_wrong_codes_close_the_session_and_the_cookie_is_gone(web, con_redes):
@@ -370,3 +388,14 @@ def test_the_viewer_page_is_still_the_home_of_the_other_roles(web, con_redes, mo
     c = _admin_dentro(web, con_redes, monkeypatch, "ana", "editor")
     assert c.get("/", headers=HTML).status_code == 200
     assert TestClient(main.app, follow_redirects=False).get("/visor/campo/config").status_code in (401, 404)         # no session and no key: closed
+
+
+def test_the_entry_screens_ask_for_their_shared_files_with_a_version_so_an_old_cached_copy_is_not_mixed_in(web, con_redes):
+    """estilo.css keeps its name and is cached an hour: after an update, a browser with the old copy would mix it with the new page."""
+    anonimo = TestClient(main.app, follow_redirects=False)
+    for pagina in ("/login", "/olvido", "/mfa"):
+        cuerpo = anonimo.get(pagina).text
+        for archivo in ("/auth/tema.css?v=", "/auth/estilo.css?v=", "/auth/entrada.js?v="):
+            assert archivo in cuerpo, (pagina, archivo)
+    r = anonimo.get("/auth/estilo.css?v=2")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/css")         # still public with the version on it

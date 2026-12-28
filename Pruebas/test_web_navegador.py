@@ -72,6 +72,122 @@ def mundo(entorno, con_redes, base_redes, monkeypatch):
     servicio.cerrar()
 
 
+def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.readyState === 'complete' && window.Entrada && document.querySelector('.pie-seguridad') && document.querySelector('.pie-seguridad').textContent", 20)
+            # ---- the security note tells the truth: plain http, MFA off
+            assert (await p.evaluar("document.querySelector('.pie-seguridad').textContent")).strip() == "Red interna de IDEAY"
+            assert await p.evaluar("Entrada.textoPie('https:', true)") == {"texto": "Conexión cifrada · Verificación en dos pasos activa", "cifrada": True}
+            assert (await p.evaluar("Entrada.textoPie('http:', true)"))["texto"] == "Red interna de IDEAY · Verificación en dos pasos activa"
+            # ---- the light fields keep dark text even when the browser autofills them, and Edge's own eye is hidden (only ours shows)
+            assert await p.evaluar("getComputedStyle(document.getElementById('password')).colorScheme") == "light"
+            assert await p.evaluar("[...document.styleSheets].flatMap(s => [...s.cssRules]).some(r => (r.selectorText || '').includes('::-ms-reveal') && r.style.display === 'none')")
+            # ---- each icon of the presentation sits in the middle of its little box
+            assert await p.evaluar("""[...document.querySelectorAll('.rasgo > span')].every(c => { const a = c.getBoundingClientRect(), b = c.querySelector('svg').getBoundingClientRect();
+                                        return Math.abs((a.left + a.right) - (b.left + b.right)) <= 2 && Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 2; })""")
+            # ---- the eye shows and hides the password
+            assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
+            assert await p.evaluar("document.getElementById('password').type") == "password"
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            assert await p.evaluar("[document.getElementById('password').type, document.querySelector('.ojo').title]") == ["text", "Ocultar contraseña"]
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            assert await p.evaluar("[document.getElementById('password').type, document.querySelector('.ojo').title]") == ["password", "Mostrar contraseña"]
+            # ---- no eye on a code field, and running it again does not duplicate the eye
+            await p.evaluar("""(() => { const l = document.createElement('label'); l.className = 'campo'; l.innerHTML = '<input class="codigo" type="password">';
+                                        document.getElementById('form').appendChild(l); Entrada.ponerOjos(); Entrada.ponerOjos(); l.remove(); return true; })()""")
+            assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
+            # ---- the eye shows where the keyboard is (a visible ring), and the presentation's line is not a heading before the card's h1
+            await p.evaluar("document.getElementById('password').focus(); true")
+            for tipo in ("keyDown", "keyUp"):                                                      # Tab from the password: the keyboard lands on the eye
+                await p.enviar("Input.dispatchKeyEvent", type=tipo, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+            assert await p.evaluar("document.activeElement.className") == "ojo"
+            assert await p.evaluar("getComputedStyle(document.querySelector('.ojo')).outlineStyle") != "none"
+            assert await p.evaluar("[...document.querySelectorAll('h1, h2, h3')].map(h => h.tagName)") == ["H1"]
+            # ---- a failed login hides the password again, even if the eye had shown it
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            await p.evaluar("(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = 'mal-mal-1234', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("document.getElementById('error').textContent", 15)
+            assert await p.evaluar("[document.getElementById('password').type, document.querySelector('.ojo').title]") == ["password", "Mostrar contraseña"]
+            # ---- with the eye open, the same password goes and the viewer opens
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/'", 30)
+        async with navegador(ancho=390, alto=844) as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.readyState === 'complete' && document.getElementById('entrar')", 20)
+            # ---- on a phone only the card is left, and the button fits
+            assert await p.evaluar("getComputedStyle(document.querySelector('.heroe')).display") == "none"
+            assert await p.evaluar("document.getElementById('entrar').getBoundingClientRect().right <= 390")
+            assert await p.evaluar("document.querySelector('.vidrio').getBoundingClientRect().right <= 390 && document.documentElement.scrollWidth <= 390")
+            # ---- and the brand is still there, on the card (the presentation with its brand is hidden)
+            for ruta in ("/login", "/olvido"):
+                await p.enviar("Page.navigate", url=base + ruta)
+                await p.esperar("document.readyState === 'complete' && document.querySelector('.vidrio')", 20)
+                assert await p.evaluar("(() => { const m = document.querySelector('.vidrio .marca'); return !!m && m.getBoundingClientRect().height > 0 && m.innerText.replace(/\\s+/g, ' ').trim(); })()") == "Fiber Budget", ruta
+            # ---- olvido: the notice and the field under it do not touch; the password fields there are named by what they ask, not by the eye
+            await p.evaluar("document.getElementById('f-usuario').hidden = true; document.getElementById('f-codigo').hidden = false; document.getElementById('f-nueva').hidden = false; true")
+            assert await p.evaluar("document.querySelector('#f-codigo .campo').getBoundingClientRect().top - document.querySelector('#f-codigo .aviso').getBoundingClientRect().bottom") >= 10
+            assert await p.evaluar("document.getElementById('nueva').getAttribute('aria-label')") == "Contraseña nueva"
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
+def test_a_login_sent_before_the_page_is_ready_never_puts_the_password_in_the_address(mundo, monkeypatch):
+    """The page script waits for the style sheets; a quick Enter (autofill) used to post the form the old way, with the password in the address."""
+    ruta = next(r for r in mundo.app.router.routes if getattr(r, "path", "") == "/auth/tema.css")
+    original = ruta.app
+
+    async def lenta(scope, receive, send):
+        await asyncio.sleep(3)
+        await original(scope, receive, send)
+    monkeypatch.setattr(ruta, "app", lenta)
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.getElementById('form')", 20)
+            assert await p.evaluar("document.readyState") != "complete"                   # the style sheet is still on its way
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/' || location.search.includes('password')", 30)
+            assert "password" not in await p.evaluar("location.href")
+            assert await p.evaluar("location.pathname") == "/"                               # and the early Enter still logs in
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
+def test_mfa_code_field_has_no_eye_and_account_password_fields_do(mundo, monkeypatch):
+    monkeypatch.setenv("MFA_HABILITADO", "0")
+
+    async def correr(puerto):
+        base = f"http://127.0.0.1:{puerto}"
+        async with navegador() as p:
+            # ---- «¿Olvidé mi contraseña?» without a session: the two new-password fields get an eye, and the note is there
+            await p.enviar("Page.navigate", url=base + "/olvido")
+            await p.esperar("document.readyState === 'complete' && window.Entrada && document.querySelector('.pie-seguridad').textContent", 20)
+            assert await p.evaluar("document.querySelectorAll('.campo .ojo').length") == 2
+            assert (await p.evaluar("document.querySelector('.pie-seguridad').textContent")).strip() == "Red interna de IDEAY"
+            # ---- «Mi cuenta»: four password fields with an eye, no security note (it is an inside screen)
+            await p.enviar("Page.navigate", url=base + "/login")
+            await p.esperar("document.readyState === 'complete' && document.getElementById('form')", 20)
+            await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("location.pathname === '/'", 30)
+            await p.enviar("Page.navigate", url=base + "/cuenta")
+            await p.esperar("document.readyState === 'complete' && window.Entrada && document.querySelector('.vidrio.sola')", 20)
+            assert await p.evaluar("document.querySelectorAll('.campo .ojo').length") == 4
+            assert await p.evaluar("document.querySelector('.pie-seguridad') === null")
+
+    with servidor_real(mundo.app) as puerto:
+        asyncio.run(correr(puerto))
+
+
 def test_login_then_the_viewer_works_in_a_real_browser(mundo):
     async def correr(puerto):
         base = f"http://127.0.0.1:{puerto}"

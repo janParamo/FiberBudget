@@ -315,11 +315,8 @@
     sincronizarMapa();
   }
 
-  function ayuda(texto) {
-    const caja = $("ml-ayuda");
-    if (!caja) return;
-    caja.hidden = !texto;
-    caja.textContent = texto || "";
+  function ayuda(texto) {                                  // one line in the panel at the bottom of the map (mapa/barra_herramientas.js)
+    if (window.BarraHerramientas) window.BarraHerramientas.ayuda(texto);
   }
 
   function estiloInicial(tipo) {
@@ -464,6 +461,7 @@
       dibujo._createVertex = function (ev) {
         if (this._soloEnter) {
           if (ev.originalEvent && ev.originalEvent.detail > 1) return;
+          if (ev.originalEvent && (ev.originalEvent.ctrlKey || ev.originalEvent.metaKey)) return;     // Ctrl+click never puts a point (as when measuring)
           const ll = this._layer.getLatLngs(), ultimo = ll[ll.length - 1];
           if (ultimo && this._map.latLngToContainerPoint(ultimo).distanceTo(this._map.latLngToContainerPoint(ev.latlng)) < 4) return;
         }
@@ -488,17 +486,21 @@
         else aviso(`Faltan puntos: ${tipo === "ruta" ? "una ruta lleva al menos 2" : "un polígono lleva al menos 3"}`, "error");
       } else if (ev.key === "Backspace" && puntos() > 1) { ev.preventDefault(); dibujo._removeLastVertex(); }
     };
+    // the right click ends the shape, as it ends a measure or a hand route (visor.js leaves its menu alone while ml.trazando)
+    const alDerecho = () => { if (puntos() >= minimo) dibujo._finishShape(); else aviso(`Faltan puntos: ${tipo === "ruta" ? "una ruta lleva al menos 2" : "un polígono lleva al menos 3"}`, "error"); };
+    ml.trazando = true;
     t.finDibujo = () => {
       t.finDibujo = null;
+      ml.trazando = false;
       dibujo._soloEnter = false;
-      mapa.off("dblclick", alDoble).off("pm:drawstart", alInicio);
+      mapa.off("dblclick", alDoble).off("pm:drawstart", alInicio).off("contextmenu", alDerecho);
       if (dibujo._layer) dibujo._layer.off("pm:vertexadded", alVertice);
       document.removeEventListener("keydown", alTecla, true);
     };
     const alInicio = (ev) => ev.workingLayer.on("pm:vertexadded", alVertice);
-    mapa.on("dblclick", alDoble).on("pm:drawstart", alInicio);
+    mapa.on("dblclick", alDoble).on("pm:drawstart", alInicio).on("contextmenu", alDerecho);
     document.addEventListener("keydown", alTecla, true);
-    ayuda(`${tipo === "ruta" ? "Ruta" : "Polígono"}: clic para cada punto · Enter termina · doble clic acerca el mapa (no termina) · Retroceso quita el último · Esc cancela`);
+    ayuda(`${tipo === "ruta" ? "Ruta" : "Polígono"}: marque cada punto en el mapa`);
     mapa.once("pm:create", (ev) => {
       if (t.finDibujo) t.finDibujo();
       if (ml.trabajo !== t) { mapa.removeLayer(ev.layer); return; }
@@ -529,7 +531,7 @@
     limpiarTrabajo();
     ml.modo = { tipo, carpetaId };
     mapa.getContainer().classList.add("ml-colocando");
-    ayuda(`${TITULO[tipo]}: clic en el mapa donde va · Esc cancela`);
+    ayuda(`${TITULO[tipo]}: clic en el mapa donde va`);
     if (window.BarraHerramientas) window.BarraHerramientas.marcarActivo(tipo);
     const fin = () => { mapa.off("click", alClic); document.removeEventListener("keydown", alTecla, true); mapa.getContainer().classList.remove("ml-colocando"); ml.modo = null; ayuda(""); };
     const alClic = async (ev) => { fin(); await abrirDialogo({ tipo, carpetaId, lat: ev.latlng.lat, lon: ev.latlng.lng }); };
@@ -841,9 +843,9 @@
     } else if (clave.t === "c") {
       const ed = editable(c);
       if (ed) m.push(["Nueva carpeta", () => nuevaCarpeta(c.id)], ["Agregar marca de posición aquí", () => nuevo("marca", c.id, { centro: true })],
-        ["Agregar ruta", () => nuevo("ruta", c.id)], ["Agregar polígono", () => nuevo("poligono", c.id)], null,
+        ["Agregar ruta", () => nuevo("ruta", c.id)], null,          // no «Agregar polígono»: Jan no lo usa (paso 2); los polígonos guardados se siguen viendo y editando
         ["Agregar mufa", () => nuevo("mufa", c.id)], ["Agregar poste", () => nuevo("poste", c.id)], ["Agregar cliente", () => nuevo("cliente", c.id)],
-        ["Agregar nodo / OLT", () => nuevo("nodo", c.id)], ["Agregar ODF", () => nuevo("odf", c.id)], ["Agregar cable", () => nuevo("cable", c.id)], null);
+        ["Agregar nodo / OLT", () => nuevo("nodo", c.id)], ["Agregar ODF", () => nuevo("odf", c.id)], null);
       m.push(["Encuadrar", () => encuadrar(c.id)]);
       if (ed) m.push(["Cambiar nombre", () => renombrarCarpeta(c)]);
       if (c.propia) m.push(["Compartir…", () => compartir(c)]);
@@ -992,7 +994,7 @@
       pendiente = setTimeout(() => sincronizarMapa(true), 60);
     });
     if (mapa.pm && mapa.pm.setLang) mapa.pm.setLang("es");
-    document.body.insertAdjacentHTML("beforeend", `<input type="file" id="ml-archivo" accept=".kmz,.kml" hidden><div id="ml-ayuda" class="ml-ayuda" hidden></div>`);
+    document.body.insertAdjacentHTML("beforeend", `<input type="file" id="ml-archivo" accept=".kmz,.kml" hidden>`);
     if (window.DibujarRed) window.DibujarRed.iniciar({ mapa, aviso });
     if (window.KmzCambios) window.KmzCambios.iniciar({ mapa, aviso });
     if (window.ImportarKmz) window.ImportarKmz.iniciar({ mapa, aviso });
@@ -1025,6 +1027,6 @@
     if (window.BarraHerramientas) window.BarraHerramientas.marcarActivo("cable");
   }
 
-  window.MisLugares = { iniciar, nuevo, editar, volarA, cargar, elementosRed, abrirCable, get estado() { return { carpetas: ml.carpetas.size, elementos: ml.elementos.size, listo: ml.listo }; },
+  window.MisLugares = { iniciar, nuevo, editar, volarA, cargar, elementosRed, abrirCable, get trazando() { return !!ml.trazando; }, get estado() { return { carpetas: ml.carpetas.size, elementos: ml.elementos.size, listo: ml.listo }; },
                         get trabajando() { return !!ml.trabajo || !!ml.modo || !!(window.DibujarRed && window.DibujarRed.dibujando); }, _ml: ml };
 })();

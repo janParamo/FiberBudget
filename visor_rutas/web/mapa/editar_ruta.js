@@ -7,8 +7,9 @@
  *
  *   «✎ Editar ruta» (tarjeta Ruta): los puntos se arrastran, clic en el punto medio de un tramo agrega uno, clic derecho en un punto lo quita.
  *   «＋ Poste a mano»: clic en el mapa agrega un poste nuevo (clic en uno de los suyos lo quita).
- *   «✎ Ruta a mano» (barra de abajo): clic para cada punto (se pega a postes y mufas), Enter termina (el doble clic acerca el mapa, no termina); el presupuesto se va
- *   generando mientras se dibuja. «Volver a la de Google» rehace la ruta de la coordenada. «Guardar en Mis lugares» guarda la ruta.
+ *   «Ruta a mano» (columna de herramientas): clic para cada punto (se pega a postes y mufas), Ctrl+clic no pone punto, Enter o clic derecho termina (el doble clic
+ *   acerca el mapa, no termina); el presupuesto se va generando mientras se dibuja. Mientras se dibuja o se edita, el panel de abajo muestra el total y el
+ *   total con reserva del último recálculo («—» antes del primero). «Volver a la de Google» rehace la ruta de la coordenada. «Guardar en Mis lugares» guarda la ruta.
  */
 (function () {
   "use strict";
@@ -52,8 +53,21 @@
     er.error = null;
     er.editada = true;
     er.ctx.aplicar(r.datos, r.coordenada);
+    cifras(r.datos.ruta);
     pintarPostes();
     er.ctx.mensaje(`Ruta ${er.deNada ? "dibujada" : "editada"}: ${Number(r.datos.ruta.distancia_m).toLocaleString("en-US", { maximumFractionDigits: 1 })} m, metraje final ${Number(r.datos.ruta.metraje_final_m).toLocaleString("en-US", { maximumFractionDigits: 1 })} m. Recalculando el presupuesto aproximado…`, "ok");
+  }
+
+  // ------------------------------------------------------------------ panel de abajo (total y total con reserva)
+  function mostrarPanel(ruta) {
+    if (!window.BarraHerramientas) return;
+    window.BarraHerramientas.panel({ total: "—", final: null }, "ruta");
+    if (ruta) cifras(ruta);
+  }
+
+  function cifras(ruta) {
+    if (!window.BarraHerramientas || !er.modo || er.modo === "poste") return;
+    window.BarraHerramientas.panelCifras(er.ctx.metros(ruta.distancia_m), "con reserva " + er.ctx.metros(ruta.metraje_final_m));
   }
 
   // ------------------------------------------------------------------ editar los puntos de la ruta
@@ -67,6 +81,8 @@
     er.capa.pm.enable({ allowSelfIntersection: true, snappable: false });
     er.capa.on("pm:edit pm:vertexadded pm:vertexremoved pm:markerdragend", programar);
     er.ctx.mapa.doubleClickZoom.disable();
+    document.addEventListener("keydown", alTecla, true);     // Enter ends the editing, as it ends a measure or a hand route
+    mostrarPanel(er.editada ? d.ruta : null);
     er.ctx.mensaje("Editar ruta: arrastre un punto, clic en el punto medio de un tramo para agregar uno, clic derecho en un punto para quitarlo", "ok");
     er.ctx.repintar();
   }
@@ -80,10 +96,10 @@
     document.removeEventListener("keydown", alTecla, true);
     er.ctx.mapa.doubleClickZoom.enable();
     er.ctx.mapa.getContainer().classList.remove("midiendo");
-    const ayuda = $("medir-ayuda");
-    if (ayuda && er.ayudaPropia) { ayuda.hidden = true; er.ayudaPropia = false; }
+    if (window.BarraHerramientas) window.BarraHerramientas.panel(null, "ruta");
     er.modo = null;
     er.puntos = [];
+    if (window.BarraHerramientas && window.BarraHerramientas.activo === "ruta-mano") window.BarraHerramientas.marcarActivo(null);
   }
 
   function terminar() {
@@ -113,14 +129,14 @@
     er.linea = L.polyline([], { color: "#ffe600", weight: 5, interactive: false }).addTo(mapa);
     er.guia = L.polyline([], { color: "#ffe600", weight: 2, dashArray: "6 6", interactive: false }).addTo(mapa);
     mapa.getContainer().classList.add("midiendo");
-    const ayuda = $("medir-ayuda");
-    if (ayuda) { ayuda.hidden = false; ayuda.textContent = "Ruta a mano: clic para cada punto (se pega a postes y mufas) · Enter termina · doble clic acerca el mapa (no termina) · Retroceso quita el último · Esc cancela. El presupuesto se va calculando."; er.ayudaPropia = true; }
+    mostrarPanel(null);
     mapa.on("click", alClicMapa).on("mousemove", alMover).on("dblclick", alDoble);
     document.addEventListener("keydown", alTecla, true);
     er.ctx.repintar();
   }
 
   function agregarPunto(latlng) {
+    if (er.ctx.conCtrl && er.ctx.conCtrl()) return;          // Ctrl+click never puts a point
     const ll = er.ctx.imantar(latlng);
     const ultimo = er.puntos[er.puntos.length - 1];
     if (ultimo && ultimo.equals(ll)) return;                 // the second click of a double click

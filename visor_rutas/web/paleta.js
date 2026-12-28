@@ -24,9 +24,10 @@
       lista.push({ grupo: "Ir a", texto: b.querySelector(".menu-texto").textContent, icono: svg ? svg.outerHTML : "", hacer: () => b.click() });
     });
     if (!document.body.classList.contains("es-guest")) {
-      document.querySelectorAll("#barra-herramientas [data-bh]").forEach((b) => {
+      document.querySelectorAll("#herramientas [data-bh][data-cmd]").forEach((b) => {        // the tools of the column, its menus and the types of «Agregar a la red»
         if (b.getAttribute("aria-disabled") === "true") return;
-        lista.push({ grupo: "Herramientas del mapa", texto: b.getAttribute("aria-label") || b.title, detalle: (b.title.split(": ")[1] || ""), icono: b.innerHTML,
+        const icono = b.querySelector("svg");
+        lista.push({ grupo: "Herramientas del mapa", texto: b.getAttribute("aria-label") || b.title, detalle: (b.title.split(": ")[1] || ""), icono: icono ? icono.outerHTML : "",
                      hacer: () => { irAlMapa(); b.click(); } });
       });
     }

@@ -97,14 +97,14 @@ async def _recorrido_dueno(mundo, tmp_path):
     async with pagina_edge(1366, 768, con=con) as p:
         await p.esperar("window.MisLugares && window.MisLugares.estado.listo", 20)
         await _plegar_secciones(p)
-        # ---- la barra de herramientas: dentro de la barra inferior (no sobre el mapa); lo que no es de esta fase, deshabilitado y con su razón
-        botones = await p.evaluar("[...document.querySelectorAll('#barra-herramientas [data-bh]')].map(b => [b.dataset.bh, b.getAttribute('aria-disabled') === 'true', b.title])")
-        assert [b[0] for b in botones] == ["marca", "poligono", "ruta", "medir", "mufa", "poste", "cliente", "nodo", "odf", "cable", "importar", "masivas", "postes"]
-        assert [b[0] for b in botones if b[1]] == [] and "Coordenadas masivas" in botones[11][2]
-        cajas = await p.cajas(barra="#barra-herramientas", buscador="#buscador", zoom=".leaflet-control-zoom", lugares="#lugares", abajo="#barra")
+        # ---- las herramientas: una columna a la derecha del mapa (paso 2), con sus menús; nada deshabilitado; sin polígono
+        botones = await p.evaluar("[...document.querySelectorAll('#herramientas [data-bh]')].map(b => [b.dataset.bh, b.getAttribute('aria-disabled') === 'true', b.title])")
+        assert [b[0] for b in botones] == ["mano", "medir", "lugares", "red", "presupuesto", "mas", "marca", "ruta", "ruta-mano", "masivas", "recientes", "limpiar",
+                                           "captura", "borrar-medidas", "postes", "nodo", "mufa", "poste", "cliente", "odf", "importar"]
+        assert [b[0] for b in botones if b[1] and b[0] != "borrar-medidas"] == [] and "Coordenadas masivas" in dict((b[0], b[2]) for b in botones)["masivas"]
+        cajas = await p.cajas(barra="#barra-herramientas", buscador="#buscador", zoom=".leaflet-control-zoom", lugares="#lugares")
         assert cajas["barra"]["y"] >= cajas["buscador"]["y"] + cajas["buscador"]["h"] and not se_cruzan(cajas["barra"], cajas["buscador"])
         assert not se_cruzan(cajas["barra"], cajas["lugares"]) and not se_cruzan(cajas["barra"], cajas["zoom"])
-        assert await p.evaluar("!!document.querySelector('#barra > #barra-herramientas')") and cajas["barra"]["y"] >= cajas["abajo"]["y"]
         # ---- carpetas: la raíz, una carpeta y una subcarpeta (clic derecho)
         assert [f["texto"] for f in await _filas(p)] == ["▾ Mis lugares"]
         items = await _menu(p, "r", "Nueva carpeta")
@@ -113,14 +113,14 @@ async def _recorrido_dueno(mundo, tmp_path):
         await _esperar_carga(p, 1, 0)
         visita = consulta("SELECT id FROM redes.lugares_carpetas")[0]["id"]
         items = await _menu(p, f"c:{visita}", "Nueva carpeta")
-        assert [i[0] for i in items if i[0]][:5] == ["Nueva carpeta", "Agregar marca de posición aquí", "Agregar ruta", "Agregar polígono", "Agregar mufa"]
+        assert [i[0] for i in items if i[0]][:5] == ["Nueva carpeta", "Agregar marca de posición aquí", "Agregar ruta", "Agregar mufa", "Agregar poste"]
         assert ("Guardar como proyecto…", False) in [tuple(i) for i in items]
         await _texto_pedido(p, "Postes")
         await _esperar_carga(p, 2, 0)
         postes = consulta("SELECT id FROM redes.lugares_carpetas WHERE nombre = 'Postes'")[0]["id"]
         # ---- marca de posición: botón de la barra, un clic en el mapa; la ventana se abre con la posición y el pincho se arrastra
-        await p.clic_en('[data-bh="marca"]')
-        assert "clic en el mapa" in await p.evaluar("document.getElementById('ml-ayuda').textContent")
+        await p.herramienta("marca")
+        assert "clic en el mapa" in await p.evaluar("document.getElementById('ph-ayuda').textContent")
         await p.clic(800, 420)
         await _ventana_marca(p, "Cliente Pérez")
         lat0 = float(await p.evaluar("document.getElementById('ml-d-lat').value"))
@@ -155,7 +155,7 @@ async def _recorrido_dueno(mundo, tmp_path):
         marca = consulta("SELECT nombre, version, ST_Y(geom) AS lat FROM redes.lugares_elementos")[0]
         assert (marca["nombre"], marca["version"]) == ("Cliente Pérez 2", 2) and marca["lat"] == pytest.approx(12 + 7 / 60 + 22.5 / 3600, abs=1e-6)
         # ---- ruta: tres clics y Enter; la pestaña Medidas; luego se mueve un vértice con el ratón
-        await p.clic_en('[data-bh="ruta"]')
+        await p.herramienta("ruta")
         await p.esperar("document.getElementById('ml-dialogo') && !document.getElementById('ml-dialogo').hidden", 10)
         zoom_antes = await p.evaluar("window.visor.mapa.getZoom()")
         await _dibujar(p, [(640, 300), (760, 380)], doble=False)
@@ -192,8 +192,8 @@ async def _recorrido_dueno(mundo, tmp_path):
         ruta = consulta("SELECT nombre, estilo, ST_NPoints(geom) AS n, ST_Length(geom::geography) AS m FROM redes.lugares_elementos WHERE tipo = 'ruta'")[0]
         assert (ruta["nombre"], ruta["n"], ruta["estilo"]["linea"]["color"], ruta["estilo"]["linea"]["grosor"]) == ("Tramo norte", 3, "#00aa00", 6.0)
         assert ruta["m"] == pytest.approx(longitud_despues, rel=0.01)
-        # ---- polígono: cuatro clics; área en la pestaña Medidas
-        await p.clic_en('[data-bh="poligono"]')
+        # ---- polígono: ya no hay botón ni entrada de menú (paso 2), pero Mis lugares los sigue manejando (los de un KMZ, los guardados): cuatro clics; área en Medidas
+        await p.evaluar("window.MisLugares.nuevo('poligono'); true")
         await p.esperar("document.getElementById('ml-dialogo') && !document.getElementById('ml-dialogo').hidden", 10)
         await _dibujar(p, [(600, 450), (720, 450), (720, 540), (600, 540)])
         await p.evaluar("document.querySelector('[data-ml-pest=medidas]').click()")
@@ -327,7 +327,7 @@ def test_la_primera_marca_ya_ofrece_la_lista_de_carpetas(mundo):
             await p.esperar("window.MisLugares && window.MisLugares.estado.listo", 20)
             assert (await p.evaluar("window.MisLugares.estado")) == {"carpetas": 0, "elementos": 0, "listo": True}
             for herramienta in ("marca", "ruta"):
-                await p.clic_en(f'[data-bh="{herramienta}"]')
+                await p.herramienta(herramienta)
                 if herramienta == "marca":
                     await p.clic(800, 420)
                 await p.esperar("document.getElementById('ml-dialogo') && !document.getElementById('ml-dialogo').hidden", 10)

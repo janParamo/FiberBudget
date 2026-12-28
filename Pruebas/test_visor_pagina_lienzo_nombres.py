@@ -97,7 +97,7 @@ async def _ventana_del_esquema(zona):
         await p.evaluar("window.__ventanas = []; window.__stubs.cerrar_ventana = (t) => { window.__ventanas.push(['cerrar', t]); return {ok: true}; }; true")
         await p.esperar("!document.getElementById('modal-lz').hidden && document.querySelectorAll('#lz-lista .lz-item').length === 3", 30)      # it opens by itself
         assert await p.evaluar("window.visor.aparte") == "esquema" and await p.evaluar("document.title") == "Esquema de zona · Jalapa – Fiber Budget"
-        cajas = await p.cajas(mapa="#mapa", barra="#barra", menu="#menu-lateral", aparte="#lz-aparte", max="#lz-max")
+        cajas = await p.cajas(mapa="#mapa", barra="#herramientas", menu="#menu-lateral", aparte="#lz-aparte", max="#lz-max")
         assert all(v is None for v in cajas.values()), cajas                                              # only the schema: nothing to pop out again
         m = (await p.cajas(m="#modal-lz"))["m"]
         assert m["w"] == 1100 and m["h"] == 760, m                                                        # it fills the window

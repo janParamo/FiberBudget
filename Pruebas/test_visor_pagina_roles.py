@@ -24,7 +24,7 @@ async def _guest(con):
         assert sorted(SIN_ACCESO) == sorted(v for v in cerrados if v in SIN_ACCESO) and "mapa" in abiertos and "presupuesto" in abiertos and "configuracion" in abiertos
         assert not set(abiertos) & set(SIN_ACCESO)
         assert await p.evaluar("document.body.classList.contains('es-guest')") is True
-        assert await p.evaluar("getComputedStyle(document.querySelector('.barra-herramientas')).display") == "none"           # no drawing tools
+        assert await p.evaluar("[...document.querySelectorAll('#herramientas .bh-dibujo')].every(b => getComputedStyle(b).display === 'none')") is True           # no drawing tools
         assert await p.evaluar("window.MisLugares.estado.listo") is False                                                      # no Mis lugares for a guest
         assert "Guest" in await p.evaluar("document.querySelector('#menu-usuario .menu-pie-texto').textContent")
         assert await p.errores() == []

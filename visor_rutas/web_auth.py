@@ -28,7 +28,7 @@ from visor_rutas.redes.db import DatosInvalidos, ErrorRedes, RedesNoDisponible, 
 log = logging.getLogger("web_auth")
 
 PAGINAS = Path(__file__).resolve().parent / "paginas"
-EXENTOS_EXACTOS = {"/health", "/login", "/auth/login", "/auth/recuperar", "/olvido", "/mfa", "/auth/estilo.css", "/auth/logo.svg", "/auth/red.svg", "/favicon.ico", "/origen", "/campo", "/cuadrilla", "/planificacion"}
+EXENTOS_EXACTOS = {"/health", "/login", "/auth/login", "/auth/recuperar", "/olvido", "/mfa", "/auth/estilo.css", "/auth/tema.css", "/auth/entrada.js", "/auth/logo.svg", "/auth/red.svg", "/favicon.ico", "/origen", "/campo", "/cuadrilla", "/planificacion"}
 # Las páginas de la app de campo, de cuadrillas y de planificación son solo la «carcasa» (sus datos van por /visor/* con X-Visor-Key): quedan como estaban.
 EXENTOS_PREFIJO = ("/visor/", "/presupuesto", "/campo/", "/cuadrilla/", "/planificacion/", "/auth/mfa/")      # /auth/mfa/*: each route checks its own session (full or pending)
 PERMITIDOS_CON_CAMBIO_PENDIENTE = ("/cuenta", "/auth/")             # lo que se puede usar mientras hay que elegir contraseña nueva
@@ -145,7 +145,9 @@ class SesionWeb:
 
 # --------------------------------------------------------------------------- pantallas
 def _pagina(nombre: str) -> HTMLResponse:
-    return HTMLResponse((PAGINAS / nombre).read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+    """An entry screen; its data-mfa="?" says whether MFA is on (read on every request: the emergency switch needs no restart), for the security note of entrada.js."""
+    html = (PAGINAS / nombre).read_text(encoding="utf-8").replace('data-mfa="?"', f'data-mfa="{1 if mfa.habilitado() else 0}"', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/login", include_in_schema=False)
@@ -172,7 +174,8 @@ def _servir_estatico(archivo: str, tipo: str) -> None:
     router.add_api_route(f"/auth/{archivo}", servir, methods=["GET"], include_in_schema=False)
 
 
-for _archivo, _tipo in (("estilo.css", "text/css; charset=utf-8"), ("logo.svg", "image/svg+xml"), ("red.svg", "image/svg+xml")):
+for _archivo, _tipo in (("estilo.css", "text/css; charset=utf-8"), ("tema.css", "text/css; charset=utf-8"), ("entrada.js", "text/javascript; charset=utf-8"),
+                        ("logo.svg", "image/svg+xml"), ("red.svg", "image/svg+xml")):
     _servir_estatico(_archivo, _tipo)
 
 

@@ -260,7 +260,6 @@
         ${fila(linea(`border-top:4px dashed ${COLORES.aproximada}`), "Ruta aproximada (sin Google)")}
         ${fila(linea(`border-top:4px dashed ${COLORES.acometida}`), "Acometida al cliente")}
         ${fila(linea(`border-top:4px dotted ${COLORES.fibra}`), "Camino de la fibra (fusión)")}
-        ${fila(linea(`border-top:4px solid ${COLORES.medida}`), "Mis medidas")}
         ${fila(icono(pin(COLORES.conexion, 17, 24), "conexion"), "Punto de conexión")}
         ${fila(icono(pin(COLORES.cliente, 17, 24), "cliente"), "Cliente")}
         ${fila(icono(pin(COLORES.buscada, 17, 24), "buscada"), "Mufa buscada")}
@@ -677,16 +676,8 @@
       html.push(`<p class="vacio">Busque la coordenada del cliente arriba y presione <b>Generar ruta</b> en su pincho (o clic derecho en el mapa).<br>
         Clic derecho en el mapa para usar o copiar una coordenada, o para medir desde ahí.</p>`);
     }
-    if (medidas.length) {
-      const total = medidas.reduce((s, m) => s + m.total, 0);
-      html.push(tarjeta(`Mis medidas (${medidas.length})`, "<ul class=\"medidas\">" + medidas.map((m) =>
-        `<li><span><span class="muestra-medida" style="background:${esc(m.color || COLORES.medida)}"></span>${esc(m.nombre)}: <b>${metros(m.total)}</b> <span class="nota">(${m.puntos.length - 1} tramo${m.puntos.length > 2 ? "s" : ""})</span></span>
-         <button type="button" class="quitar" data-quitar-medida="${m.id}" title="Borrar esta medida">✕</button>
-         <div class="medida-detalle">${MedicionTotal.htmlDetalle(m)}</div></li>`).join("") +
-        "</ul>" + (medidas.length > 1 ? filas([["Suma", `<b>${metros(total)}</b>`]]) : "")));
-    }
-    $("tarjetas").innerHTML = html.join("");
-    $("copiar-resumen").disabled = !datos && !medidas.length;
+    $("tarjetas").innerHTML = html.join("");          // (the measures are not in the summary: their numbers are on their label on the map)
+    $("copiar-resumen").disabled = !datos;
     renderFusion();
     refrescarCapas();             // route / measures decide which layers can be switched on
   }
@@ -725,15 +716,6 @@
         l.push("", "Avisos");
         d.avisos.forEach((a) => l.push(`  - ${a}`));
       }
-    }
-    if (medidas.length) {
-      l.push("", "Mis medidas");
-      medidas.forEach((m) => {
-        const t = MedicionTotal.totalDe(m);
-        l.push(`  - ${m.nombre}: ${metros(m.total)} (${m.puntos.length - 1} tramos)`
-          + (m.calc && m.calc.medicion ? ` · metraje final ${metros(m.calc.medicion.metraje_final_m)}` : "")
-          + (t !== null && t !== undefined ? ` · total ${dinero(t)}` : ""));
-      });
     }
     return l.join("\r\n");
   }
@@ -1515,11 +1497,9 @@
     paradaActiva = null;
     $("coord").value = "";
     renderPanel();
-    if (!medidas.length) {        // nothing left to show: the panel closes (and its side tab too)
-      $("panel").hidden = true;
-      $("abrir-panel").hidden = true;
-      actualizarOcupado();
-    }
+    $("panel").hidden = true;     // nothing left to show: the panel closes (and its side tab too)
+    $("abrir-panel").hidden = true;
+    actualizarOcupado();
     mensaje("Busque una coordenada arriba y presione Generar ruta en su pincho");
   }
 
@@ -1551,6 +1531,8 @@
   let latlngMenu = null;
   function alClicDerecho(e) {
     if (med.activo) { terminarMedicion(); return; }
+    if (window.EditarRuta && window.EditarRuta.modo === "dibujar") { window.EditarRuta.terminar(); return; }   // it ends the hand route, as it ends a measure
+    if (window.MisLugares && window.MisLugares.trazando) return;                                                  // a route of Mis lugares: it ends it (mis_lugares.js)
     latlngMenu = e.latlng;
     const menu = $("menu");
     menu.querySelectorAll(".menu-titulo").forEach((n) => n.remove());
@@ -1611,9 +1593,8 @@
     $("medir").classList.add("activo");
     $("medir").textContent = "✔ Terminar medida";
     $("nueva-medida").hidden = false;
-    $("medir-ayuda").style.borderLeftColor = med.color;
     mapa.getContainer().classList.add("midiendo");
-    $("medir-ayuda").hidden = false;
+    mostrarPanelMedir();
     med.capa = L.layerGroup().addTo(mapa);
     med.linea = L.polyline([], { color: med.color, weight: 4, interactive: false }).addTo(med.capa);
     med.guia = L.polyline([], { color: med.color, weight: 2, dashArray: "5 6", interactive: false }).addTo(med.capa);
@@ -1623,7 +1604,7 @@
   }
 
   function agregarPunto(latlng) {
-    if (!med.activo) return;
+    if (!med.activo || clicConCtrl) return;               // Ctrl+click never puts a point (it is for looking at the map)
     const ultimo = med.puntos[med.puntos.length - 1];
     // The two clicks of a double click land on the same spot: ignore the repeat.
     if (ultimo && mapa.latLngToContainerPoint(ultimo).distanceTo(mapa.latLngToContainerPoint(latlng)) < 4) return;
@@ -1646,14 +1627,25 @@
     actualizarAyuda(null);
   }
 
+  /** The panel at the bottom of the map while measuring: the total and the total with reserve, and three buttons (the keys do the same). */
+  function mostrarPanelMedir() {
+    if (!window.BarraHerramientas) return;
+    const I = window.BarraHerramientas.iconos;
+    window.BarraHerramientas.panel({ total: metros(0), final: null, acciones: [
+      { id: "deshacer", titulo: "Quitar el último punto (Retroceso)", icono: I.deshacer, alClic: quitarUltimoPunto },
+      { id: "nueva-medida", titulo: "Guardar esta medida y empezar otra (N)", icono: I.nueva, alClic: nuevaMedida },
+      { id: "borrar-medidas", titulo: "Borrar las medidas del mapa", icono: I.borrar, alClic: borrarMedidas },
+    ] }, "medir");
+    window.BarraHerramientas.marcarActivo("medir");
+  }
+
+  /** Total so far, plus the stretch to the mouse while it moves (`cursor`); the final length (reserves) by the same rule as Python (mapa/metraje.js). */
   function actualizarAyuda(cursor) {
-    const total = distanciaTotal(med.puntos);
-    let texto = med.puntos.length ? `Total: ${metros(total)}` : "Haga clic en el primer punto";
-    if (cursor && med.puntos.length) {
-      const tramo = med.puntos[med.puntos.length - 1].distanceTo(cursor);
-      texto = `Tramo: ${metros(tramo)} · Total: ${metros(total + tramo)}`;
-    }
-    $("medir-total").textContent = texto;
+    let total = distanciaTotal(med.puntos);
+    if (cursor && med.puntos.length) total += med.puntos[med.puntos.length - 1].distanceTo(cursor);
+    med.vivo = total;
+    const final = med.puntos.length && window.Metraje ? window.Metraje.final(total) : null;
+    if (window.BarraHerramientas) window.BarraHerramientas.panelCifras(metros(total), final === null ? null : "con reserva " + metros(final));
   }
 
   function alMoverMouse(e) {
@@ -1680,7 +1672,10 @@
     $("medir").innerHTML = "&#x1F4CF; Medir";
     $("nueva-medida").hidden = true;
     mapa.getContainer().classList.remove("midiendo");
-    $("medir-ayuda").hidden = true;
+    if (window.BarraHerramientas) {
+      window.BarraHerramientas.panel(null, "medir");
+      if (window.BarraHerramientas.activo === "medir") window.BarraHerramientas.marcarActivo(null);
+    }
   }
 
   function cancelarMedicion() {
@@ -1713,54 +1708,40 @@
     const id = siguienteMedida++;
     const medida = { id, nombre: `Medida ${id}`, puntos, color, total: distanciaTotal(puntos), capa: L.featureGroup() };
     L.polyline(puntos, { color: "#003a40", weight: 7, opacity: 0.7, interactive: false }).addTo(medida.capa);
-    const linea = L.polyline(puntos, { color, weight: 4 }).addTo(medida.capa);
+    medida.linea = L.polyline(puntos, { color, weight: 4 }).addTo(medida.capa);
     puntos.forEach((p) => L.circleMarker(p, { radius: 4, color: "#003a40", weight: 2, fillColor: color,
                                               fillOpacity: 1, interactive: false }).addTo(medida.capa));
-    if (puntos.length > 2) {                                    // length of every segment
-      for (let i = 1; i < puntos.length; i++) {
-        const medio = L.latLng((puntos[i - 1].lat + puntos[i].lat) / 2, (puntos[i - 1].lng + puntos[i].lng) / 2);
-        L.marker(medio, { icon: iconoVacio(), interactive: false, keyboard: false })
-          .bindTooltip(metros(puntos[i - 1].distanceTo(puntos[i])),
-                       { permanent: true, direction: "center", className: "tooltip-tramo" })
-          .addTo(medida.capa);
-      }
-    }
     medida.etiqueta = L.marker(puntos[puntos.length - 1], { icon: iconoVacio(), interactive: false, keyboard: false })
       .bindTooltip(textoEtiqueta(medida), { permanent: true, direction: "right", offset: [8, 0], className: "tooltip-medida" })
       .addTo(medida.capa);
-    linea.on("click", (e) => {
-      if (med.activo) return;
-      L.DomEvent.stopPropagation(e);
-      const tramos = puntos.slice(1).map((p, i) => `<dt>Tramo ${i + 1}</dt><dd>${metros(puntos[i].distanceTo(p))}</dd>`).join("");
-      L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(
-        `<div class="popup"><h3>${esc(medida.nombre)}</h3><div class="tipo">Medida propia</div>
-         <dl><dt>Distancia</dt><dd><b>${metros(medida.total)}</b></dd>${tramos}</dl>
-         <div class="medida-detalle">${MedicionTotal.htmlDetalle(medida)}</div>
-         <div class="acciones">
-           <button type="button" class="btn btn-chico" data-copiar-medida="${id}">Copiar medida</button>
-           <button type="button" class="btn btn-chico" data-quitar-medida="${id}">Borrar</button>
-         </div></div>`).openOn(mapa);
-    });
+    medida.linea.bindPopup(() => popupMedida(medida));
     medida.capa.addTo(capas.medidas);
     medidas.push(medida);
     $("borrar-medidas").disabled = false;
-    renderPanel();
-    if ($("panel").hidden) mostrarPestana("resumen");     // "Mis medidas" lives in the summary
-    MedicionTotal.pedir(medida);                          // metraje final now, the total a few seconds later
+    refrescarCapas();
+    MedicionTotal.pedir(medida);                          // the final length as Python computes it, for the label
     return medida;
+  }
+
+  /** Popup of a measure: its distance and final length, and the buttons. */
+  function popupMedida(medida) {
+    const m = medida.calc && medida.calc.medicion;
+    const final = m ? m.metraje_final_m : (window.Metraje ? window.Metraje.final(medida.total) : null);
+    return `<div class="popup"><h3>${esc(medida.nombre)}</h3><div class="tipo">Medida propia</div>
+       <dl><dt>Distancia</dt><dd><b>${metros(medida.total)}</b></dd>${final === null || final === undefined ? "" : `<dt>Metraje final</dt><dd><b>${metros(final, 0)}</b></dd>`}</dl>
+       <div class="acciones">
+         <button type="button" class="btn btn-chico" data-copiar-medida="${medida.id}">Copiar medida</button>
+         <button type="button" class="btn btn-chico" data-quitar-medida="${medida.id}">Borrar</button>
+       </div></div>`;
   }
 
   const textoEtiqueta = (medida) => `<span class="muestra-medida" style="background:${medida.color}"></span>${esc(medida.nombre)}: ${metros(medida.total)}${esc(MedicionTotal.textoCorto(medida))}`;
 
-  /** The numbers of a measure changed (metraje final, total): card, end-of-line label and an open popup. */
+  /** The final length of a measure arrived from Python: end-of-line label and its popup, if open. */
   function medidaCambio(medida) {
     if (!medidas.includes(medida)) return;
     if (medida.etiqueta) medida.etiqueta.setTooltipContent(textoEtiqueta(medida));
-    renderPanel();
-    const abierto = document.querySelector(".leaflet-popup .medida-detalle");
-    if (abierto && abierto.closest(".popup").querySelector(`[data-quitar-medida="${medida.id}"]`)) {
-      abierto.innerHTML = MedicionTotal.htmlDetalle(medida);
-    }
+    if (medida.linea && medida.linea.isPopupOpen()) medida.linea.getPopup().setContent(popupMedida(medida));
   }
 
   function quitarMedida(id) {
@@ -2496,6 +2477,11 @@
     });
   }
 
+  // Was the click going on held with Ctrl (or Cmd)? Read in the capture phase, before Leaflet and the markers see the click: medir, ruta a mano and
+  // the cable never put a point with it (Ctrl+click is for looking around the map).
+  let clicConCtrl = false;
+  document.addEventListener("click", (e) => { clicConCtrl = !!(e.ctrlKey || e.metaKey); }, true);
+
   // ------------------------------------------------------------------ eventos de la interfaz
   function conectarEventos() {
     $("generar").addEventListener("click", generar);
@@ -2640,7 +2626,7 @@
     if (window.Tema) window.Tema.iniciar(api);              // dark or light, as chosen in Configuración (tema.js)
     if (window.EditarRuta) {
       window.EditarRuta.iniciar({
-        get mapa() { return mapa; }, api: () => api, datos: () => datos, ICONOS, mensaje, imantar, ocupado: () => med.activo,
+        get mapa() { return mapa; }, api: () => api, datos: () => datos, ICONOS, mensaje, imantar, ocupado: () => med.activo, metros, conCtrl: () => clicConCtrl,
         aplicar: aplicarRutaEditada, repintar: renderPanel, generarDeNuevo: generar,
         guardarEnMisLugares: (pts) => (window.MisLugares ? window.MisLugares.nuevo("ruta", null, { latlngs: pts.map((p) => L.latLng(p[0], p[1])), nombre: "Ruta editada" }) : null),
       });
@@ -2653,19 +2639,10 @@
         alCambiar: () => { capas.caminoFibra.clearLayers(); if (datos) dibujarCaminoFibra(datos); if (datos && !datos.ruta.aproximada) programarEstimacion(); },
       });
     }
-    MedicionTotal.iniciar({
-      api: () => api, medidas: () => medidas, dinero, metros, cambio: medidaCambio, totalDe,
-      descargar: (archivo) => guardarComo(archivo, "xlsx"),
-      detalle: async (resultado) => {
-        mostrarVista("presupuesto");
-        mostrarPestanaVp("nuevo");
-        await cargarConfigPresupuesto();
-        mostrarResultado(resultado);
-        vpEstado("Total de una medida (aproximado, no enviado).");
-      },
-    });
+    MedicionTotal.iniciar({ api: () => api, metros, cambio: medidaCambio });
     try {
       cfg = await api.configuracion();
+      if (window.Metraje) window.Metraje.cargar(api);     // reserves of the final length while measuring (no wait: without them only the total shows)
       crearMapa();
       if (window.Postes) {                  // poles shown or hidden (the button of the toolbar): read before anything is drawn
         window.Postes.alCambiar(aplicarPostes);
@@ -2757,6 +2734,8 @@
     cerrarVentana: () => cerrarVentana(), get aparte() { return VENTANA ? VENTANA.tipo : null; }, marcarBuscada: (lat, lon, nombre, tipo) => marcarBuscada(lat, lon, nombre, tipo),
     mensaje: (texto, tipo) => mensaje(texto, tipo), modoCaptura: (activar) => modoCaptura(activar), get _capas() { return capas; },
     abrirDiagrama: (orden) => abrirDiagrama(orden), mostrarPestana: (nombre) => mostrarPestana(nombre),
+    get clicConCtrl() { return clicConCtrl; }, metros: (v, dec) => metros(v, dec), medicionEnCurso: () => (med.activo ? med.vivo || 0 : null), puntosMedicion: () => med.puntos.length,
+    abrirMedida: (id) => { const m = medidas.find((x) => x.id === id); if (m) m.linea.openPopup(); },
   };
 
   window.addEventListener("pywebviewready", iniciar);

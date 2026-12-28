@@ -4,6 +4,8 @@
 body.tema-oscuro .btn.activo { background: #0f213f; }
 body.tema-oscuro .campo input:focus { outline: 2px solid #1a3970; }
 body.tema-oscuro .historial li:hover, body.tema-oscuro .historial li.marcado { background: #0f213f; }
+body.tema-oscuro .mensaje.aviso { color: #f2a265; }
+body.tema-oscuro.tema-oscuro .mensaje.aviso { color: #e0ab2d; }
 body.tema-oscuro .spinner { border: 2px solid #192f5a; }
 body.tema-oscuro .panel { background: rgba(22, 27, 36, 0.97); }
 body.tema-oscuro .tarjeta.avisos { border-color: #947c23; }
@@ -23,6 +25,15 @@ body.tema-oscuro .diagnostico .nota { color: #f7cd9b; }
 body.tema-oscuro .bloque-piloto { background: #39250d; }
 body.tema-oscuro .casilla-piloto { color: #f4b67c; }
 body.tema-oscuro .parada .hilos b { color: #96f5be; }
+body.tema-oscuro .diagrama-origen.visio { color: #89ecae; }
+body.tema-oscuro .diagrama-sello { background: rgba(22, 27, 36, 0.9); }
+body.tema-oscuro .diagrama-sello.visio { color: #89ecae; }
+body.tema-oscuro .diagrama-sello.libreoffice { color: #f2a265; }
+body.tema-oscuro.tema-oscuro .diagrama-sello.visio { color: #31d96e; }
+body.tema-oscuro.tema-oscuro .diagrama-sello.libreoffice { color: #e0ab2d; }
+body.tema-oscuro .diagrama-origen.libreoffice { color: #f2a265; }
+body.tema-oscuro.tema-oscuro .diagrama-origen.visio { color: #31d96e; }
+body.tema-oscuro.tema-oscuro .diagrama-origen.libreoffice { color: #e0ab2d; }
 body.tema-oscuro .buscar-resultados li:hover, body.tema-oscuro .buscar-resultados li.marcado { background: #270f41; }
 body.tema-oscuro .panel-tirador:hover, body.tema-oscuro .panel-tirador.activo { background: linear-gradient(to right, transparent 3px, #4f3373 3px 6px, transparent 6px); }
 body.tema-oscuro .dg-bus-texto:focus { outline: 2px solid #1a3970; }
@@ -61,7 +72,6 @@ body.tema-oscuro .lg-abanico { background: #161b24; }
 body.tema-oscuro .lg-abanico:hover { background: #0f213f; }
 body.tema-oscuro .lg-popup .lg-foto { background: #212735; }
 body.tema-oscuro .leyenda-troncales .fila:hover { background: #0e1e3b; }
-body.tema-oscuro .medida-total { color: var(--acento, #89f5d4); }
 body.tema-oscuro .ef-estado.ok { color: var(--ok, #89f5d4); }
 body.tema-oscuro .lg-fila.accion:hover { background: #0f213f; }
 body.tema-oscuro .insignia.splitter-secundario { background: #2e1545; color: #b287d9; }
@@ -181,6 +191,9 @@ body.tema-oscuro #mu-sangria.activo { background: #421010; color: #f26e6e; }
 body.tema-oscuro .fh-sangria { color: #f26e6e; }
 body.tema-oscuro .fh-sangre td:first-child b, body.tema-oscuro .fh-sangre .fh-flecha { color: #e74242; }
 body.tema-oscuro #lz-conectar.activo { background: #11284a; }
+body.tema-oscuro .lz-mufa-tabla td.lejos { color: #f28659; }
+body.tema-oscuro .lz-usada { color: #f2a265; }
+body.tema-oscuro.tema-oscuro .lz-usada { color: #e0ab2d; }
 body.tema-oscuro .fh-cliente { background: #174c27; color: #abebc4; }
 body.tema-oscuro .fh-cambio td { background: #433710; }
 body.tema-oscuro .mu-paleta { background: #161b24; border: 1px solid #303b4a; }
@@ -189,6 +202,7 @@ body.tema-oscuro .mu-pal-item.puesto { background: #161b24; }
 body.tema-oscuro .mu-pal-texto small { color: #95a0b8; }
 
 /* ---- lugares/mis_lugares.css */
+body.tema-oscuro .ml-coord-btn { background: var(--fondo, #161b24); }
 body.tema-oscuro .lg-fila.ml.vacia .lg-nombre { color: #6b799c; }
 body.tema-oscuro .lg-fila.ml-drop-dentro { background: #122c4f; }
 body.tema-oscuro .ml-ic-celda.activa { background: #0f213f; }
@@ -197,6 +211,7 @@ body.tema-oscuro .ml-d-aviso { background: #402c0f; color: #f5c387; border: 1px 
 /* ---- tema.css */
 body.tema-oscuro .lg-estado { color: #839ce4; }
 body.tema-oscuro .tk-nota-k { border-color: #887220; }
+body.tema-oscuro .panel-herramienta .ph-accion[aria-disabled="true"] { color: #7e8db0; }
 body.tema-oscuro .vista-presupuesto, body.tema-oscuro .vista-modulo { background: radial-gradient(1200px 500px at 100% -10%, #0f1e40 0%, transparent 60%), #182031; }
 body.tema-oscuro .vp-cabecera { background: rgba(22, 27, 36, 0.86); }
 body.tema-oscuro .vm-tabla td { border-bottom-color: #1c2534; }
@@ -205,9 +220,8 @@ body.tema-oscuro .pr-logo { background: linear-gradient(145deg, #0e1c3b, #102246
 body.tema-oscuro .modal-caja { border-color: rgba(22, 27, 36, 0.5); }
 body.tema-oscuro .config-tema-muestra.claro { background: #1c2534; }
 body.tema-oscuro .config-tema-muestra.claro i:nth-child(2) { background: #161b24; }
-
-/* The canvases (zone schema and mufa editor): the dark theme is the bluish paper; the light one stays white. Their boxes are drawn with Redes.paleta(). */
-body.tema-oscuro .mu-lienzo { background-color: #002b36; }
-body.tema-oscuro .lz-lienzo { background-color: #002b36;
-  background-image: linear-gradient(#1d6070 1px, transparent 1px), linear-gradient(90deg, #1d6070 1px, transparent 1px), linear-gradient(#0c4553 1px, transparent 1px), linear-gradient(90deg, #0c4553 1px, transparent 1px); }
-body.tema-oscuro .mu-lienzo > .dg-vacio { color: #9db4bb; }
+body.tema-oscuro .tk-ficha .num { color: #7cbf72; }
+body.tema-oscuro .tk-ficha .num.mal { color: #e23b4e; }
+body.tema-oscuro .tk-ficha .err { color: #e23b4e; }
+body.tema-oscuro .tk-th-btn:hover:not(:disabled) { color: var(--acento, #1868ec); }
+body.tema-oscuro .tk-th-btn #tk-estado-actual { color: var(--acento, #1868ec); }

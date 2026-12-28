@@ -45,7 +45,7 @@ async def _recorrido(mundo, tmp_path):
         await p.esperar("window.Masivas && window.MisLugares && window.MisLugares.estado.listo", 20)
         await p.evaluar(STUBS % {"resultados": json.dumps(resultados)})
         assert await p.evaluar("document.querySelector('[data-bh=masivas]').getAttribute('aria-disabled')") is None
-        await p.clic_en('[data-bh="masivas"]')
+        await p.herramienta("masivas")
         await p.esperar("!document.getElementById('ms-ventana').hidden", 5)
         await p.subir_archivo("#ms-archivo", csv)
         await p.esperar("document.querySelector('.ms-t')", 15)

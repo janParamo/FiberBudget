@@ -90,7 +90,7 @@ async def _recorrido():
         await p.evaluar("window.visor.mapa.setView([12.20, -86.30], 16, {animate: false}); true")
         await asyncio.sleep(0.4)
         n0 = await p.evaluar("window.__ediciones.length")
-        await p.clic_en("#ruta-mano")
+        await p.herramienta("ruta-mano")
         await p.esperar("window.EditarRuta.modo === 'dibujar'", 5)
         for dx, dy in ((-300, 0), (-200, -20), (-100, 40)):
             x, y = await _pixel(p, 12.20, -86.30)

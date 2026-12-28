@@ -1,0 +1,25 @@
+/* Tema compartido de Fiber Budget: los colores, bordes, sombras y la letra de la marca, y la apariencia base de los íconos de línea.
+   Lo usan las pantallas de entrada (login, olvido, verificación en dos pasos, Mi cuenta); el visor, campo, cuadrilla y planificación lo usarán
+   en sus pasos de la mejora visual. Público: se sirve en /auth/tema.css. Lo propio de cada pantalla va en su hoja, no aquí. */
+:root {
+  --fb-fondo-1: #030817;
+  --fb-fondo-2: #06163f;
+  --fb-azul: #2f80ff;
+  --fb-celeste: #19b5ff;
+  --fb-violeta: #8f7bff;
+  --fb-texto: #eaf1ff;
+  --fb-suave: #9fb6e6;
+  --fb-borde: rgba(110,165,255,.26);
+  --fb-vidrio: rgba(8,20,54,.66);
+  --fb-campo: #e9f0ff;
+  --fb-ok: #5fe0a0;
+  --fb-aviso: #f2d98b;
+  --fb-error: #ff8a8a;
+  --fb-radio: 12px;
+  --fb-radio-tarjeta: 22px;
+  --fb-sombra: 0 30px 70px rgba(0,6,30,.65);
+  --fb-letra: system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Íconos de línea (estilo Lucide): <svg class="fb-ico" viewBox="0 0 24 24">…</svg> */
+.fb-ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
