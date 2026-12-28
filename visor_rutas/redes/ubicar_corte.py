@@ -4,7 +4,8 @@
 2. Dónde está en el esquema: el hilo de un cable en una mufa (`hilo_servicios`) o la salida de un splitter (`puerto_servicios`).
 3. El recorrido: UNA sola línea, la fibra exacta del cliente de su casa al nodo (Jan: la traza se sigue midiendo aunque pase por un splitter). Se sigue con el
    trazado de la red (trazado.py): en cada mufa la fusión de ese hilo; en su splitter, de la salida del cliente a la entrada; y así hasta el nodo, en cascada.
-   Cada tramo va por su trazo del KMZ (enlace_kmz) o, si no tiene, por el trazo a mano; la acometida, por la línea del cliente en el KMZ.
+   Cada tramo va por el camino que se busca EN EL MOMENTO sobre las líneas del KMZ (enlace_kmz.trazos_en_vivo) o, si no hay uno creíble, por el trazo a
+   mano (y se avisa); la acometida, por la línea del cliente en el KMZ, empezando en la casa guardada en «COORDENADA CLIENTES» cuando la hay.
 4. El metraje se camina tal cual sobre ese recorrido (sin descontar reservas), desde la punta elegida.
 """
 import json
@@ -106,7 +107,7 @@ def _a_mano(con: Any, cable_ids: list[int]) -> dict[int, list[LatLon]]:
     return {f["id"]: (enlace_kmz._de_geojson(f["geo"]) or [[]])[0] for f in filas}
 
 
-def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, casa: LatLon | None, acometida: list[LatLon] | None) -> dict[str, Any]:
+def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, casa: LatLon | None, acometida: list[LatLon] | None, kmz: Any = None) -> dict[str, Any]:
     """The client's fibre from the house to the node: {"tramos", "splitter_indice", "splitters", "fin", "avisos"} (see the module's docstring)."""
     red = trazado._Red(con)
     t = trazado._Trazado(red)
@@ -142,12 +143,13 @@ def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, cas
 
     pasos = camino["pasos"]
     cable_ids = [p["cable"]["id"] for p in pasos if p["tipo"] == "tramo"] + ([propio["cable"]["id"]] if propio else [])
-    kmz = enlace_kmz.trazos_de(con, cable_ids)
+    vivos = enlace_kmz.trazos_en_vivo(con, cable_ids, kmz) if cable_ids and kmz is not None else {}
     mano = _a_mano(con, cable_ids)
 
     def puntos_de(cable_id: int, origen_id: int, desde_id: int) -> tuple[list[LatLon], str]:
-        if cable_id in kmz:
-            puntos, fuente = list(kmz[cable_id]["puntos"]), "kmz"
+        v = vivos.get(cable_id)
+        if v and v["estado"] == "enlazado":
+            puntos, fuente = list(v["puntos"]), "kmz"
         else:
             puntos, fuente = list(mano.get(cable_id) or []), "a_mano"
         return (puntos if desde_id == origen_id else list(reversed(puntos))), fuente
@@ -178,9 +180,13 @@ def recorrido(con: Any, actor: dict[str, Any], ubicacion: dict[str, Any], *, cas
         elif p["tipo"] == "splitter":
             puerto = red.con.execute("SELECT nombre FROM redes.splitters WHERE id = %s", (p["splitter_id"],)).fetchone()
             splitters.append({"mufa": p["en"]["nombre"], "nombre": puerto["nombre"] if puerto else "Splitter", "salida": p["salida"], "despues_de_tramo": len(tramos)})
-    sin_kmz = [t["cable"]["nombre"] for t in tramos if t["tipo"] == "cable" and t["fuente"] == "a_mano"]
+    if kmz is not None:                                   # why each one went by its hand trace (without the KMZ database, ubicar says it once)
+        for t in tramos:
+            v = vivos.get(t["cable"]["id"]) if t["cable"] else None
+            if t["fuente"] == "a_mano" and v and v["estado"] != "enlazado":
+                avisos.append(f"{t['cable']['nombre']}: {(v['motivo'] or 'sin camino en el KMZ').rstrip('.')}; se midió por el trazo a mano")
     return {"tramos": tramos, "splitter_indice": splitters[0]["despues_de_tramo"] if splitters else None, "splitters": splitters, "fin": fin,
-            "avisos": avisos, "sin_trazo_kmz": sin_kmz}
+            "avisos": avisos}
 
 
 # --------------------------------------------------------------------------- walking the metres of the trace
@@ -278,17 +284,58 @@ def _poste_cercano(kmz: Any, p: LatLon) -> dict[str, Any] | None:
     return mejor
 
 
-def postes_cerca(kmz: Any, puntos: list[LatLon], margen_m: float = 200.0) -> list[LatLon]:
-    """The poles of the KMZ around the points (for the picture)."""
-    if kmz is None or not puntos:
-        return []
-    o, s, e, n = enlace_kmz._caja(puntos, margen_m)
+def red_en_imagen(kmz: Any, cuadros: list[dict[str, Any]]) -> tuple[list[list[LatLon]], list[LatLon]]:
+    """The KMZ network inside the picture, as it is (Jan): every line of red_lineas and every point of red_puntos."""
+    if kmz is None:
+        return [], []
+    import mapa_corte
+    o, s, e, n = mapa_corte.caja(cuadros)
     try:
-        filas = kmz.execute("SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM red_puntos WHERE geom IS NOT NULL AND categoria ILIKE '%%poste%%' "
-                            "AND geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326) LIMIT 2000", (o, s, e, n)).fetchall()
-    except Exception:                                                # noqa: BLE001 - a picture without poles is still useful
-        return []
-    return [(float(f["lat"]), float(f["lon"])) for f in filas]
+        lineas = enlace_kmz.lineas_en_caja(kmz, o, s, e, n)
+        filas = kmz.execute("SELECT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM red_puntos WHERE geom IS NOT NULL "
+                            "AND geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326) LIMIT 5000", (o, s, e, n)).fetchall()
+    except Exception:                                                # noqa: BLE001 - a picture without the rest of the network is still useful
+        return [], []
+    return lineas, [(float(f["lat"]), float(f["lon"])) for f in filas]
+
+
+def partir(tramos: list[dict[str, Any]], indice: int, corte: LatLon) -> tuple[list[LatLon], list[LatLon]]:
+    """The client's path split at the cut: (house -> cut: without service, cut -> node: still working). `indice`: the tramo where the cut fell."""
+    antes = [p for t in tramos[:indice] for p in t["puntos"]]
+    puntos = list(tramos[indice]["puntos"]) if 0 <= indice < len(tramos) else []
+    j = 0
+    if len(puntos) >= 2:
+        def dist(k: int) -> float:                                  # distance (m) from the cut to the segment k -> k+1
+            a, b = puntos[k], puntos[k + 1]
+            kx = math.cos(math.radians(corte[0]))
+            ax, ay, bx, by = (a[1] - corte[1]) * kx, a[0] - corte[0], (b[1] - corte[1]) * kx, b[0] - corte[0]
+            dx, dy = bx - ax, by - ay
+            f = 0.0 if dx == dy == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy)))
+            return math.hypot(ax + f * dx, ay + f * dy)
+        j = min(range(len(puntos) - 1), key=dist)
+    despues = [p for t in tramos[indice + 1:] for p in t["puntos"]]
+    return antes + puntos[:j + 1] + [corte], [corte] + puntos[j + 1:] + despues
+
+
+def casa_guardada(con: Any, codigo: str, cerca: LatLon) -> LatLon | None:
+    """The client's house as saved in «COORDENADA CLIENTES» of Mis lugares (coordenadas_clientes_lugares), the one nearest to its mufa (≤ 2 km)."""
+    filas = con.execute("SELECT DISTINCT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM redes.lugares_elementos WHERE borrado_en IS NULL AND tipo = 'marca' "
+                        "AND propiedades ->> 'origen' = 'coordenadas_clientes' AND upper(propiedades ->> 'codigo') = %s", (codigo,)).fetchall()
+    casas = [(float(f["lat"]), float(f["lon"])) for f in filas]
+    casas = [c for c in casas if enlace_kmz.distancia_m(c, cerca) <= 2000]
+    return min(casas, key=lambda c: enlace_kmz.distancia_m(c, cerca)) if casas else None
+
+
+def _con_casa_guardada(cliente: dict[str, Any] | None, casa: LatLon | None, codigo: str) -> dict[str, Any] | None:
+    """The KMZ drop oriented to start at the saved house; without a KMZ drop, the saved house alone (the drop is measured straight)."""
+    if casa is None:
+        return cliente
+    if cliente and cliente.get("acometida") and len(cliente["acometida"]) >= 2:
+        linea = list(cliente["acometida"])
+        if enlace_kmz.distancia_m(casa, linea[-1]) < enlace_kmz.distancia_m(casa, linea[0]):
+            linea.reverse()
+        return {**cliente, "casa": linea[0], "acometida": linea}
+    return {**(cliente or {"codigo": codigo, "nombre": ""}), "casa": casa, "acometida": None}
 
 
 def _caminata(rec: dict[str, Any], desde: str) -> tuple[list[int], bool]:
@@ -318,7 +365,7 @@ def _punto(rec: dict[str, Any], desde: str, metros: float, numero: int, avisos: 
         avisos.append(f"La traza {numero} ({metros:g} m) pasa del final del recorrido por {r['pasado_m']:g} m: el punto quedó en {fin}")
     return {"traza": numero, "desde": desde, "metros": metros, "lat": r["punto"][0], "lon": r["punto"][1], "tipo": t["tipo"],
             "cable": t["cable"]["nombre"] if t["cable"] else "Acometida del cliente", "hilo": t["hilo"], "fuente": t["fuente"],
-            "desde_mufa": t["hasta"] if atras else t["desde"], "a_m": r["a_m"], "pasado_m": r["pasado_m"]}
+            "desde_mufa": t["hasta"] if atras else t["desde"], "a_m": r["a_m"], "pasado_m": r["pasado_m"], "tramo": orden[r["indice_tramo"]]}
 
 
 def _largo_entre(rec: dict[str, Any], a: str, b: str) -> float:
@@ -376,34 +423,33 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
         lugar = next((u for u in lugares if u["id"] == int(ubicacion)), None) if ubicacion is not None else lugares[0]
         if lugar is None:
             raise DatosInvalidos({"ubicacion": "elija una de las opciones"})
+        m = red_elemento(con, lugar["mufa_id"])
         if cliente is None:
             if kmz is None:
-                avisos.append("Se calculó sin la base del KMZ: se usaron los trazos ya enlazados y los hechos a mano, sin la acometida del cliente")
+                avisos.append("Se calculó sin la base del KMZ: se midió por los trazos hechos a mano, sin la acometida del cliente")
             else:
-                m = red_elemento(con, lugar["mufa_id"])
                 cliente = _linea_del_codigo(kmz, codigo, (m["lat"], m["lon"]))
-        rec = recorrido(con, actor, lugar, casa=cliente["casa"] if cliente else None, acometida=cliente["acometida"] if cliente else None)
+        cliente = _con_casa_guardada(cliente, casa_guardada(con, codigo, (m["lat"], m["lon"])), codigo)
+        rec = recorrido(con, actor, lugar, casa=cliente["casa"] if cliente else None, acometida=cliente["acometida"] if cliente else None, kmz=kmz)
         avisos += rec["avisos"]
-        if rec["sin_trazo_kmz"]:
-            avisos.append("Sin trazo del KMZ (se usó el hecho a mano): " + ", ".join(dict.fromkeys(rec["sin_trazo_kmz"])))
 
         puntos = [_punto(rec, t["desde"], t["metros"], i, avisos) for i, t in enumerate(limpias, 1)]
         coinciden = None
         suma = None
         if len(puntos) == 1:
             p = (puntos[0]["lat"], puntos[0]["lon"])
-            corte = {"lat": p[0], "lon": p[1], "cuadros": [{"centro": p, "lado_m": LADO_CUADRO_M, "texto": _texto(p)}]}
+            corte = {"lat": p[0], "lon": p[1], "cuadros": [{"centro": p, "lado_m": LADO_CUADRO_M, "texto": "Corte: " + _texto(p)}]}
         else:
             a, b = (puntos[0]["lat"], puntos[0]["lon"]), (puntos[1]["lat"], puntos[1]["lon"])
             d = enlace_kmz.distancia_m(a, b)
             medio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
             coinciden = d <= float(cfg["coinciden_m"])
             if coinciden:
-                corte = {"lat": medio[0], "lon": medio[1], "cuadros": [{"centro": medio, "lado_m": max(LADO_MINIMO_M, d * 1.5), "texto": _texto(medio)}]}
+                corte = {"lat": medio[0], "lon": medio[1], "cuadros": [{"centro": medio, "lado_m": max(LADO_MINIMO_M, d * 1.5), "texto": "Corte: " + _texto(medio)}]}
             else:
                 avisos.append(f"Las dos trazas no coinciden por {d:,.0f} m: revise los dos puntos".replace(",", "."))
-                corte = {"lat": medio[0], "lon": medio[1], "cuadros": [{"centro": a, "lado_m": LADO_CUADRO_M, "texto": _texto(a)},
-                                                                     {"centro": b, "lado_m": LADO_CUADRO_M, "texto": _texto(b)}]}
+                corte = {"lat": medio[0], "lon": medio[1], "cuadros": [{"centro": a, "lado_m": LADO_CUADRO_M, "texto": "Traza 1: " + _texto(a)},
+                                                                     {"centro": b, "lado_m": LADO_CUADRO_M, "texto": "Traza 2: " + _texto(b)}]}
             largo = _largo_entre(rec, limpias[0]["desde"], limpias[1]["desde"])
             suma = {"suma_m": round(limpias[0]["metros"] + limpias[1]["metros"], 1), "recorrido_m": largo}
             if abs(suma["suma_m"] - largo) > float(cfg["coinciden_m"]):
@@ -415,15 +461,16 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
             except Exception:                                        # noqa: BLE001 - only informative
                 poste = None
         recorrido_puntos = [p for t in rec["tramos"] for p in t["puntos"]]
+        sin_servicio, con_servicio = partir(rec["tramos"], puntos[0]["tramo"], (corte["lat"], corte["lon"]))
+        red_lineas, red_puntos = red_en_imagen(kmz, corte["cuadros"])
         resultado = {"cliente": {"codigo": codigo, "nombre": (cliente or {}).get("nombre") or "", "lugar": lugar["texto"]},
                      "tramos": rec["tramos"], "splitters": rec["splitters"], "splitter_indice": rec["splitter_indice"], "fin": rec["fin"],
                      "puntos": puntos, "corte": {**corte, "texto": _texto((corte["lat"], corte["lon"]))}, "coinciden": coinciden,
-                     "suma_vs_recorrido": suma, "poste_cercano": poste, "avisos": avisos,
-                     "postes": postes_cerca(kmz, [c["centro"] for c in corte["cuadros"]]), "recorrido": recorrido_puntos}
+                     "suma_vs_recorrido": suma, "poste_cercano": poste, "avisos": avisos, "recorrido": recorrido_puntos}
     finally:
         if cerrar and kmz is not None:
             kmz.close()
-    resultado["imagen"] = _imagen(resultado)
+    resultado["imagen"] = _imagen(resultado, red_lineas, red_puntos, sin_servicio, con_servicio)
     if resultado["imagen"] is None:
         resultado["avisos"].append("Sin captura: no se pudo bajar la imagen satelital (copie la coordenada)")
     con.execute("INSERT INTO redes.auditoria (usuario_id, usuario, accion, detalle) VALUES (%s, %s, 'ubicar_corte', %s)",
@@ -435,10 +482,10 @@ def red_elemento(con: Any, elemento_id: int) -> dict[str, Any]:
     return trazado._Red(con).elemento(int(elemento_id))
 
 
-def _imagen(r: dict[str, Any]) -> str | None:
+def _imagen(r: dict[str, Any], red_lineas: list[list[LatLon]], red_puntos: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon]) -> str | None:
     """The picture for the crews as a data URL (None when the satellite tiles cannot be downloaded)."""
     import base64
 
     import mapa_corte
-    png = mapa_corte.generar(r["recorrido"], r["corte"]["cuadros"], r["postes"])
+    png = mapa_corte.generar(red=red_lineas, puntos=red_puntos, sin_servicio=sin_servicio, con_servicio=con_servicio, cuadros=r["corte"]["cuadros"])
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii") if png else None

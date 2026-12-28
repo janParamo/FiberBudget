@@ -93,13 +93,40 @@ def test_the_drop_is_the_client_line_of_the_kmz(red_corte):
     assert r["splitter_indice"] == 2 and r["tramos"][1]["cable"]["nombre"] == "Distribución"
 
 
-def test_a_linked_cable_uses_its_kmz_trace_else_the_hand_one(red_corte):
+def test_each_cable_follows_the_kmz_lines_now_else_the_hand_one(red_corte):
+    # Jan (2026-12-28): nothing is linked beforehand; the KMZ path of each cable is looked for at the moment of measuring
     con, admin, p, ids = red_corte
-    con.execute("INSERT INTO redes.cable_trazos_kmz (cable_id, geom, longitud_m, estado) VALUES (%s, ST_GeomFromText(%s, 4326), 120, 'enlazado')",
-                (ids["d"], "LINESTRING(-86.2990 12.1000, -86.2985 12.1002, -86.2980 12.1000)"))
-    r = _recorrido(con, admin)
+    kmz = KmzFalso([("FIBRA", [(12.1000, -86.2990), (12.1002, -86.2985), (12.1000, -86.2980)])])     # only Distribución has a KMZ line
+    r = _recorrido(con, admin, kmz=kmz)
     assert [t["fuente"] for t in r["tramos"]] == ["kmz", "a_mano"]
-    assert r["tramos"][0]["puntos"] == [pytest.approx((12.1000, -86.2980)), pytest.approx((12.1002, -86.2985)), pytest.approx((12.1000, -86.2990))]
+    puntos = r["tramos"][0]["puntos"]
+    assert puntos[0] == pytest.approx((12.1000, -86.2980)) and puntos[-1] == pytest.approx((12.1000, -86.2990))   # oriented from the client
+    assert any(q == pytest.approx((12.1002, -86.2985)) for q in puntos)
+    assert any("Alimentación" in a and "trazo a mano" in a for a in r["avisos"])
+
+
+def test_a_kmz_path_much_longer_than_the_hand_trace_is_not_used_and_said(red_corte):
+    con, admin, p, ids = red_corte
+    rodeo = [(12.1000, -86.2990), (12.1020, -86.2990), (12.1020, -86.2980), (12.1000, -86.2980)]              # about 550 m for a 109 m cable
+    r = _recorrido(con, admin, kmz=KmzFalso([("FIBRA", rodeo)]))
+    assert r["tramos"][0]["fuente"] == "a_mano"
+    assert any("Distribución" in a and "mide" in a for a in r["avisos"])
+
+
+def test_the_house_is_the_saved_client_coordinate(red_corte):
+    # the «COORDENADA CLIENTES» marks of Mis lugares (coordenadas_clientes_lugares): without a KMZ client line the drop goes straight from there
+    con, admin, p, ids = red_corte
+    from visor_rutas.redes import lugares
+    carpeta = lugares.guardar_carpeta(con, admin, nombre="COORDENADA CLIENTES")["id"]
+    con.execute("INSERT INTO redes.lugares_elementos (carpeta_id, tipo, nombre, geom, propiedades, creado_por) VALUES "
+                "(%s, 'marca', 'C12345 Casa Pérez', ST_GeomFromText('POINT(-86.2975 12.1003)', 4326), %s, %s)",
+                (carpeta, json.dumps({"origen": "coordenadas_clientes", "codigo": "C12345"}), admin["id"]))
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 5}], kmz=CERO)
+    assert r["tramos"][0]["tipo"] == "acometida" and r["tramos"][0]["puntos"][0] == pytest.approx((12.1003, -86.2975))
+    # with the KMZ client line, it is oriented so that it starts at the saved house
+    linea = [(12.1003, -86.2975), (12.1000, -86.2980)]
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 5}], kmz=KmzFalso([("C12345 Casa Pérez", list(reversed(linea)))]))
+    assert r["tramos"][0]["fuente"] == "kmz" and r["tramos"][0]["puntos"][0] == pytest.approx((12.1003, -86.2975))
 
 
 def test_a_client_in_two_places_returns_both_options(red_corte):
@@ -278,13 +305,21 @@ def test_the_result_carries_the_picture_as_a_data_url(red_corte, monkeypatch):
     con, admin, p, ids = red_corte
     pedido = {}
 
-    def falso(recorrido, cuadros, postes, **kw):
-        pedido.update(recorrido=recorrido, cuadros=cuadros)
+    def falso(**kw):
+        pedido.update(kw)
         return b"\x89PNG-falso"
     monkeypatch.setattr(mapa_corte, "generar", falso)
-    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
-    assert r["imagen"].startswith("data:image/png;base64,") and len(pedido["recorrido"]) >= 4
-    assert pedido["cuadros"][0]["texto"] == r["corte"]["texto"]
+    kmz = KmzFalso([("TRONCAL OTRA", [(12.1010, -86.3000), (12.1010, -86.2980)])], [{"nombre": "Poste 9", "categoria": "Poste", "lat": 12.1005, "lon": -86.2985}])
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 50}], kmz=kmz)
+    assert r["imagen"].startswith("data:image/png;base64,")
+    assert pedido["cuadros"][0]["texto"] == "Corte: " + r["corte"]["texto"]                     # the coordinate of the end of the measurement
+    corte = (r["corte"]["lat"], r["corte"]["lon"])
+    # down (red) from the client to the cut, still working (green) from the cut to the node
+    assert pedido["sin_servicio"][0] == pytest.approx((12.1000, -86.2980)) and pedido["sin_servicio"][-1] == pytest.approx(corte)
+    assert pedido["con_servicio"][0] == pytest.approx(corte) and pedido["con_servicio"][-1] == pytest.approx((12.1000, -86.3000))
+    # the whole network of the frame, as it is: every KMZ line and every point
+    assert [(12.1010, -86.3000), (12.1010, -86.2980)] in [[tuple(q) for q in l] for l in pedido["red"]]
+    assert (12.1005, -86.2985) in pedido["puntos"]
 
 
 def test_without_tiles_the_result_says_there_is_no_picture(red_corte, monkeypatch):

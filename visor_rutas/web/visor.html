@@ -956,13 +956,12 @@
     </div>
   </div>
 
-  <!-- Vista "Ubicar corte" (redes/ubicar_corte.js y redes/enlace_kmz.js), antes "Problemas": los registros viejos quedan en su pestaña, solo para ver -->
+  <!-- Vista "Ubicar corte" (redes/ubicar_corte.js), antes "Problemas": los registros viejos quedan en su pestaña, solo para ver -->
   <section id="vista-problemas" class="vista vista-modulo" data-vista="problemas" hidden aria-label="Ubicar corte">
     <header class="vp-cabecera">
       <h1>Ubicar corte</h1>
       <div class="uc-pestanas" role="tablist">
         <button type="button" class="uc-pestana activa" data-uc-pestana="corte" role="tab">Ubicar corte</button>
-        <button type="button" class="uc-pestana" data-uc-pestana="enlace" role="tab">Enlace con el KMZ</button>
         <button type="button" class="uc-pestana" data-uc-pestana="registros" role="tab">Registros anteriores</button>
       </div>
     </header>
@@ -1001,26 +1000,6 @@
       </div>
       <p class="vm-ayuda">El metraje de la traza se camina tal cual (sin descontar reservas) sobre la fibra del cliente: su hilo, el splitter del que depende y la alimentación
         hasta el nodo, según el esquema de zona y por el trazo de los cables en el KMZ.</p>
-    </div>
-    <div id="uc-panel-enlace" class="uc-panel vm-cuerpo" data-uc-panel="enlace" hidden>
-      <div class="ek-cabecera">
-        <p class="nota">Cada cable del esquema se mide sobre su trazo del KMZ (la calle). Aquí se revisan los que no se pudieron enlazar solos.</p>
-        <span id="ek-conteo" class="ek-conteo"></span>
-        <button type="button" id="ek-enlazar" class="btn btn-primario" hidden title="Busca otra vez el trazo del KMZ de todos los cables (los corregidos a mano se respetan)">Enlazar con el KMZ</button>
-        <span id="ek-estado" class="estado"></span>
-      </div>
-      <div class="ek-cuerpo">
-        <ul id="ek-lista" class="ek-lista"></ul>
-        <div class="ek-revision">
-          <div id="ek-mapa" class="ek-mapa"></div>
-          <div id="ek-detalle" class="ek-detalle nota">Elija un cable de la lista para ver su trazo a mano (gris punteado) y el del KMZ (azul).</div>
-          <div id="ek-acciones" class="ek-acciones" hidden>
-            <button type="button" class="btn btn-primario" data-ek-accion="aceptar">Aceptar el trazo del KMZ</button>
-            <button type="button" class="btn" data-ek-accion="camino" title="Clic sobre las líneas por donde va el cable · Ctrl+clic mueve el mapa · Enter termina · Esc cancela">Elegir otro camino</button>
-            <button type="button" class="btn" data-ek-accion="a_mano">Usar el trazo a mano</button>
-          </div>
-        </div>
-      </div>
     </div>
     <div id="uc-panel-registros" class="uc-panel" data-uc-panel="registros" hidden>
       <div class="uc-registros-cabecera">
@@ -1687,8 +1666,7 @@
   <script src="redes/fusion_hilos.js"></script>
   <script src="redes/lienzo.js"></script>
   <script src="redes/problemas.js?v=2"></script>
-  <script src="redes/ubicar_corte.js?v=1"></script>
-  <script src="redes/enlace_kmz.js?v=1"></script>
+  <script src="redes/ubicar_corte.js?v=2"></script>
   <script src="redes/pendientes.js"></script>
   <script src="redes/migracion.js"></script>
   <script src="redes/respaldos.js"></script>

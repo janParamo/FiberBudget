@@ -241,9 +241,7 @@
 
   function pintarCable(c) {
     const sel = ed.seleccion && ed.seleccion.tipo === "cables" && ed.seleccion.id === c.id;
-    // a cable linked to the KMZ is drawn along the street (its KMZ trace); while it is being edited, or has unsaved changes, by its own vertices
-    const porKmz = c.trazo_kmz && c.trazo_kmz.length > 1 && !(sel && ed.puedeEditar) && !ed.sucios.has(clave("cables", c.id));
-    const pts = porKmz ? c.trazo_kmz.map((p) => [p[0], p[1]]) : c.vertices.map((v) => [v.lat, v.lon]);
+    const pts = c.vertices.map((v) => [v.lat, v.lon]);
     const grosor = c.clase === "troncal" ? 5 : c.clase === "acometida" ? 2.5 : 3.5;
     const halo = L.polyline(pts, { color: sel ? "#ffe600" : "#111", weight: grosor + (sel ? 6 : 3), opacity: sel ? 0.9 : 0.55,
                                    pane: "erCables", interactive: false });
