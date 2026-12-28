@@ -1,6 +1,7 @@
 /* Lo común de las pantallas de entrada de Fiber Budget (login, olvido, verificación en dos pasos, Mi cuenta).
    Público: se sirve en /auth/entrada.js y cada pantalla lo carga con defer. Expone window.Entrada:
    - ponerOjos(raiz): un botón «ojo» en cada campo de contraseña para verla u ocultarla (no en los de código, que se ven con asteriscos a propósito);
+   - ocultar(input): vuelve a esconder la contraseña (y su ojo), p. ej. después de un intento fallido;
    - textoPie(protocolo, mfa): el pie de seguridad, que dice la verdad: «Conexión cifrada» solo por https, y la verificación en dos pasos solo si está
      encendida en el servidor (data-mfa del <body>, que pone web_auth.py). */
 (function () {
@@ -31,6 +32,9 @@
     };
     boton.addEventListener("click", () => { input.type = input.type === "password" ? "text" : "password"; pintar(); input.focus(); });
     pintar();
+    input._pintarOjo = pintar;
+    // a field inside its <label> would take the eye's text as its name for a screen reader: it is named by what it asks for
+    if (campo.tagName === "LABEL" && !input.hasAttribute("aria-label") && input.placeholder) input.setAttribute("aria-label", input.placeholder);
     campo.appendChild(boton);
   }
 
@@ -50,7 +54,12 @@
     });
   }
 
-  window.Entrada = { textoPie, ponerOjos };
+  function ocultar(input) {
+    if (!input) return;
+    if (input.type === "text" && input._pintarOjo) { input.type = "password"; input._pintarOjo(); }
+  }
+
+  window.Entrada = { textoPie, ponerOjos, ocultar };
   const arrancar = () => { ponerOjos(); pintarPies(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arrancar); else arrancar();
 })();

@@ -153,7 +153,7 @@ def test_the_style_logo_and_picture_of_the_entry_screens_are_public_and_the_othe
     assert anonimo.get("/auth/yo").status_code == 401 and anonimo.get("/auth/consultas").status_code == 401           # they are still behind the session
     for pagina in ("/login", "/olvido", "/mfa"):
         cuerpo = anonimo.get(pagina).text
-        assert "/auth/estilo.css" in cuerpo and "Fiber" in cuerpo and "Budget" in cuerpo and "/auth/red.svg" in cuerpo, pagina
+        assert "/auth/estilo.css" in cuerpo and "Fiber <b>Budget</b>" in cuerpo and "/auth/red.svg" in cuerpo, pagina
         assert pagina != "/login" or "Bienvenido de vuelta" in cuerpo
         assert "/auth/tema.css" in cuerpo and "/auth/entrada.js" in cuerpo and 'class="heroe"' in cuerpo and 'class="pie-seguridad"' in cuerpo, pagina
     assert 'class="codigo" type="password"' in anonimo.get("/mfa").text          # the 6-digit code stays hidden and, by its class, gets no eye

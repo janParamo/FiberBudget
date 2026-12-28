@@ -101,6 +101,18 @@ def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
             await p.evaluar("""(() => { const l = document.createElement('label'); l.className = 'campo'; l.innerHTML = '<input class="codigo" type="password">';
                                         document.getElementById('form').appendChild(l); Entrada.ponerOjos(); Entrada.ponerOjos(); l.remove(); return true; })()""")
             assert await p.evaluar("document.querySelectorAll('.ojo').length") == 1
+            # ---- the eye shows where the keyboard is (a visible ring), and the presentation's line is not a heading before the card's h1
+            await p.evaluar("document.getElementById('password').focus(); true")
+            for tipo in ("keyDown", "keyUp"):                                                      # Tab from the password: the keyboard lands on the eye
+                await p.enviar("Input.dispatchKeyEvent", type=tipo, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+            assert await p.evaluar("document.activeElement.className") == "ojo"
+            assert await p.evaluar("getComputedStyle(document.querySelector('.ojo')).outlineStyle") != "none"
+            assert await p.evaluar("[...document.querySelectorAll('h1, h2, h3')].map(h => h.tagName)") == ["H1"]
+            # ---- a failed login hides the password again, even if the eye had shown it
+            await p.evaluar("document.querySelector('.ojo').click(); true")
+            await p.evaluar("(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = 'mal-mal-1234', document.getElementById('form').requestSubmit(), true)")
+            await p.esperar("document.getElementById('error').textContent", 15)
+            assert await p.evaluar("[document.getElementById('password').type, document.querySelector('.ojo').title]") == ["password", "Mostrar contraseña"]
             # ---- with the eye open, the same password goes and the viewer opens
             await p.evaluar("document.querySelector('.ojo').click(); true")
             await p.evaluar(f"(document.getElementById('usuario').value = 'ana', document.getElementById('password').value = '{CLAVE}', document.getElementById('form').requestSubmit(), true)")
@@ -112,6 +124,15 @@ def test_the_new_login_eye_footer_and_phone_width(mundo, monkeypatch):
             assert await p.evaluar("getComputedStyle(document.querySelector('.heroe')).display") == "none"
             assert await p.evaluar("document.getElementById('entrar').getBoundingClientRect().right <= 390")
             assert await p.evaluar("document.querySelector('.vidrio').getBoundingClientRect().right <= 390 && document.documentElement.scrollWidth <= 390")
+            # ---- and the brand is still there, on the card (the presentation with its brand is hidden)
+            for ruta in ("/login", "/olvido"):
+                await p.enviar("Page.navigate", url=base + ruta)
+                await p.esperar("document.readyState === 'complete' && document.querySelector('.vidrio')", 20)
+                assert await p.evaluar("(() => { const m = document.querySelector('.vidrio .marca'); return !!m && m.getBoundingClientRect().height > 0 && m.innerText.replace(/\\s+/g, ' ').trim(); })()") == "Fiber Budget", ruta
+            # ---- olvido: the notice and the field under it do not touch; the password fields there are named by what they ask, not by the eye
+            await p.evaluar("document.getElementById('f-usuario').hidden = true; document.getElementById('f-codigo').hidden = false; document.getElementById('f-nueva').hidden = false; true")
+            assert await p.evaluar("document.querySelector('#f-codigo .campo').getBoundingClientRect().top - document.querySelector('#f-codigo .aviso').getBoundingClientRect().bottom") >= 10
+            assert await p.evaluar("document.getElementById('nueva').getAttribute('aria-label')") == "Contraseña nueva"
 
     with servidor_real(mundo.app) as puerto:
         asyncio.run(correr(puerto))

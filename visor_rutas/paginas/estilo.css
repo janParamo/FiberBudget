@@ -19,8 +19,8 @@ img.hilos { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: co
 .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: .1px; }
 .marca img { width: 32px; height: 32px; display: block; filter: drop-shadow(0 0 14px rgba(47,128,255,.55)); }
 .marca b { color: var(--fb-celeste); font-weight: 700; }
-.heroe h2 { margin: 28px 0 16px; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.04; font-weight: 800; letter-spacing: -1.4px; }
-.heroe h2 span { background: linear-gradient(90deg, var(--fb-celeste), #5b8dff 55%, var(--fb-violeta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.heroe .lema { margin: 28px 0 16px; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.04; font-weight: 800; letter-spacing: -1.4px; }
+.heroe .lema span { background: linear-gradient(90deg, var(--fb-celeste), #5b8dff 55%, var(--fb-violeta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .heroe > p { margin: 0 0 24px; max-width: 420px; color: #b7c9ee; font-size: 16px; }
 .rasgo { display: flex; align-items: center; gap: 12px; margin: 12px 0; color: #cfdcf7; font-size: 14.5px; }
 .rasgo-ico { width: 34px; height: 34px; flex: none; border-radius: 10px; display: grid; place-items: center; color: var(--fb-celeste);
@@ -31,6 +31,7 @@ img.hilos { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: co
           backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--fb-sombra), 0 0 0 1px rgba(255,255,255,.03) inset; }
 .vidrio.sola { grid-column: 1 / -1; justify-self: center; width: min(560px, 100%); }
 .vidrio .marca { margin-bottom: 18px; }
+.vidrio .marca-movil { display: none; }                          /* the brand of the card, only on a phone (the presentation with its own is hidden there) */
 .icono-tarjeta { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 18px; color: var(--fb-celeste);
                  background: rgba(25,181,255,.10); border: 1px solid rgba(25,181,255,.35); box-shadow: 0 0 22px rgba(25,181,255,.18); }
 .icono-tarjeta svg { width: 22px; height: 22px; }
@@ -54,6 +55,7 @@ form { margin: 0; }
 .campo.mono input { font-family: ui-monospace, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; }
 .ojo { flex: none; width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center; background: transparent; color: #5b6f9c; cursor: pointer; box-shadow: none; }
 .ojo:hover, .ojo:focus-visible { color: var(--fb-azul); background: rgba(47,128,255,.10); transform: none; filter: none; box-shadow: none; outline: none; }
+.ojo:focus-visible { outline: 2px solid var(--fb-celeste); outline-offset: 1px; }        /* where the keyboard is */
 small.err { display: block; min-height: 16px; margin: 4px 4px 0; color: var(--fb-error); font-size: 12.5px; }
 
 button:not(.ojo), a.boton { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; margin-top: 20px; padding: 0 16px; border: 0;
@@ -68,6 +70,7 @@ button.sec:hover:not(:disabled), a.boton.sec:hover { background: rgba(110,165,25
 #error, .mensaje { min-height: 20px; margin-top: 12px; text-align: center; color: var(--fb-error); font-size: 14px; }
 .mensaje.ok { color: var(--fb-ok); }
 .aviso { margin: 12px 0 0; padding: 10px 14px; border-radius: var(--fb-radio); background: rgba(242,217,139,.10); border: 1px solid rgba(242,217,139,.4); color: var(--fb-aviso); font-size: 14px; }
+.aviso + .campo, .aviso + .etiqueta { margin-top: 14px; }
 .pasos { display: flex; gap: 7px; margin: 0 0 14px; } .pasos i { width: 26px; height: 5px; border-radius: 9px; background: rgba(110,165,255,.25); } .pasos i.on { background: var(--fb-celeste); }
 
 /* pie de seguridad (lo llena entrada.js) */
@@ -95,6 +98,7 @@ ol.instrucciones { margin: 0 0 8px; padding-left: 20px; color: var(--fb-suave); 
 @media (max-width: 800px) {
   .escena { grid-template-columns: 1fr; padding: 24px 16px; gap: 0; }
   .heroe { display: none; }
+  .vidrio .marca-movil { display: flex; }
   .vidrio { padding: 24px 20px 18px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
