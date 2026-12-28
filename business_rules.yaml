@@ -390,6 +390,16 @@ diseno_red:
   reserva_por_cruce_m: 0             # per street crossing marked on the cable
   reserva_extremo_cliente_m: 0       # per cable end at a client house (= route.slack_per_endpoint_m)
 
+# Locate a fibre cut from an OTDR trace (Problemas -> «Ubicar corte», visor_rutas/redes/enlace_kmz.py and ubicar_corte.py).
+# No reserves are discounted: the metres of the trace are walked as they are along the KMZ cable (Jan, 2026-12-28).
+ubicar_corte:
+  radio_cliente_m: 30        # the client line of the KMZ must end this close to the typed coordinate
+  coinciden_m: 30            # two traces from opposite ends meet when their points are this close
+  enlace_min_ratio: 0.8      # a cable takes its KMZ path when it measures between these times its hand trace
+  enlace_max_ratio: 1.6
+  enlace_punta_m: 60         # each end of the cable must be this close to a KMZ line
+  margen_caja_m: 150         # the KMZ lines are read this far around the cable
+
 # Network design module, logical network diagram (phase 6): colour of each cable by its fibre count
 # (legend "Cable de 144 hilos" red, "Cable de 48 hilos" purple). A cable with another count takes
 # the next larger capacity listed. It does NOT affect the budget.
