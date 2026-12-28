@@ -47,6 +47,21 @@ LatLon = tuple[float, float]
 Draw = ImageDraw.ImageDraw
 
 
+def sin_repetidos(puntos: list[LatLon], metros: float = 3.0) -> list[LatLon]:
+    """The points without the ones that fall on an earlier one (within `metros`): the KMZ has some poles twice, or a pole under a mufa. Keeps the order."""
+    grado = metros / 111320.0
+    celdas: dict[tuple[int, int], list[LatLon]] = {}
+    salida: list[LatLon] = []
+    for p in puntos:
+        k = math.cos(math.radians(p[0]))
+        cx, cy = int(p[1] * k // grado), int(p[0] // grado)
+        cerca = [q for dx in (-1, 0, 1) for dy in (-1, 0, 1) for q in celdas.get((cx + dx, cy + dy), ())]
+        if any(math.hypot((q[1] - p[1]) * k, q[0] - p[0]) <= grado for q in cerca):
+            continue
+        celdas.setdefault((cx, cy), []).append(p)
+        salida.append(p)
+    return salida
+
 def _font(size: int) -> Any:
     for name in ("arial.ttf", "DejaVuSans.ttf"):
         try:
@@ -177,6 +192,8 @@ def generar_mapa_ruta(
     """
     imagery_url = imagery_url or IMAGERY_URL
     labels_url = labels_url or ""
+    postes = sin_repetidos(list(postes))                                  # the KMZ has some poles twice: one dot each
+    postes_nuevos = sin_repetidos([*postes, *postes_nuevos])[len(postes):]  # nor a new one where one already stands
     try:
         width, height = SIZE
         route = list(ruta_puntos) or [(origen["lat"], origen["lon"]), (cliente["lat"], cliente["lon"])]

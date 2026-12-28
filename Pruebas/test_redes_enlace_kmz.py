@@ -91,3 +91,26 @@ def test_without_the_kmz_database_every_cable_goes_by_hand(mundo):
     con, admin, p, ids = mundo
     d = _cable(con, "Distribución")
     assert enlace_kmz.trazos_en_vivo(con, [d["id"]], None)[d["id"]]["estado"] == "sin_trazo"
+
+
+def test_a_long_cable_finds_its_kmz_path_far_from_the_straight_line(mundo):
+    # a long cable drawn straight: the street can run a few hundred metres away from it, the KMZ lines are looked for further out
+    con, admin, p, ids = mundo
+    d = _cable(con, "Distribución")
+    con.execute("UPDATE redes.cables SET geom = ST_GeomFromText('LINESTRING(-86.3000 12.1000, -86.3000 12.1100)', 4326) WHERE id = %s", (d["id"],))
+    con.execute("UPDATE redes.elementos SET ubicacion = ST_SetSRID(ST_MakePoint(-86.3000, 12.1100), 4326) WHERE id = %s", (ids["b"],))
+    calle = [[(12.1000, -86.3000), (12.1000, -86.2982)], [(12.1000, -86.2982), (12.1100, -86.2982)],      # the middle line runs 200 m to the east
+             [(12.1100, -86.2982), (12.1100, -86.3000)]]
+    vivos = enlace_kmz.trazos_en_vivo(con, [d["id"]], KmzFalsoEnCaja(calle))
+    assert vivos[d["id"]]["estado"] == "enlazado", vivos[d["id"]]["motivo"]
+
+
+class KmzFalsoEnCaja(KmzFalso):
+    """Like KmzFalso, but red_lineas only answers the lines that touch the asked box (as the real query does)."""
+
+    def execute(self, sql, params=None):
+        super().execute(sql, params)
+        if "red_lineas" in sql and params:
+            o, s, e, n = params
+            self._filas = [f for f, l in zip(self._filas, self.lineas) if any(o <= lon <= e and s <= lat <= n for lat, lon in l)]
+        return self

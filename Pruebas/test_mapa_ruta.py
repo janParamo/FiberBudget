@@ -144,7 +144,7 @@ def _puntos_blancos(imagen: Path) -> int:
 @pytest.mark.parametrize("largo_m, postes, se_dibujan", [(95.0, 1, True), (1500.0, 1, False), (95.0, 120, False)])
 def test_poles_are_not_drawn_on_a_long_route_or_with_many_poles(tmp_path, monkeypatch, largo_m, postes, se_dibujan):
     monkeypatch.setattr(mapa_ruta._session, "get", lambda url, **kw: _FakeResponse(200, _tile_bytes()))
-    lista = [(12.1535 + i * 1e-5, -86.2637) for i in range(postes)]
+    lista = [(12.1535 + i * 5e-5, -86.2637) for i in range(postes)]                 # 5.5 m apart: distinct poles (closer ones are one repeated)
     base = _puntos_blancos(mapa_ruta.generar_mapa_ruta(ROUTE, ORIGEN, CLIENTE, [], False, tmp_path / "base.png", postes=[], distancia_ruta_m=largo_m))   # the pins and labels have white too
     out = mapa_ruta.generar_mapa_ruta(ROUTE, ORIGEN, CLIENTE, [], False, tmp_path / "p.png", postes=lista, distancia_ruta_m=largo_m)
     assert (_puntos_blancos(out) > base) is se_dibujan
