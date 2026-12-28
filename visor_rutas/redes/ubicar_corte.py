@@ -11,6 +11,7 @@
 import json
 import math
 import re
+import unicodedata
 from typing import Any
 
 from visor_rutas.redes import enlace_kmz, proyectos, trazado
@@ -18,6 +19,9 @@ from visor_rutas.redes.db import NoEncontrado, SinPermiso
 
 LatLon = tuple[float, float]
 CODIGO = re.compile(r"^\s*(C\d{3,7})\b\s*(.*)$", re.I)
+ID_SERVICIO = re.compile(r"\bID\s*(\d{5,7})\b", re.I)   # the client's service ID, unique: «ID496240» (in the box or in the KMZ description)
+ZONA_M = 3000.0                    # a zone (project) counts for a coordinate when one of its mufas is this close
+GANA_M, GANA_VECES = 40.0, 1.3     # the nearest mufa wins only when the next one is this much farther (and this many times as far)
 BUSCAR_CERCANO_M = 500.0           # how far the nearest client is looked for, to say who it is when the typed coordinate is not close enough
 
 
@@ -25,12 +29,23 @@ def _codigo(texto: Any) -> str:
     return str(texto or "").strip().upper()
 
 
+def _id_servicio(texto: Any) -> str | None:
+    m = ID_SERVICIO.search(str(texto or ""))
+    return f"ID{m.group(1)}" if m else None
+
+
+def _palabras(texto: Any) -> frozenset[str]:
+    """The words of a name, without accents, case or punctuation, to compare «Optica Central S.A» with «OPTICA CENTRAL SA»."""
+    plano = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode().lower()
+    return frozenset(re.findall(r"[a-z0-9]+", plano))
+
+
 # --------------------------------------------------------------------------- the client
 def cliente_por_coordenada(kmz: Any, lat: float, lon: float, radio_m: float) -> dict[str, Any]:
     """{"cliente": {...} | None, "mas_cercano": {...} | None} — the client line of the KMZ whose free end (the house) is nearest to (lat, lon).
     `cliente` only when that end is within `radio_m`; each is {"codigo", "nombre", "casa", "acometida" (house -> network), "distancia_m"}."""
     o, s, e, n = enlace_kmz._caja([(lat, lon)], BUSCAR_CERCANO_M)
-    filas = kmz.execute("SELECT id, nombre, ST_AsGeoJSON(geom, 7) AS geo FROM red_lineas WHERE geom IS NOT NULL AND nombre ~* '^\\s*C[0-9]{3,7}' "
+    filas = kmz.execute("SELECT id, nombre, descripcion, ST_AsGeoJSON(geom, 7) AS geo FROM red_lineas WHERE geom IS NOT NULL AND nombre ~* '^\\s*C[0-9]{3,7}' "
                         "AND geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)", (o, s, e, n)).fetchall()
     mejor = None
     for f in filas:
@@ -41,7 +56,8 @@ def cliente_por_coordenada(kmz: Any, lat: float, lon: float, radio_m: float) -> 
             for punta, orden in ((linea[0], linea), (linea[-1], list(reversed(linea)))):
                 d = enlace_kmz.distancia_m((lat, lon), punta)
                 if mejor is None or d < mejor["distancia_m"]:
-                    mejor = {"codigo": m.group(1).upper(), "nombre": m.group(2).strip(), "casa": punta, "acometida": orden, "distancia_m": round(d, 1)}
+                    mejor = {"codigo": m.group(1).upper(), "nombre": m.group(2).strip(), "casa": punta, "acometida": orden, "distancia_m": round(d, 1),
+                             "id_servicio": _id_servicio(f.get("descripcion"))}
     return {"cliente": mejor if mejor and mejor["distancia_m"] <= radio_m else None, "mas_cercano": mejor}
 
 
@@ -58,7 +74,7 @@ def ubicaciones(con: Any, actor: dict[str, Any], codigo: str) -> list[dict[str, 
 
     red = trazado._Red(con)
     for f in con.execute(
-            "SELECT s.hilo_id, h.numero, c.id AS cable_id, c.nombre AS cable, c.origen_id, c.destino_id, c.proyecto_id FROM redes.hilo_servicios s "
+            "SELECT s.hilo_id, s.nombre AS cliente, s.id_servicio, h.numero, c.id AS cable_id, c.nombre AS cable, c.origen_id, c.destino_id, c.proyecto_id FROM redes.hilo_servicios s "
             "JOIN redes.hilos h ON h.id = s.hilo_id JOIN redes.cables c ON c.id = h.cable_id "
             "WHERE upper(s.codigo_cliente) = %s AND s.borrado_en IS NULL AND h.borrado_en IS NULL AND c.borrado_en IS NULL ORDER BY s.id", (codigo,)).fetchall():
         if not visible(f["proyecto_id"]):
@@ -68,18 +84,84 @@ def ubicaciones(con: Any, actor: dict[str, Any], codigo: str) -> list[dict[str, 
         for mid in (libres if len(libres) == 1 else extremos):
             m = red.elemento(mid)
             salida.append({"tipo": "hilo", "mufa_id": mid, "mufa": m["nombre"], "hilo_id": f["hilo_id"], "proyecto_id": f["proyecto_id"],
+                           "nombre": f["cliente"], "id_servicio": _id_servicio(f["id_servicio"]), "lat": m["lat"], "lon": m["lon"],
                            "texto": f"{m['nombre']} · {f['cable']} H{f['numero']}"})
     for f in con.execute(
-            "SELECT x.puerto_id, pu.numero, s.id AS splitter_id, s.nombre AS splitter, s.mufa_id, m.nombre AS mufa, m.proyecto_id FROM redes.puerto_servicios x "
+            "SELECT x.puerto_id, x.nombre AS cliente, x.id_servicio, ST_Y(m.ubicacion) AS lat, ST_X(m.ubicacion) AS lon, pu.numero, s.id AS splitter_id, s.nombre AS splitter, s.mufa_id, m.nombre AS mufa, m.proyecto_id FROM redes.puerto_servicios x "
             "JOIN redes.puertos pu ON pu.id = x.puerto_id JOIN redes.splitters s ON s.id = pu.splitter_id JOIN redes.elementos m ON m.id = s.mufa_id "
             "WHERE upper(x.codigo_cliente) = %s AND x.borrado_en IS NULL AND s.borrado_en IS NULL AND m.borrado_en IS NULL ORDER BY x.id", (codigo,)).fetchall():
         if not visible(f["proyecto_id"]):
             continue
         salida.append({"tipo": "puerto", "mufa_id": f["mufa_id"], "mufa": f["mufa"], "puerto_id": f["puerto_id"], "splitter_id": f["splitter_id"],
+                       "nombre": f["cliente"], "id_servicio": _id_servicio(f["id_servicio"]), "lat": f["lat"], "lon": f["lon"],
                        "numero": f["numero"], "proyecto_id": f["proyecto_id"], "texto": f"{f['mufa']} · {f['splitter']} salida {f['numero']}"})
     for i, u in enumerate(salida, 1):
         u["id"] = i
     return salida
+
+
+def _codigo_por_id(con: Any, actor: dict[str, Any], id_servicio: str) -> str | None:
+    """The client code of the scheme's place with that service ID (in a zone the actor sees)."""
+    for f in con.execute(
+            "SELECT s.codigo_cliente, c.proyecto_id FROM redes.hilo_servicios s JOIN redes.hilos h ON h.id = s.hilo_id JOIN redes.cables c ON c.id = h.cable_id "
+            "WHERE upper(regexp_replace(s.id_servicio, '\\s', '', 'g')) = %(id)s AND s.borrado_en IS NULL AND s.codigo_cliente IS NOT NULL "
+            "UNION ALL SELECT x.codigo_cliente, m.proyecto_id FROM redes.puerto_servicios x JOIN redes.puertos pu ON pu.id = x.puerto_id "
+            "JOIN redes.splitters sp ON sp.id = pu.splitter_id JOIN redes.elementos m ON m.id = sp.mufa_id "
+            "WHERE upper(regexp_replace(x.id_servicio, '\\s', '', 'g')) = %(id)s AND x.borrado_en IS NULL AND x.codigo_cliente IS NOT NULL",
+            {"id": id_servicio}).fetchall():
+        if proyectos.puede_ver(con, actor, f["proyecto_id"]):
+            return _codigo(f["codigo_cliente"])
+    return None
+
+
+def zonas_cerca(con: Any, punto: LatLon, metros: float = ZONA_M) -> set[int]:
+    """The projects (zones) with a mufa, node or ODF within `metros` of `punto`."""
+    return {f["proyecto_id"] for f in con.execute(
+        "SELECT DISTINCT proyecto_id FROM redes.elementos WHERE borrado_en IS NULL AND tipo IN ('mufa', 'nodo', 'odf') "
+        "AND ST_DWithin(ubicacion::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)", (punto[1], punto[0], metros)).fetchall()}
+
+
+def elegir_lugar(lugares: list[dict[str, Any]], *, punto: LatLon | None, id_servicio: str | None, kmz_cliente: dict[str, Any] | None,
+                 zonas: set[int] | None = None) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]]]:
+    """Where the client comes out of, as a technician decides it: (place, note, the places still in doubt).
+    1 the ID (unique); 2 only the zones near the coordinate; 3 the nearest mufa, when it clearly wins; 4 at the same mufa, the KMZ line of the
+    client (its ID, else its name); else (None, None, the places left) and the person chooses."""
+    if not lugares:
+        return None, None, []
+    por_id = None
+    for clave in (id_servicio, (kmz_cliente or {}).get("id_servicio")):
+        con_id = [u for u in lugares if clave and u.get("id_servicio") == clave]
+        if len(con_id) == 1:
+            return con_id[0], f"Elegido por {clave}", []
+        if con_id:                                                     # the same fibre at both of its ends: the ID narrows, the mufa decides
+            lugares, por_id = con_id, clave
+            break
+    if len(lugares) == 1:
+        return lugares[0], None, []
+    quedan = [u for u in lugares if u["proyecto_id"] in zonas] if zonas else []
+    quedan = quedan or lugares
+    if len(quedan) == 1:
+        return quedan[0], "Elegido por la zona de la coordenada", []
+    if punto is None or any(u.get("lat") is None for u in quedan):
+        return None, None, quedan
+    por_mufa: dict[int, float] = {u["mufa_id"]: enlace_kmz.distancia_m(punto, (u["lat"], u["lon"])) for u in quedan}
+    orden = sorted(por_mufa, key=por_mufa.get)
+    primera = orden[0]
+    if len(orden) > 1:
+        d1, d2 = por_mufa[primera], por_mufa[orden[1]]
+        if not (d2 - d1 >= GANA_M and d2 >= d1 * GANA_VECES):
+            return None, None, quedan
+    en_mufa = [u for u in quedan if u["mufa_id"] == primera]
+    nota_mufa = (f"Elegido por {por_id} y la mufa más cercana: " if por_id else "Elegido por la zona y la mufa más cercana: ") \
+        + f"{en_mufa[0]['mufa']} a {por_mufa[primera]:.0f} m"
+    if len(en_mufa) == 1:
+        return en_mufa[0], nota_mufa, []
+    if kmz_cliente:
+        buscado = _palabras(kmz_cliente.get("nombre"))
+        iguales = [u for u in en_mufa if buscado and _palabras(u.get("nombre")) == buscado]
+        if len(iguales) == 1:
+            return iguales[0], f"Elegido por el KMZ: {kmz_cliente.get('nombre')} en {iguales[0]['mufa']}", []
+    return None, None, en_mufa
 
 
 def listado_sin_hilo(con: Any, actor: dict[str, Any], codigo: str) -> str | None:
@@ -368,12 +450,16 @@ def partir(tramos: list[dict[str, Any]], indice: int, corte: LatLon) -> tuple[li
     return antes + puntos[:j + 1] + [corte], [corte] + puntos[j + 1:] + despues
 
 
-def casa_guardada(con: Any, codigo: str, cerca: LatLon) -> LatLon | None:
-    """The client's house as saved in «COORDENADA CLIENTES» of Mis lugares (coordenadas_clientes_lugares), the one nearest to its mufa (≤ 2 km)."""
+def casas_guardadas(con: Any, codigo: str) -> list[LatLon]:
+    """Every saved coordinate of the client in «COORDENADA CLIENTES» of Mis lugares (coordenadas_clientes_lugares)."""
     filas = con.execute("SELECT DISTINCT ST_Y(geom) AS lat, ST_X(geom) AS lon FROM redes.lugares_elementos WHERE borrado_en IS NULL AND tipo = 'marca' "
                         "AND propiedades ->> 'origen' = 'coordenadas_clientes' AND upper(propiedades ->> 'codigo') = %s", (codigo,)).fetchall()
-    casas = [(float(f["lat"]), float(f["lon"])) for f in filas]
-    casas = [c for c in casas if enlace_kmz.distancia_m(c, cerca) <= 2000]
+    return [(float(f["lat"]), float(f["lon"])) for f in filas]
+
+
+def casa_guardada(con: Any, codigo: str, cerca: LatLon) -> LatLon | None:
+    """The client's house as saved in «COORDENADA CLIENTES» of Mis lugares, the one nearest to its mufa (≤ 2 km)."""
+    casas = [c for c in casas_guardadas(con, codigo) if enlace_kmz.distancia_m(c, cerca) <= 2000]
     return min(casas, key=lambda c: enlace_kmz.distancia_m(c, cerca)) if casas else None
 
 
@@ -448,8 +534,16 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
     kmz = kmz if kmz is not None else lienzo.conexion_kmz()
     try:
         cliente: dict[str, Any] | None = None
+        punto: LatLon | None = None
+        id_buscado = _id_servicio(codigo) or _id_servicio(coordenada)
+        if id_buscado and not CODIGO.match(str(codigo or "")):
+            codigo = _codigo_por_id(con, actor, id_buscado) or codigo
+            coordenada = None if _id_servicio(coordenada) else coordenada
+            if not codigo and not coordenada:
+                raise DatosInvalidos({"cliente": f"{id_buscado} no está en el esquema de ninguna zona que usted vea: escriba la coordenada o el código del cliente"})
         if coordenada and str(coordenada).strip() and not CODIGO.match(str(coordenada)):
             lat, lon = _coordenada(coordenada)
+            punto = (lat, lon)
             if kmz is None:
                 raise ErrorRedes("Sin la base del KMZ no se puede buscar el cliente por su coordenada: escriba su código (C12345)")
             r = cliente_por_coordenada(kmz, lat, lon, float(cfg["radio_cliente_m"]))
@@ -469,11 +563,20 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
             listado = listado_sin_hilo(con, actor, codigo)
             raise DatosInvalidos({"cliente": f"{codigo} está anotado en {listado} pero no tiene hilo asignado en el esquema: asígnelo para poder medir" if listado
                                   else f"{codigo} no está en el esquema de ninguna zona que usted vea"})
-        if len(lugares) > 1 and ubicacion is None:
-            return {"cliente": {"codigo": codigo, **({k: cliente[k] for k in ("nombre", "casa")} if cliente else {})}, "opciones": lugares}
-        lugar = next((u for u in lugares if u["id"] == int(ubicacion)), None) if ubicacion is not None else lugares[0]
-        if lugar is None:
-            raise DatosInvalidos({"ubicacion": "elija una de las opciones"})
+        eleccion: str | None = None
+        if ubicacion is not None:
+            lugar = next((u for u in lugares if u["id"] == int(ubicacion)), None)
+            if lugar is None:
+                raise DatosInvalidos({"ubicacion": "elija una de las opciones"})
+            eleccion = f"Elegido por usted entre {len(lugares)} lugares" if len(lugares) > 1 else None
+        else:
+            if punto is None and len(lugares) > 1:
+                guardadas = casas_guardadas(con, codigo)
+                punto = guardadas[0] if len(guardadas) == 1 else None
+            lugar, eleccion, dudas = elegir_lugar(lugares, punto=punto, id_servicio=id_buscado, kmz_cliente=cliente,
+                                                  zonas=zonas_cerca(con, punto) if punto else None)
+            if lugar is None:
+                return {"cliente": {"codigo": codigo, **({k: cliente[k] for k in ("nombre", "casa")} if cliente else {})}, "opciones": dudas}
         m = red_elemento(con, lugar["mufa_id"])
         if cliente is None:
             if kmz is None:
@@ -516,7 +619,7 @@ def ubicar(con: Any, actor: dict[str, Any], *, coordenada: str | None = None, co
         red_lineas, red_puntos = red_en_imagen(kmz, corte["cuadros"])
         mufas = _mufas_en_kmz(con, kmz, rec["mufas"])
         ruta_mapa = _ruta_para_mapa(kmz, recorrido_puntos, sin_servicio, con_servicio)
-        resultado = {"cliente": {"codigo": codigo, "nombre": (cliente or {}).get("nombre") or "", "lugar": lugar["texto"]},
+        resultado = {"cliente": {"codigo": codigo, "nombre": (cliente or {}).get("nombre") or "", "lugar": lugar["texto"], "eleccion": eleccion or ""},
                      "tramos": rec["tramos"], "splitters": rec["splitters"], "splitter_indice": rec["splitter_indice"], "fin": rec["fin"],
                      "puntos": puntos, "corte": {**corte, "texto": _texto((corte["lat"], corte["lon"]))}, "coinciden": coinciden,
                      "suma_vs_recorrido": suma, "poste_cercano": poste, "avisos": avisos, "recorrido": recorrido_puntos,
