@@ -68,7 +68,9 @@ def _cables(con: Any, proyecto_id: int) -> list[dict[str, Any]]:
         "cruces, longitud_m, metraje, configuracion, configuracion_estimada, geom_fuente, fuente, confianza, version "
         "FROM redes.cables WHERE proyecto_id = %s AND borrado_en IS NULL ORDER BY id",
         (proyecto_id,)).fetchall()
-    return [{**f, "longitud_m": float(f["longitud_m"])} for f in filas]
+    from visor_rutas.redes import enlace_kmz                # local: enlace_kmz imports lienzo, which imports red
+    trazos = enlace_kmz.trazos_de(con, [f["id"] for f in filas])
+    return [{**f, "longitud_m": float(f["longitud_m"]), "trazo_kmz": (trazos.get(f["id"]) or {}).get("puntos")} for f in filas]
 
 
 def _notas(con: Any, proyecto_id: int, contexto: str = "mapa") -> list[dict[str, Any]]:

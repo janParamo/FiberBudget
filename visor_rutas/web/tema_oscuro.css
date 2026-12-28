@@ -85,6 +85,9 @@ body.tema-oscuro .uc-coord b { color: #efd039; }
 body.tema-oscuro .uc-avisos { color: #f3bd6c; }
 body.tema-oscuro .uc-fuente { background: #0f1f3e; }
 body.tema-oscuro .uc-fuente.uc-a_mano, body.tema-oscuro .uc-fuente.uc-recta { background: #4a3711; }
+body.tema-oscuro .ek-chip { background: #4a3711; }
+body.tema-oscuro .ek-chip.ek-sin_trazo { background: #441010; }
+body.tema-oscuro .ek-ley .ek-mano { border-top: 3px dashed #4e5d7f; }
 
 /* ---- redes/redes.css */
 body.tema-oscuro .vm-tabla th { background: #191f2b; }

@@ -887,3 +887,22 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .uc-fuente.uc-a_mano, .uc-fuente.uc-recta { background: #fff1d6; }
 .uc-registros-cabecera { display: flex; gap: 10px; align-items: center; padding: 10px 16px 0; flex-wrap: wrap; }
 @media (max-width: 900px) { .uc-resultado { grid-template-columns: 1fr; } .uc-traza select { width: 100%; } }
+/* enlace con el KMZ (redes/enlace_kmz.js) */
+.ek-cabecera { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
+.ek-cabecera .nota { flex: 1 1 100%; margin: 0; }
+.ek-conteo { font-variant-numeric: tabular-nums; }
+.ek-enlazar[hidden], #ek-enlazar[hidden], .ek-acciones[hidden] { display: none; }
+.ek-cuerpo { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.ek-lista { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.ek-fila { width: 100%; text-align: left; border: 1px solid var(--borde); background: transparent; color: inherit; border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; }
+.ek-fila.activa { border-color: var(--acento, #2f80ff); box-shadow: 0 0 0 1px var(--acento, #2f80ff) inset; }
+.ek-chip { font-size: 12px; padding: 0 6px; border-radius: 6px; background: #fff1d6; }
+.ek-chip.ek-sin_trazo { background: #ffe0e0; }
+.ek-mapa { height: 52vh; min-height: 320px; border-radius: 10px; border: 1px solid var(--borde); }
+.ek-mapa.ek-marcando { cursor: crosshair; outline: 2px solid #ffd400; }
+.ek-detalle { margin: 8px 0; }
+.ek-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.ek-ley i { display: inline-block; width: 22px; height: 0; vertical-align: middle; margin: 0 4px 0 10px; }
+.ek-ley .ek-mano { border-top: 3px dashed #9aa3ad; }
+.ek-ley .ek-kmz { border-top: 4px solid #1a1aff; }
+@media (max-width: 900px) { .ek-cuerpo { grid-template-columns: 1fr; } }

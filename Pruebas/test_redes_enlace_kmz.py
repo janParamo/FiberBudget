@@ -149,3 +149,15 @@ def test_choosing_another_path_follows_the_clicked_kmz_lines(mundo):
     r = enlace_kmz.corregir_enlace(con, admin, cable_id=o["id"], accion="camino", puntos=[(12.1015, -86.2996)], version=v, kmz=KmzFalso([oeste, este]))
     puntos = enlace_kmz.trazos_de(con, [o["id"]])[o["id"]]["puntos"]
     assert r["enlace"]["estado"] == "manual" and any(abs(lon + 86.2996) < 0.00002 for _, lon in puntos)
+
+
+def test_the_network_of_a_project_brings_the_kmz_trace_of_linked_cables(mundo, monkeypatch):
+    con, admin, p, ids = mundo
+    monkeypatch.setattr(lienzo, "conexion_kmz", lambda: None)                         # the schema does not ask the real KMZ database
+    enlace_kmz.enlazar(con, admin, proyecto_id=p["id"], kmz=KmzFalso([LINEA_DISTRIBUCION]))
+    d, o = _cable(con, "Distribución"), _cable(con, "Otro")
+    en_red = {c["id"]: c for c in red.red(con, admin, proyecto_id=p["id"])["cables"]}
+    assert en_red[d["id"]]["trazo_kmz"] == enlace_kmz.trazos_de(con, [d["id"]])[d["id"]]["puntos"]
+    assert en_red[o["id"]]["trazo_kmz"] is None                                       # no trace: drawn by hand
+    en_lienzo = {c["id"]: c for c in lienzo.lienzo(con, admin, proyecto_id=p["id"])["cables"]}
+    assert en_lienzo[d["id"]]["trazo_kmz"] == en_red[d["id"]]["trazo_kmz"] and en_lienzo[o["id"]]["trazo_kmz"] is None
