@@ -13,7 +13,8 @@ PUNTAS = ["Desde el cliente (hacia el nodo)", "Desde el splitter del cliente, ha
           "Desde el splitter del cliente, hacia la alimentación", "Desde el nodo (hacia el cliente)"]
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 RESULTADO = {
-    "ok": True, "cliente": {"codigo": "C12345", "nombre": "Casa Pérez", "lugar": "MF Cli · Distribución H3"},
+    "ok": True, "cliente": {"codigo": "C12345", "nombre": "Casa Pérez", "lugar": "MF Cli · Distribución H3",
+                                     "eleccion": "Elegido por la zona y la mufa más cercana: MF Cli a 10 m"},
     "tramos": [{"tipo": "cable", "cable": {"id": 1, "nombre": "Distribución"}, "hilo": 3, "desde": "MF Cli", "hasta": "MF Spl", "fuente": "kmz", "longitud_m": 108.9, "puntos": []},
                {"tipo": "cable", "cable": {"id": 2, "nombre": "Alimentación"}, "hilo": 1, "desde": "MF Spl", "hasta": "Nodo Jalapa", "fuente": "a_mano", "longitud_m": 108.9, "puntos": []}],
     "splitters": [{"mufa": "MF Spl", "nombre": "SPL 1/8", "salida": 3, "despues_de_tramo": 1}], "splitter_indice": 1, "fin": "nodo",
@@ -93,6 +94,7 @@ def test_the_result_shows_the_picture_the_coordinate_and_the_detail(con_redes):
             for texto in ("Distribución H3", "Alimentación H1", "SPL 1/8 salida 3", "41,1 m de MF Spl", "Poste 14", "Ruta de fusión",
                           "ingresar la acometida del cliente. H1 del cliente fusionarlo con H3 hacia MF Spl"):
                 assert texto in detalle, texto
+            assert "Elegido por la zona y la mufa más cercana: MF Cli a 10 m" in await p.evaluar("document.getElementById('uc-eleccion').textContent")
             assert "Recorrido" not in detalle                                       # the fusion route, as in the zone schema, instead of the list of tramos
             assert "Sin trazo del KMZ" in await p.evaluar("document.getElementById('uc-avisos').textContent")
             assert await p.errores() == []
@@ -109,6 +111,7 @@ def test_several_places_ask_which_one(con_redes):
             await p.evaluar("document.getElementById('uc-cliente').value = 'C12345'; document.getElementById('uc-metros1').value = '150';"
                             "document.getElementById('uc-form').requestSubmit(); true")
             await p.esperar("document.querySelectorAll('#uc-opciones [data-uc-ubicacion]').length === 2", 10)
+            assert "No se pudo decidir solo" in await p.evaluar("document.getElementById('uc-estado').textContent")
             await p.evaluar("document.querySelector('#uc-opciones [data-uc-ubicacion=\"2\"]').click(); true")
             await p.esperar("!document.getElementById('uc-resultado').hidden", 10)
             assert await p.evaluar("window.__pedidos.filter(x => x.metodo === 'ubicar_corte').map(x => x.args.ubicacion || null)") == [None, 2]
@@ -187,5 +190,43 @@ def test_the_saved_cuts_tab_lists_them_and_opens_one_again(con_redes):
             assert await p.evaluar("window.__pedidos.find(x => x.metodo === 'corte_guardado').args") == {"id": 7}
             assert await p.evaluar("document.getElementById('uc-coordenada').textContent") == "12.10000, -86.29938"
             assert "Guardado el" in await p.evaluar("document.getElementById('uc-guardado-nota').textContent")
+            assert await p.errores() == []
+    asyncio.run(caso())
+
+
+CAIDA = {"ok": True, "resumen": "2 de 3 ubicados", "caida_id": 4,
+         "sospechosos": [{"tipo": "splitter", "mufa": "MF Prin", "lat": 12.1, "lon": -86.299, "coordenada": "12.10000, -86.29900", "splitter": "SPL principal",
+                          "cable": None, "clientes": ["C10001", "C10003"], "texto": "MF Prin · SPL principal"}],
+         "clientes": [{"codigo": "C10001", "nombre": "Uno", "puerto": "0/2/3", "lugar": "MF A · SPL A salida 1", "casa": [12.101, -86.298], "sospecha": 0,
+                       "ruta_mapa": {"sin_servicio": [[[12.101, -86.298], [12.1, -86.299]]], "con_servicio": []}},
+                      {"codigo": "C10003", "nombre": "Tres", "puerto": "0/2/3", "lugar": "MF B · SPL B salida 1", "casa": [12.099, -86.298], "sospecha": 0,
+                       "ruta_mapa": {"sin_servicio": [[[12.099, -86.298], [12.1, -86.299]]], "con_servicio": []}}],
+         "no_ubicados": [{"codigo": "C99999", "nombre": "Nadie", "puerto": "0/2/1", "motivo": "no está en el esquema de ninguna zona que usted vea"}]}
+
+
+def test_mass_outage_tab_triangulates_and_shows_the_suspects(con_redes):
+    # Jan: the list of down clients as the NOC sends it -> the mufa (and splitter) where they converge, with its coordinate, and on the map the down clients
+    # pulsing red and the suspect mufa marked
+    lista = "| MGA-ENT-OLT-001 | 0/2/3 | 34 | C10001 Uno |\n| MGA-ENT-OLT-001 | 0/2/3 | 35 | C10003 Tres |\n| MGA-ENT-OLT-001 | 0/2/1 | 8 | C99999 Nadie |"
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            await p.evaluar("window.__respuestas.triangular_caidas = () => (%s); window.__respuestas.caidas_guardadas = () => ({ok: true, caidas: []}); true"
+                            % json.dumps(CAIDA))
+            await p.evaluar("document.querySelector('[data-uc-pestana=\"caidas\"]').click(); true")
+            await p.esperar("!document.getElementById('uc-panel-caidas').hidden", 5)
+            await p.evaluar("document.getElementById('uc-caidas-lista').value = %s; document.getElementById('uc-triangular').click(); true" % json.dumps(lista))
+            await p.esperar("!document.getElementById('uc-caidas-resultado').hidden", 10)
+            assert await p.evaluar("window.__pedidos.find(x => x.metodo === 'triangular_caidas').args") == {"lista": lista}
+            texto = await p.evaluar("document.getElementById('uc-caidas-resultado').textContent")
+            for t in ("MF Prin", "SPL principal", "12.10000, -86.29900", "C10001", "C10003", "2 de 3 ubicados", "C99999", "no está en el esquema"):
+                assert t in texto, t
+            await p.evaluar("document.getElementById('uc-caidas-mapa').click(); true")
+            await p.esperar("document.getElementById('vista-problemas').hidden && document.querySelectorAll('.uc-pin-caido').length === 2", 10)
+            assert await p.evaluar("document.querySelectorAll('.uc-marca-sospecha').length") == 1
+            assert await p.evaluar("document.querySelectorAll('path.uc-luz-sin').length") == 2
+            assert await p.evaluar("getComputedStyle(document.querySelector('.uc-pin-caido i')).animationName") != "none"     # it blinks
+            await p.evaluar("document.querySelector('.uc-mapa-quitar').click(); true")
+            await p.esperar("document.querySelectorAll('.uc-pin-caido, .uc-marca-sospecha').length === 0", 5)
             assert await p.errores() == []
     asyncio.run(caso())

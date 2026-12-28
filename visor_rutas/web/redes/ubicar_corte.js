@@ -36,6 +36,7 @@
     document.querySelectorAll("#vista-problemas [data-uc-panel]").forEach((p) => { p.hidden = p.dataset.ucPanel !== nombre; });
     if (nombre === "registros" && window.Problemas) window.Problemas.mostrarRegistros();
     if (nombre === "guardados") cargarGuardados();
+    if (nombre === "caidas") cargarCaidas();
     if (nombre === "corte") $("uc-cliente").focus();
   }
 
@@ -63,7 +64,7 @@
   }
 
   function pintarOpciones(r) {
-    estado(`${r.cliente.codigo} está en ${r.opciones.length} lugares del esquema: elija por cuál va la fibra medida`);
+    estado(`No se pudo decidir solo: ${r.cliente.codigo} sale de ${r.opciones.length} lugares del esquema igual de cercanos. Elija por cuál va la fibra medida`);
     $("uc-opciones").innerHTML = r.opciones.map((o) => `<button type="button" class="btn uc-opcion" data-uc-ubicacion="${o.id}">${esc(o.texto)}</button>`).join("");
     $("uc-opciones").hidden = false;
   }
@@ -83,6 +84,8 @@
     $("uc-descargar").href = r.imagen || "#";
     $("uc-descargar").setAttribute("download", nombreArchivo(r));
     $("uc-coordenada").textContent = r.corte.texto;
+    $("uc-eleccion").textContent = (r.cliente && r.cliente.eleccion) || "";
+    $("uc-eleccion").hidden = !$("uc-eleccion").textContent;
     $("uc-avisos").innerHTML = (r.avisos || []).map((a) => `<li>${esc(a)}</li>`).join("");
     $("uc-avisos").hidden = !(r.avisos || []).length;
 
@@ -167,6 +170,109 @@
     $("uc-guardado-nota").hidden = false;
   }
 
+  // ------------------------------------------------------------------ caídas masivas
+  // The NOC's list of down clients -> where they converge (caidas.py): the mufa and splitter for the crew, one per group when they do not converge.
+  const estadoCaidas = (t, tipo) => Redes.estadoEn($("uc-caidas-estado"), t, tipo);
+  const TIPO_SOSPECHA = { splitter: "Splitter", fibra: "Fibra", cable: "Cable", lugar: "Lugar del cliente" };
+
+  async function triangular() {
+    const lista = $("uc-caidas-lista").value;
+    if (!lista.trim()) { estadoCaidas("Pegue la lista de clientes caídos", "error"); return null; }
+    $("uc-triangular").disabled = true;
+    estadoCaidas("Triangulando…", "cargando");
+    const r = await Redes.llamar("triangular_caidas", { lista });
+    $("uc-triangular").disabled = false;
+    if (!r.ok) { estadoCaidas(r.error, "error"); return r; }
+    estadoCaidas("");
+    $("uc-caidas-nota").hidden = true;
+    pintarCaidas(r);
+    cargarCaidas();
+    return r;
+  }
+
+  function pintarCaidas(r) {
+    st.caida = r;
+    $("uc-caidas-resumen").textContent = `${r.resumen} · ${r.sospechosos.length === 1 ? "convergen en un punto" : `${r.sospechosos.length} puntos sospechosos`}`;
+    const porCodigo = Object.fromEntries((r.clientes || []).map((c) => [c.codigo, c]));
+    $("uc-caidas-sospechosos").innerHTML = r.sospechosos.map((s, i) => `<div class="uc-sospechoso">`
+      + `<div class="uc-sospechoso-cab"><b>${esc(s.mufa)}</b>${s.splitter ? ` · ${esc(s.splitter)}` : s.cable ? ` · ${esc(s.cable)}` : ""}`
+      + ` <span class="uc-chip">${esc(TIPO_SOSPECHA[s.tipo] || s.tipo)}</span></div>`
+      + `<div class="uc-coord"><span class="nota">Mandar la cuadrilla a</span><b>${esc(s.coordenada)}</b>`
+      + ` <button type="button" class="btn btn-chico" data-uc-copiar-sospecha="${i}">Copiar</button></div>`
+      + `<ul class="uc-sospechoso-clientes">${s.clientes.map((c) => { const x = porCodigo[c] || {};
+        return `<li><b>${esc(c)}</b> ${esc(x.nombre || "")}${x.puerto ? ` · ${esc(x.puerto)}` : ""}${x.lugar ? ` · <span class="nota">${esc(x.lugar)}</span>` : ""}</li>`; }).join("")}</ul></div>`).join("")
+      || `<p class="nota">No se pudo ubicar a ningún cliente de la lista en el esquema.</p>`;
+    const fuera = r.no_ubicados || [];
+    $("uc-caidas-fuera").innerHTML = fuera.length ? `<b>No ubicados (${fuera.length})</b><ul>${fuera.map((n) =>
+      `<li><b>${esc(n.codigo || "")}</b> ${esc(n.nombre || "")}: ${esc(n.motivo)}</li>`).join("")}</ul>` : "";
+    $("uc-caidas-fuera").hidden = !fuera.length;
+    $("uc-caidas-mapa").disabled = !(r.clientes || []).length;
+    $("uc-caidas-resultado").hidden = false;
+  }
+
+  async function cargarCaidas() {
+    const r = await Redes.llamar("caidas_guardadas", {});
+    if (!r.ok) return;
+    $("uc-caidas-filas").innerHTML = r.caidas.map((c) => `<tr data-uc-caida="${c.id}" tabindex="0" title="Abrir esta caída otra vez">`
+      + `<td>${esc(fecha(c.creado_en))}</td><td>${esc(c.resumen)}</td><td>${(c.sospechosos || []).map(esc).join("<br>")}</td><td>${esc(c.usuario || "")}</td></tr>`).join("");
+  }
+
+  async function abrirCaida(id) {
+    estadoCaidas("Abriendo…", "cargando");
+    const r = await Redes.llamar("caida_guardada", { id });
+    if (!r.ok) { estadoCaidas(r.error, "error"); return; }
+    estadoCaidas("");
+    $("uc-caidas-lista").value = r.lista || "";
+    pintarCaidas(r);
+    const g = r.guardado || {};
+    $("uc-caidas-nota").textContent = `Guardada el ${fecha(g.creado_en)}${g.usuario ? ` por ${g.usuario}` : ""}: es el resultado de ese momento.`;
+    $("uc-caidas-nota").hidden = false;
+  }
+
+  function verCaidasEnMapa() {
+    const r = st.caida, mapa = window.visor && window.visor.mapa;
+    if (!r || !mapa) return;
+    quitarDelMapa();
+    if (window.visor.mostrarVista) window.visor.mostrarVista("mapa");
+    if (!mapa.getPane("ucCorte")) mapa.createPane("ucCorte").style.zIndex = 580;
+    const capa = L.layerGroup().addTo(mapa), limites = L.latLngBounds([]);
+    (r.clientes || []).forEach((c) => {
+      const ruta = c.ruta_mapa || { sin_servicio: [], con_servicio: [] };
+      ruta.sin_servicio.forEach((p) => { lineaQueLate(capa, p, "uc-luz-sin", "#ff3b3b", `${c.codigo}: sin servicio hasta el punto sospechoso`); p.forEach((q) => limites.extend(q)); });
+      if (c.casa) {
+        L.marker(c.casa, { pane: "ucCorte", icon: L.divIcon({ className: "uc-pin-caido", html: "<i></i>", iconSize: [22, 22], iconAnchor: [11, 22] }) })
+          .bindTooltip(`<b>${esc(c.codigo)}</b> ${esc(c.nombre || "")}${c.puerto ? `<br>${esc(c.puerto)}` : ""}`, { direction: "top", offset: [0, -20] }).addTo(capa);
+        limites.extend(c.casa);
+      }
+    });
+    r.sospechosos.forEach((s) => {
+      const gm = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.lat},${s.lon}`)}`;
+      L.marker([s.lat, s.lon], { pane: "ucCorte", icon: L.divIcon({ className: "uc-marca-sospecha", html: "<i></i>", iconSize: [34, 34] }) })
+        .bindTooltip(esc(s.texto), { permanent: true, direction: "right", offset: [18, 0], className: "uc-etiqueta-sospecha" })
+        .bindPopup(`<b>Punto sospechoso</b><br>${esc(s.texto)} · ${s.clientes.length} cliente(s)<br><span class="uc-pop-coord">${esc(s.coordenada)}</span><br>`
+          + `<button type="button" class="btn btn-chico" data-uc-pop="copiar">Copiar coordenada</button> <a class="btn btn-chico" target="_blank" rel="noopener" href="${gm}">Google Maps</a>`)
+        .on("popupopen", (e) => {
+          const b = e.popup.getElement().querySelector('[data-uc-pop="copiar"]');
+          if (b) b.onclick = () => navigator.clipboard.writeText(s.coordenada).then(() => window.visor.mensaje("Coordenada copiada", "ok"), () => {});
+        }).addTo(capa);
+      limites.extend([s.lat, s.lon]);
+    });
+    const Aviso = L.Control.extend({
+      options: { position: "topright" },
+      onAdd() {
+        const d = L.DomUtil.create("div", "uc-mapa-aviso");
+        d.innerHTML = `<b>Caída masiva</b> ${esc(r.resumen)} <span class="uc-ley-sin"></span> sin servicio `
+          + `<button type="button" class="btn btn-chico uc-mapa-volver">Resultado</button> <button type="button" class="btn btn-chico uc-mapa-quitar" title="Quitar del mapa">✕</button>`;
+        L.DomEvent.disableClickPropagation(d);
+        d.querySelector(".uc-mapa-quitar").onclick = quitarDelMapa;
+        d.querySelector(".uc-mapa-volver").onclick = () => { if (window.visor.mostrarVista) window.visor.mostrarVista("problemas"); };
+        return d;
+      },
+    });
+    enMapa = { capa, control: new Aviso().addTo(mapa) };
+    if (limites.isValid()) setTimeout(() => { mapa.invalidateSize(); mapa.fitBounds(limites, { padding: [60, 60], maxZoom: 19 }); }, 0);
+  }
+
   // ------------------------------------------------------------------ en el mapa del visor
   // La ruta del cliente sobre el mapa, encendida como en el esquema de zona: verde palpitante donde debería haber servicio (del corte al nodo) y rojo
   // palpitante donde no (de la casa al corte); las mufas por donde pasa, la marca del corte (con su coordenada para copiar o abrir en Google Maps) y
@@ -249,13 +355,25 @@
       const f = e.target.closest("[data-uc-guardado]");
       if (f && e.key === "Enter") abrirGuardado(Number(f.dataset.ucGuardado));
     });
+    $("uc-triangular").addEventListener("click", triangular);
+    $("uc-caidas-mapa").addEventListener("click", verCaidasEnMapa);
+    $("uc-caidas-sospechosos").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-uc-copiar-sospecha]");
+      const s = b && st.caida && st.caida.sospechosos[Number(b.dataset.ucCopiarSospecha)];
+      if (s) navigator.clipboard.writeText(`${s.texto}\n${s.coordenada}`).then(() => window.visor.mensaje("Copiado", "ok"), () => {});
+    });
+    $("uc-caidas-filas").addEventListener("click", (e) => { const f = e.target.closest("[data-uc-caida]"); if (f) abrirCaida(Number(f.dataset.ucCaida)); });
+    $("uc-caidas-filas").addEventListener("keydown", (e) => {
+      const f = e.target.closest("[data-uc-caida]");
+      if (f && e.key === "Enter") abrirCaida(Number(f.dataset.ucCaida));
+    });
     document.querySelectorAll("#vista-problemas [data-uc-pestana]").forEach((b) => b.addEventListener("click", () => mostrarPestana(b.dataset.ucPestana)));
   }
 
   document.addEventListener("DOMContentLoaded", conectar);
   if (document.readyState !== "loading") conectar();
 
-  window.UbicarCorte = { abrir: () => { conectar(); mostrarPestana("corte"); }, ubicar: (datos) => { conectar(); return ubicar(datos); }, verEnMapa, quitarDelMapa, _st: st };
+  window.UbicarCorte = { abrir: () => { conectar(); mostrarPestana("corte"); }, ubicar: (datos) => { conectar(); return ubicar(datos); }, verEnMapa, quitarDelMapa, triangular, verCaidasEnMapa, _st: st };
   window.RedesVistas = window.RedesVistas || {};
   window.RedesVistas.problemas = { mostrar() { conectar(); mostrarPestana(st.pestana); } };
 })();

@@ -916,3 +916,28 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .uc-guardado-nota { margin: 10px 0 0; }
 .uc-guardado-nota[hidden] { display: none; }
 #uc-guardados-buscar { min-width: 320px; }
+.uc-eleccion { margin: 6px 0 0; }
+.uc-eleccion[hidden] { display: none; }
+/* ubicar corte: caídas masivas */
+.uc-caidas-lista { width: 100%; max-width: 1100px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; box-sizing: border-box; }
+.uc-caidas-resultado[hidden], .uc-caidas-fuera[hidden] { display: none; }
+.uc-caidas-resumen { font-weight: 600; margin: 12px 0 6px; }
+.uc-sospechosos { display: grid; gap: 10px; max-width: 1100px; }
+.uc-sospechoso { border: 1px solid rgba(255, 59, 59, .45); border-left: 4px solid #ff3b3b; border-radius: 8px; padding: 10px 12px; }
+.uc-sospechoso-cab { font-size: 15px; margin-bottom: 4px; }
+.uc-sospechoso-clientes { margin: 6px 0 0; padding-left: 18px; }
+.uc-chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 59, 59, .15); color: #ff6b6b; vertical-align: middle; }
+.uc-caidas-fuera { margin-top: 10px; max-width: 1100px; }
+.uc-caidas-fuera ul { margin: 4px 0 0; padding-left: 18px; }
+.uc-subtitulo { margin: 22px 0 6px; font-size: 14px; }
+.uc-pin-caido i { position: relative; display: block; width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #ff2d2d;
+  border: 2px solid #fff; box-sizing: border-box; box-shadow: 0 0 10px #ff2d2d; animation: uc-parpadeo 1s ease-in-out infinite; }
+@keyframes uc-parpadeo { 0%, 100% { opacity: 1; box-shadow: 0 0 14px 3px #ff2d2d; } 50% { opacity: .35; box-shadow: 0 0 2px #ff2d2d; } }
+.uc-marca-sospecha i { display: block; width: 34px; height: 34px; border-radius: 50%; border: 4px solid #ffd400; box-sizing: border-box; position: relative;
+  box-shadow: 0 0 0 1px #000, 0 0 14px #ffd400; animation: uc-parpadeo-sospecha 1.4s ease-in-out infinite; }
+.uc-marca-sospecha i::before, .uc-marca-sospecha i::after { content: ""; position: absolute; background: #ffd400; box-shadow: 0 0 0 1px #000; }
+.uc-marca-sospecha i::before { left: 11px; top: -12px; width: 4px; height: 50px; }
+.uc-marca-sospecha i::after { top: 11px; left: -12px; height: 4px; width: 50px; }
+@keyframes uc-parpadeo-sospecha { 0%, 100% { box-shadow: 0 0 0 1px #000, 0 0 18px #ffd400; } 50% { box-shadow: 0 0 0 1px #000, 0 0 4px #ffd400; } }
+.uc-etiqueta-sospecha { font-weight: 700; color: #ffd400; background: rgba(0, 0, 0, .75); border: 1px solid #ffd400; }
+@media (prefers-reduced-motion: reduce) { .uc-pin-caido i, .uc-marca-sospecha i { animation: none; } }

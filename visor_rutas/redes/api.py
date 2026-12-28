@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterator
 import psycopg
 
 from visor_rutas import diagramas_visio
-from visor_rutas.redes import (coordenadas_clientes_lugares, lugares_a_red, actualizar_red,actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, vincular_visio, pendientes, planificacion, problemas,
+from visor_rutas.redes import (caidas, coordenadas_clientes_lugares, lugares_a_red, actualizar_red,actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, vincular_visio, pendientes, planificacion, problemas,
                                proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, nodo, ubicar_corte, rack, splitters, trazado, usuarios, verificar)
 
 log = logging.getLogger(__name__)
@@ -103,6 +103,9 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "ruta_fusion_cliente": ruta_hilos.ruta_cliente,           # the fusion route of a client according to the diagrams: H1 of the client up to the splitter (or the node)
     "cortes_guardados": ubicar_corte.cortes_guardados,          # the cuts located with an OTDR trace, saved to look at them again
     "corte_guardado": ubicar_corte.corte_guardado,
+    "triangular_caidas": caidas.triangular,                  # caídas masivas: where the down clients of a list converge (the mufa for the crew)
+    "caidas_guardadas": caidas.caidas_guardadas,
+    "caida_guardada": caidas.caida_guardada,
     # fase 6: diagrama lógico de red
     "diagramas": diagrama.listar,
     "guardar_diagrama": diagrama.guardar,
@@ -225,7 +228,7 @@ PERMITIDOS_TECNICO = {"estado"}
 PERMITIDOS_GUEST = {"estado", "buscar_elementos", "mufa_existente", "mufa_visio_kmz", "estilos_kmz", "cambios_kmz", "capa_importados_kmz"}
 # prueba: read only in everything (it tests the endpoints without risk): these are the methods that only read.
 SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "auditoria", "proyectos", "proyecto", "historial_proyecto", "usuarios_asignables", "geocodificar", "red_proyecto", "mufa", "mufa_existente", "mufa_visio_kmz",
-                "red_de_mufas", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "cortes_guardados", "corte_guardado", "acometida_mufas", "nodo", "nodo_imagen", "tablero_migracion", "correcciones_migracion", "exportar_correcciones", "trazar_hilo", "diagramas", "problemas", "problema",
+                "red_de_mufas", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "cortes_guardados", "corte_guardado", "caidas_guardadas", "caida_guardada", "acometida_mufas", "nodo", "nodo_imagen", "tablero_migracion", "correcciones_migracion", "exportar_correcciones", "trazar_hilo", "diagramas", "problemas", "problema",
                 "foto_problema", "historial_problema", "referencias_proyecto", "pendientes", "historial_pendiente", "respaldos", "lugares", "lugar", "adjunto_lugar", "compartidos_lugares",
                 "exportar_lugares_kmz", "cambios_kmz", "importaciones_kmz", "importacion_kmz", "mapa_importacion_kmz", "capa_importados_kmz", "estilos_kmz", "estado_actualizar_red",
                 "visio_estado", "visio_progreso", "comparar_red_presupuesto", "splitters_de_diagrama", "campo_puntos", "campo_jornadas", "campo_ubicaciones", "campo_foto", "campo_trazos",

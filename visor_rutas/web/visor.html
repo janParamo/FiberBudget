@@ -963,6 +963,7 @@
       <div class="uc-pestanas" role="tablist">
         <button type="button" class="uc-pestana activa" data-uc-pestana="corte" role="tab">Ubicar corte</button>
         <button type="button" class="uc-pestana" data-uc-pestana="guardados" role="tab">Cortes guardados</button>
+        <button type="button" class="uc-pestana" data-uc-pestana="caidas" role="tab">Caídas masivas</button>
         <button type="button" class="uc-pestana" data-uc-pestana="registros" role="tab">Registros anteriores</button>
       </div>
     </header>
@@ -992,6 +993,7 @@
         <div class="uc-lado">
           <div class="uc-coord"><span class="nota">Posible corte</span><b id="uc-coordenada"></b>
             <button id="uc-copiar" type="button" class="btn btn-chico">Copiar</button></div>
+          <p id="uc-eleccion" class="nota uc-eleccion" hidden></p>
           <div class="uc-botones">
             <a id="uc-descargar" class="btn btn-chico" download="corte.png">Descargar PNG</a>
             <button id="uc-copiar-imagen" type="button" class="btn btn-chico">Copiar imagen</button>
@@ -1012,6 +1014,26 @@
       <table class="tabla uc-guardados">
         <thead><tr><th>Fecha</th><th>Cliente</th><th>Traza</th><th>Coordenada del corte</th><th>Proyecto</th><th>Quién</th></tr></thead>
         <tbody id="uc-guardados-filas"></tbody>
+      </table>
+    </div>
+    <div id="uc-panel-caidas" class="uc-panel vm-cuerpo" data-uc-panel="caidas" hidden>
+      <p class="nota">Pegue la lista de clientes caídos tal como llega (OLT | puerto | ONU | C12345 nombre / ID). El programa ubica a cada uno en el esquema de zona
+        y busca dónde convergen: la mufa (y el splitter) a donde mandar la cuadrilla. Solo funciona con las zonas ya hechas en el esquema.</p>
+      <textarea id="uc-caidas-lista" class="uc-caidas-lista" rows="8" spellcheck="false"
+        placeholder="| MGA-ENT-OLT-001 | 0/2/3 | 34 | C30112 Cairo Orlando Casanova Sequeira - ID250970 |"></textarea>
+      <div class="uc-acciones"><button id="uc-triangular" type="button" class="btn btn-primario">Triangular</button>
+        <span id="uc-caidas-estado" class="estado"></span></div>
+      <div id="uc-caidas-resultado" class="uc-caidas-resultado" hidden>
+        <p id="uc-caidas-resumen" class="uc-caidas-resumen"></p>
+        <p id="uc-caidas-nota" class="nota" hidden></p>
+        <div id="uc-caidas-sospechosos" class="uc-sospechosos"></div>
+        <div class="uc-botones"><button id="uc-caidas-mapa" type="button" class="btn btn-chico">Ver en el mapa</button></div>
+        <div id="uc-caidas-fuera" class="uc-caidas-fuera" hidden></div>
+      </div>
+      <h3 class="uc-subtitulo">Caídas guardadas</h3>
+      <table class="tabla uc-guardados">
+        <thead><tr><th>Fecha</th><th>Ubicados</th><th>Punto sospechoso</th><th>Quién</th></tr></thead>
+        <tbody id="uc-caidas-filas"></tbody>
       </table>
     </div>
     <div id="uc-panel-registros" class="uc-panel" data-uc-panel="registros" hidden>
@@ -1679,7 +1701,7 @@
   <script src="redes/fusion_hilos.js"></script>
   <script src="redes/lienzo.js"></script>
   <script src="redes/problemas.js?v=2"></script>
-  <script src="redes/ubicar_corte.js?v=5"></script>
+  <script src="redes/ubicar_corte.js?v=7"></script>
   <script src="redes/pendientes.js"></script>
   <script src="redes/migracion.js"></script>
   <script src="redes/respaldos.js"></script>

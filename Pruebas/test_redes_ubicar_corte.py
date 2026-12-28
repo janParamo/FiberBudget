@@ -19,12 +19,13 @@ def _hilo(con, admin, mufa_id, cable, numero):
 class KmzFalso:
     """Stands for the KMZ database: the given lines of red_lineas ([(nombre, [(lat, lon)])]) and the given points of red_puntos."""
 
-    def __init__(self, lineas=(), puntos=()):
+    def __init__(self, lineas=(), puntos=(), descripciones=None):
         self.lineas, self.puntos, self._filas = list(lineas), list(puntos), []
+        self.descripciones = descripciones or {}
 
     def execute(self, sql, params=None):
         if "red_lineas" in sql:
-            self._filas = [{"id": i + 1, "nombre": n, "geo": json.dumps({"type": "LineString", "coordinates": [[lon, lat] for lat, lon in l]})}
+            self._filas = [{"id": i + 1, "nombre": n, "descripcion": self.descripciones.get(n), "geo": json.dumps({"type": "LineString", "coordinates": [[lon, lat] for lat, lon in l]})}
                            for i, (n, l) in enumerate(self.lineas)]
         elif "red_puntos" in sql:
             self._filas = [dict(p) for p in self.puntos]
@@ -401,3 +402,85 @@ def test_a_saved_cut_is_only_seen_by_who_sees_its_project(red_corte, monkeypatch
     assert ubicar_corte.cortes_guardados(con, ana)["cortes"] == []
     with pytest.raises(NoHay):
         ubicar_corte.corte_guardado(con, ana, id=r["corte_id"])
+
+
+# --------------------------------------------------------------------------- the program picks the client's place on its own
+TRAZA = [{"desde": "cliente", "metros": 10}]
+ESTE_10M = 10 / 108.9 * 0.001                          # about 10 m of longitude at 12.1
+
+
+def _otro_puerto(con, ids, nombre="Otro"):
+    puerto = con.execute("SELECT id FROM redes.puertos WHERE splitter_id = %s AND lado = 'salida' AND numero = 5", (ids["splitter"],)).fetchone()["id"]
+    con.execute("INSERT INTO redes.puerto_servicios (puerto_id, codigo_cliente, nombre) VALUES (%s, 'C12345', %s)", (puerto, nombre))
+
+
+def _linea_cliente(nombre="C12345 Casa Pérez", lon_casa=-86.2980 + ESTE_10M):
+    return (nombre, [(12.1000, lon_casa), (12.1000, -86.2980)])
+
+
+def test_the_id_picks_the_place_without_asking(red_corte):
+    con, admin, p, ids = red_corte
+    _otro_puerto(con, ids)
+    con.execute("UPDATE redes.hilo_servicios SET id_servicio = 'ID496240' WHERE hilo_id = %s", (ids["d3"],))
+    r = ubicar_corte.ubicar(con, admin, codigo="id 496240", trazas=TRAZA, kmz=CERO)
+    assert "puntos" in r, r
+    assert r["cliente"]["eleccion"] == "Elegido por ID496240" and "Distribución H3" in r["cliente"]["lugar"]
+
+
+def test_a_coordinate_near_one_mufa_picks_it(red_corte):
+    con, admin, p, ids = red_corte
+    _otro_puerto(con, ids)
+    kmz = KmzFalso([_linea_cliente()])
+    r = ubicar_corte.ubicar(con, admin, coordenada=f"12.1000, {-86.2980 + ESTE_10M:.7f}", trazas=TRAZA, kmz=kmz)
+    assert "puntos" in r, r
+    assert r["cliente"]["eleccion"].startswith("Elegido por la zona y la mufa más cercana: MF Cli a ")
+
+
+def test_two_places_at_the_same_mufa_are_told_apart_by_the_kmz_name(red_corte):
+    con, admin, p, ids = red_corte
+    d4 = _hilo(con, admin, ids["c"], "Distribución", 4)["id"]
+    con.execute("INSERT INTO redes.hilo_servicios (hilo_id, codigo_cliente, nombre) VALUES (%s, 'C12345', 'Otro')", (d4,))
+    kmz = KmzFalso([_linea_cliente()])
+    r = ubicar_corte.ubicar(con, admin, coordenada=f"12.1000, {-86.2980 + ESTE_10M:.7f}", trazas=TRAZA, kmz=kmz)
+    assert "puntos" in r, r
+    assert r["cliente"]["eleccion"].startswith("Elegido por el KMZ") and "Distribución H3" in r["cliente"]["lugar"]
+
+
+def test_the_kmz_id_breaks_a_tie_at_the_same_mufa(red_corte):
+    con, admin, p, ids = red_corte
+    d4 = _hilo(con, admin, ids["c"], "Distribución", 4)["id"]
+    con.execute("INSERT INTO redes.hilo_servicios (hilo_id, codigo_cliente, nombre, id_servicio) VALUES (%s, 'C12345', 'Casa Pérez', 'ID111111')", (d4,))
+    con.execute("UPDATE redes.hilo_servicios SET id_servicio = 'ID222222' WHERE hilo_id = %s", (ids["d3"],))
+    kmz = KmzFalso([_linea_cliente()], descripciones={"C12345 Casa Pérez": "CLIENTE ORO<br>ID 111111<br>x"})
+    r = ubicar_corte.ubicar(con, admin, coordenada=f"12.1000, {-86.2980 + ESTE_10M:.7f}", trazas=TRAZA, kmz=kmz)
+    assert r["cliente"]["eleccion"].startswith("Elegido por ID111111 y la mufa más cercana: MF Cli") and "Distribución H4" in r["cliente"]["lugar"]
+
+
+def test_a_zone_far_from_the_coordinate_is_not_offered(red_corte):
+    con, admin, p, ids = red_corte
+    otro = proyectos.guardar(con, admin, datos={"nombre": "Lejos", "codigo": "LEJ"})["proyecto"]
+    r2 = red.guardar(con, admin, proyecto_id=otro["id"], cambios={
+        "elementos": [{"id": "m", "tipo": "mufa", "nombre": "MF Lejos", "lat": 13.0, "lon": -86.0},
+                      {"id": "k", "tipo": "mufa", "nombre": "MF Lejos 2", "lat": 13.0, "lon": -86.001}],
+        "cables": [{"id": "c", "nombre": "Lejano", "hilos": 12, "origen_id": "m", "destino_id": "k", "vertices": [_v(13.0, -86.0), _v(13.0, -86.001)]}]})
+    h = _hilo(con, admin, r2["ids"]["m"], "Lejano", 1)["id"]
+    con.execute("INSERT INTO redes.hilo_servicios (hilo_id, codigo_cliente, nombre) VALUES (%s, 'C12345', 'Casa Pérez')", (h,))
+    kmz = KmzFalso([_linea_cliente()])
+    r = ubicar_corte.ubicar(con, admin, coordenada=f"12.1000, {-86.2980 + ESTE_10M:.7f}", trazas=TRAZA, kmz=kmz)
+    assert "puntos" in r, r
+    assert "MF Cli" in r["cliente"]["lugar"]
+
+
+def test_the_id_of_the_kmz_line_description_is_used():
+    kmz = KmzFalso([_linea_cliente()], descripciones={"C12345 Casa Pérez": "CLIENTE ORO<br>FO 08H<br>ID496240<br>TELENIC G5"})
+    r = ubicar_corte.cliente_por_coordenada(kmz, 12.1000, -86.2980 + ESTE_10M, 30)
+    assert r["cliente"]["id_servicio"] == "ID496240"
+
+
+def test_a_choice_from_the_options_says_so(red_corte):
+    con, admin, p, ids = red_corte
+    _otro_puerto(con, ids)
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=TRAZA, kmz=CERO)
+    elegido = next(o["id"] for o in r["opciones"] if o["tipo"] == "puerto")
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", ubicacion=elegido, trazas=TRAZA, kmz=CERO)
+    assert r["cliente"]["eleccion"] == "Elegido por usted entre 2 lugares"
