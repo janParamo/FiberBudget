@@ -21,7 +21,11 @@ RESULTADO = {
                 "desde_mufa": "MF Spl", "a_m": 41.1, "pasado_m": 0}],
     "corte": {"lat": 12.1, "lon": -86.29938, "texto": "12.10000, -86.29938", "cuadros": []}, "coinciden": None, "suma_vs_recorrido": None,
     "poste_cercano": {"nombre": "Poste 14", "distancia_m": 12.0}, "avisos": ["Sin trazo del KMZ (se usó el hecho a mano): Alimentación"],
-    "imagen": PNG, "postes": [], "recorrido": []}
+    "imagen": PNG, "recorrido": [],
+    "ruta_fusion": {"fin": "splitter", "avisos": [], "lineas": ["En MF Cli 12.100000°, -86.298000° ingresar la acometida del cliente. H1 del cliente fusionarlo con H3 hacia MF Spl",
+                                                              "En MF Spl 12.100000°, -86.299000° H3 hacia MF Cli fusionarlo con H3 del SPL 1/8 de MF Spl"]},
+    "mufas": [{"nombre": "MF Cli", "lat": 12.1, "lon": -86.298}, {"nombre": "MF Spl", "lat": 12.1, "lon": -86.299}, {"nombre": "Nodo Jalapa", "lat": 12.1, "lon": -86.3}],
+    "ruta_mapa": {"sin_servicio": [[[12.1, -86.298], [12.1, -86.299], [12.1, -86.29938]]], "con_servicio": [[[12.1, -86.29938], [12.1, -86.3]]]}}
 
 STUBS = """
 window.__pedidos = [];
@@ -86,8 +90,10 @@ def test_the_result_shows_the_picture_the_coordinate_and_the_detail(con_redes):
             assert await p.evaluar("document.getElementById('uc-coordenada').textContent") == "12.10000, -86.29938"
             assert await p.evaluar("!!document.getElementById('uc-copiar') && !!document.getElementById('uc-copiar-imagen')")
             detalle = await p.evaluar("document.getElementById('uc-detalle').textContent")
-            for texto in ("Distribución H3", "Alimentación H1", "SPL 1/8 salida 3", "41,1 m de MF Spl", "Poste 14", "KMZ", "a mano"):
+            for texto in ("Distribución H3", "Alimentación H1", "SPL 1/8 salida 3", "41,1 m de MF Spl", "Poste 14", "Ruta de fusión",
+                          "ingresar la acometida del cliente. H1 del cliente fusionarlo con H3 hacia MF Spl"):
                 assert texto in detalle, texto
+            assert "Recorrido" not in detalle                                       # the fusion route, as in the zone schema, instead of the list of tramos
             assert "Sin trazo del KMZ" in await p.evaluar("document.getElementById('uc-avisos').textContent")
             assert await p.errores() == []
     asyncio.run(caso())
@@ -134,5 +140,52 @@ def test_the_map_editor_has_no_problem_icons(con_redes):
         async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
             await p.esperar("window.Redes && window.EditorRed", 30)
             assert await p.evaluar("document.getElementById('er-problemas') === null")
+            assert await p.errores() == []
+    asyncio.run(caso())
+
+
+def test_the_cut_is_drawn_on_the_map_glowing_red_and_green(con_redes):
+    # Jan: the route on the visor map, lit like the zone schema: pulsing green where there should be service, pulsing red where there is not
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            await p.evaluar("window.__respuestas.ubicar_corte = () => (%s); true" % json.dumps(RESULTADO))
+            await p.evaluar("document.getElementById('uc-cliente').value = 'C12345'; document.getElementById('uc-metros1').value = '150';"
+                            "document.getElementById('uc-form').requestSubmit(); true")
+            await p.esperar("!document.getElementById('uc-resultado').hidden", 10)
+            await p.evaluar("document.getElementById('uc-ver-mapa').click(); true")
+            await p.esperar("document.getElementById('vista-problemas').hidden && document.querySelectorAll('path.uc-luz-sin').length > 0", 10)
+            assert await p.evaluar("document.querySelectorAll('path.uc-luz-con').length") > 0
+            assert await p.evaluar("getComputedStyle(document.querySelector('path.uc-luz-sin')).animationName") != "none"     # it pulses
+            assert await p.evaluar("document.querySelectorAll('.uc-marca-corte').length") == 1
+            assert await p.evaluar("document.querySelectorAll('.uc-marca-mufa').length") == 3
+            await p.evaluar("document.querySelector('.uc-mapa-quitar').click(); true")
+            await p.esperar("document.querySelectorAll('path.uc-luz-sin, path.uc-luz-con, .uc-marca-corte').length === 0", 5)
+            assert await p.errores() == []
+    asyncio.run(caso())
+
+
+def test_the_saved_cuts_tab_lists_them_and_opens_one_again(con_redes):
+    guardados = {"ok": True, "cortes": [
+        {"id": 7, "proyecto_id": 1, "proyecto": "Jinotega", "codigo_cliente": "C30697", "nombre_cliente": "Optica Central S.A", "trazas": [{"desde": "cliente", "metros": 443}],
+         "coordenada": "13.09231, -86.00102", "lat": 13.09231, "lon": -86.00102, "creado_en": "2026-12-28T15:20:00-06:00", "usuario": "jparamo"}]}
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await _abrir(p)
+            await p.evaluar("window.__respuestas.cortes_guardados = () => (%s);"
+                            "window.__respuestas.corte_guardado = (a) => ({...%s, guardado: {id: a.id, creado_en: '2026-12-28T15:20:00-06:00', usuario: 'jparamo'}}); true"
+                            % (json.dumps(guardados), json.dumps(RESULTADO)))
+            await p.evaluar("document.querySelector('[data-uc-pestana=\"guardados\"]').click(); true")
+            await p.esperar("document.querySelectorAll('#uc-guardados-filas [data-uc-guardado]').length === 1", 10)
+            fila = await p.evaluar("document.querySelector('#uc-guardados-filas tr').textContent")
+            for texto in ("C30697", "Optica Central", "443 m", "desde el cliente", "13.09231, -86.00102", "jparamo", "Jinotega"):
+                assert texto in fila, texto
+            await p.evaluar("document.getElementById('uc-guardados-buscar').value = 'c306'; document.getElementById('uc-guardados-buscar').dispatchEvent(new Event('input')); true")
+            await p.esperar("window.__pedidos.some(x => x.metodo === 'cortes_guardados' && x.args.texto === 'c306')", 5)
+            await p.evaluar("document.querySelector('[data-uc-guardado=\"7\"]').click(); true")
+            await p.esperar("!document.getElementById('uc-resultado').hidden && !document.getElementById('uc-panel-corte').hidden", 10)
+            assert await p.evaluar("window.__pedidos.find(x => x.metodo === 'corte_guardado').args") == {"id": 7}
+            assert await p.evaluar("document.getElementById('uc-coordenada').textContent") == "12.10000, -86.29938"
+            assert "Guardado el" in await p.evaluar("document.getElementById('uc-guardado-nota').textContent")
             assert await p.errores() == []
     asyncio.run(caso())

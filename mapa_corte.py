@@ -3,7 +3,7 @@
 Imagen satelital (las teselas Esri de mapa_ruta.py), sin leyenda ni títulos: toda la red del KMZ que cae en la imagen en azul y sus puntos en blanco (como está), y
 encima la ruta de fusión del cliente coloreando las mismas líneas del KMZ (lo que no está en el KMZ no se dibuja): en rojo de la casa al corte
 (sin servicio) y en verde del corte al nodo (sigue activa); un cuadro amarillo con cuatro
-rayitas (una mira) alrededor del posible corte y su coordenada («Corte: …») escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
+rayitas (una mira) alrededor del posible corte y su coordenada; las mufas por donde pasa el cliente van como marcador rosado con su nombre (los puntos blancos son solo los postes) («Corte: …») escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
 separados, lo justo para ver los dos. Si las teselas no bajan devuelve None: el resultado se muestra igual, sin imagen.
 """
 import io
@@ -21,12 +21,14 @@ log = logging.getLogger(__name__)
 AZUL = (26, 26, 255)               # the network, as the line of the example sent to the crews
 ROJO = (235, 30, 30)               # the client's path from the house to the cut: without service
 VERDE = (20, 200, 60)              # from the cut to the node: still working
+MUFA = (232, 37, 140)              # the mufas of the client's route: a pin with its name, like in the visor
 AMARILLO = (255, 212, 0)           # the box and the coordinate
 HALO = (0, 0, 0)
 ANCHO_RED = 4
 ANCHO_RECORRIDO = 7
 ANCHO_CUADRO = 5
 RADIO_POSTE = 6
+RADIO_PIN = 11
 LETRA = 30
 MAX_ZOOM = 19
 MARGEN_PX = 90
@@ -118,7 +120,7 @@ def _mira(draw: ImageDraw.ImageDraw, x: float, y: float, medio: float) -> None:
 
 
 def generar(*, red: list[list[LatLon]], puntos: list[LatLon], sin_servicio: list[LatLon], con_servicio: list[LatLon], cuadros: list[dict[str, Any]],
-            imagery_url: str | None = None, timeout_s: float = 10) -> bytes | None:
+            mufas: list[dict[str, Any]] = (), imagery_url: str | None = None, timeout_s: float = 10) -> bytes | None:
     """PNG of the cut (bytes), or None when the satellite tiles cannot be downloaded (logged)."""
     if not cuadros:
         return None
@@ -148,6 +150,11 @@ def generar(*, red: list[list[LatLon]], puntos: list[LatLon], sin_servicio: list
             x, y = a_pixel(p, zoom, xc, yc)
             if -RADIO_POSTE <= x <= SIZE[0] + RADIO_POSTE and -RADIO_POSTE <= y <= SIZE[1] + RADIO_POSTE:
                 draw.ellipse((x - RADIO_POSTE, y - RADIO_POSTE, x + RADIO_POSTE, y + RADIO_POSTE), fill=(255, 255, 255), outline=(0, 0, 0), width=1)
+        for m in mufas:
+            x, y = a_pixel((m["lat"], m["lon"]), zoom, xc, yc)
+            if 0 <= x <= SIZE[0] and 0 <= y <= SIZE[1]:
+                mapa_ruta._pin(draw, x, y, RADIO_PIN, MUFA)
+                mapa_ruta._label(draw, SIZE[0], x, y - 2.1 * RADIO_PIN - RADIO_PIN - 18, str(m["nombre"]), MUFA, HALO, 20, "center")
         for c in cuadros:
             x, y = a_pixel(c["centro"], zoom, xc, yc)
             medio = max(12.0, float(c["lado_m"]) / _m_por_px(zoom, c["centro"][0]) / 2)

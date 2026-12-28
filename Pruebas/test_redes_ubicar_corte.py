@@ -333,3 +333,71 @@ def test_a_dot_before_groups_of_three_digits_is_thousands():
     # the technicians write 1.234 for one thousand two hundred thirty-four metres (Jan, 2026-12-28)
     assert ubicar_corte.metraje("1.234") == 1234 and ubicar_corte.metraje("12.500") == 12500 and ubicar_corte.metraje("1.234.567") == 1234567
     assert ubicar_corte.metraje("150.5") == 150.5 and ubicar_corte.metraje("87.25") == 87.25 and ubicar_corte.metraje("0.5") == 0.5
+
+
+def test_the_result_brings_the_route_mufas_and_the_route_for_the_map(red_corte, monkeypatch):
+    # Jan: the mufas the client's fibre goes through are shown (not as white dots, which are the poles), and the route is drawn on the visor map
+    con, admin, p, ids = red_corte
+    pedido = {}
+    monkeypatch.setattr(mapa_corte, "generar", lambda **kw: pedido.update(kw) or b"\x89PNG")
+    calles = [("FIBRA 1", [(12.1000, -86.2980), (12.1000, -86.2990)]), ("FIBRA 2", [(12.1000, -86.2990), (12.1000, -86.3000)])]
+    puntos = [{"id": 1, "nombre": "MF Spl", "categoria": "Mufa", "lat": 12.10002, "lon": -86.29900},
+              {"id": 2, "nombre": "Poste 3", "categoria": "Poste", "lat": 12.1001, "lon": -86.2985}]
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 50}], kmz=KmzFalso(calles, puntos))
+    assert [m["nombre"] for m in r["mufas"]] == ["MF Cli", "MF Spl", "Nodo Jalapa"]
+    assert (r["mufas"][1]["lat"], r["mufas"][1]["lon"]) == pytest.approx((12.10002, -86.29900))     # where the KMZ has it
+    corte = (r["corte"]["lat"], r["corte"]["lon"])
+    sin, con_ = r["ruta_mapa"]["sin_servicio"], r["ruta_mapa"]["con_servicio"]
+    assert sin[0][0] == pytest.approx((12.1000, -86.2980)) and sin[-1][-1] == pytest.approx(corte)
+    assert con_[0][0] == pytest.approx(corte) and con_[-1][-1] == pytest.approx((12.1000, -86.3000))
+    # the picture: white dots only for the poles; the mufas of the route as pins with their name
+    assert pedido["puntos"] == [(12.1001, -86.2985)]
+    assert [m["nombre"] for m in pedido["mufas"]] == ["MF Cli", "MF Spl", "Nodo Jalapa"]
+
+
+def test_the_result_brings_the_fusion_route_as_in_the_zone_schema(red_corte):
+    # Jan: instead of the «Recorrido» list, the fusion route of the client, the same texts as «Ruta de fusión» of the mufa editor
+    con, admin, p, ids = red_corte
+    from visor_rutas.redes import ruta_hilos
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 50}], kmz=CERO)
+    esperado = ruta_hilos.ruta_cliente(con, admin, mufa_id=ids["c"], hilo_id=ids["d3"])
+    assert r["ruta_fusion"]["lineas"] == esperado["plan"]["lineas"] and r["ruta_fusion"]["fin"] == esperado["fin"]
+    assert "MF Cli" in r["ruta_fusion"]["lineas"][0] and "acometida" in r["ruta_fusion"]["lineas"][0]
+
+
+# --------------------------------------------------------------------------- saved cuts (Jan: to look at them again)
+def test_each_located_cut_is_saved_and_can_be_opened_again(red_corte, monkeypatch):
+    con, admin, p, ids = red_corte
+    monkeypatch.setattr(mapa_corte, "generar", lambda **kw: b"\x89PNG-guardado")
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": "150"}], kmz=CERO)
+    assert isinstance(r["corte_id"], int)
+    lista = ubicar_corte.cortes_guardados(con, admin)["cortes"]
+    assert [c["id"] for c in lista] == [r["corte_id"]]
+    c = lista[0]
+    assert c["codigo_cliente"] == "C12345" and c["coordenada"] == r["corte"]["texto"] and c["usuario"] == admin["nombre"]
+    assert c["trazas"] == [{"desde": "cliente", "metros": 150.0}] and c["proyecto"] == "Jalapa" and c["creado_en"]
+    otra = ubicar_corte.corte_guardado(con, admin, id=r["corte_id"])
+    assert otra["corte"]["texto"] == r["corte"]["texto"] and otra["ruta_fusion"] == r["ruta_fusion"] and otra["imagen"] == r["imagen"]
+    assert otra["guardado"]["id"] == r["corte_id"]
+
+
+def test_the_saved_cuts_are_searched_by_client_and_newest_first(red_corte):
+    con, admin, p, ids = red_corte
+    a = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 50}], kmz=CERO)["corte_id"]
+    b = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "nodo", "metros": 60}], kmz=CERO)["corte_id"]
+    assert [c["id"] for c in ubicar_corte.cortes_guardados(con, admin)["cortes"]] == [b, a]
+    assert [c["id"] for c in ubicar_corte.cortes_guardados(con, admin, texto="c123")["cortes"]] == [b, a]
+    assert ubicar_corte.cortes_guardados(con, admin, texto="C99999")["cortes"] == []
+
+
+def test_a_saved_cut_is_only_seen_by_who_sees_its_project(red_corte, monkeypatch):
+    con, admin, p, ids = red_corte
+    from visor_rutas.redes.db import NoEncontrado as NoHay
+    r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 50}], kmz=CERO)
+    con.execute("INSERT INTO redes.usuarios (nombre, rol, usuario_windows) VALUES ('ana', 'lector', 'ana')")
+    ana = usuarios.identificar(con, usuario_windows="ana")
+    original = proyectos.puede_ver
+    monkeypatch.setattr(proyectos, "puede_ver", lambda con_, actor, pid: actor["id"] != ana["id"] and original(con_, actor, pid))
+    assert ubicar_corte.cortes_guardados(con, ana)["cortes"] == []
+    with pytest.raises(NoHay):
+        ubicar_corte.corte_guardado(con, ana, id=r["corte_id"])

@@ -90,3 +90,11 @@ def test_the_path_is_drawn_only_where_it_lies_on_a_kmz_line(monkeypatch):
     assert _cerca({imagen.getpixel((int(x), int(y)))}, mapa_corte.VERDE)                 # the street towards the node is green
     x, y = mapa_corte.a_pixel((12.1000, -86.2985), zoom, xc, yc)
     assert _cerca({imagen.getpixel((int(x), int(y)))}, mapa_corte.ROJO)                  # towards the client, red
+
+
+def test_the_mufas_of_the_route_are_pins_not_white_dots(monkeypatch):
+    monkeypatch.setattr(mapa_ruta._session, "get", lambda url, **kw: _Respuesta(200, _tesela()))
+    _, sin = _colores(_generar(puntos=[]))
+    assert not _cerca(sin, mapa_corte.MUFA)
+    _, con = _colores(_generar(puntos=[], mufas=[{"nombre": "MUFA NODO", "lat": 12.1000, "lon": -86.2995}]))
+    assert _cerca(con, mapa_corte.MUFA)

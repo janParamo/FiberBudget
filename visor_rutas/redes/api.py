@@ -101,6 +101,8 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "trazar_hilo": trazado.trazar,
     "ubicar_corte": ubicar_corte.ubicar,                       # the point of a cut from the OTDR trace (replaces «Problemas»)
     "ruta_fusion_cliente": ruta_hilos.ruta_cliente,           # the fusion route of a client according to the diagrams: H1 of the client up to the splitter (or the node)
+    "cortes_guardados": ubicar_corte.cortes_guardados,          # the cuts located with an OTDR trace, saved to look at them again
+    "corte_guardado": ubicar_corte.corte_guardado,
     # fase 6: diagrama lógico de red
     "diagramas": diagrama.listar,
     "guardar_diagrama": diagrama.guardar,
@@ -223,7 +225,7 @@ PERMITIDOS_TECNICO = {"estado"}
 PERMITIDOS_GUEST = {"estado", "buscar_elementos", "mufa_existente", "mufa_visio_kmz", "estilos_kmz", "cambios_kmz", "capa_importados_kmz"}
 # prueba: read only in everything (it tests the endpoints without risk): these are the methods that only read.
 SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "auditoria", "proyectos", "proyecto", "historial_proyecto", "usuarios_asignables", "geocodificar", "red_proyecto", "mufa", "mufa_existente", "mufa_visio_kmz",
-                "red_de_mufas", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "acometida_mufas", "nodo", "nodo_imagen", "tablero_migracion", "correcciones_migracion", "exportar_correcciones", "trazar_hilo", "diagramas", "problemas", "problema",
+                "red_de_mufas", "buscar_elementos", "buscar_clientes", "ruta_fusion_cliente", "cortes_guardados", "corte_guardado", "acometida_mufas", "nodo", "nodo_imagen", "tablero_migracion", "correcciones_migracion", "exportar_correcciones", "trazar_hilo", "diagramas", "problemas", "problema",
                 "foto_problema", "historial_problema", "referencias_proyecto", "pendientes", "historial_pendiente", "respaldos", "lugares", "lugar", "adjunto_lugar", "compartidos_lugares",
                 "exportar_lugares_kmz", "cambios_kmz", "importaciones_kmz", "importacion_kmz", "mapa_importacion_kmz", "capa_importados_kmz", "estilos_kmz", "estado_actualizar_red",
                 "visio_estado", "visio_progreso", "comparar_red_presupuesto", "splitters_de_diagrama", "campo_puntos", "campo_jornadas", "campo_ubicaciones", "campo_foto", "campo_trazos",
