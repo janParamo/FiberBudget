@@ -407,6 +407,37 @@ body.tema-oscuro {
   .ql-editor.ql-blank::before { color: var(--texto-tenue); }
   .ql-snow a { color: var(--primario); }
 }
+/* Esquema de zona y editor de mufa en el tema oscuro (paso 2): el papel toma el azul marino del visor en vez del blanco, con su cuadrícula tenue;
+   lo que flota encima es vidrio oscuro, y la cinta de opciones (Inicio, Conexiones, Distribución, Exportar) va con los mismos azules que la cabecera.
+   Las cajas y los cables toman sus colores de Redes.paleta() (redes/comun.js). Los colores de los hilos (TIA) no cambian. */
+body.tema-oscuro .lz-lienzo { background-color: #071330;
+  background-image: linear-gradient(rgba(110, 165, 255, .24) 1px, transparent 1px), linear-gradient(90deg, rgba(110, 165, 255, .24) 1px, transparent 1px),
+                    linear-gradient(rgba(110, 165, 255, .11) 1px, transparent 1px), linear-gradient(90deg, rgba(110, 165, 255, .11) 1px, transparent 1px); }
+body.tema-oscuro .mu-lienzo { background: #071330; }
+body.tema-oscuro .mu-lienzo > .dg-vacio { color: var(--texto-suave); }
+body.tema-oscuro .lz-flota { background: rgba(8, 20, 54, .88); border-color: var(--borde-fuerte); color: var(--texto); box-shadow: 0 10px 28px rgba(0, 0, 0, .38); }
+body.tema-oscuro .lz-info, body.tema-oscuro .lz-alinear-n, body.tema-oscuro .lz-zoom-valor { color: var(--texto-suave); }
+body.tema-oscuro .lz-info b { color: var(--texto); }
+body.tema-oscuro .lz-pista { color: var(--texto-tenue); }
+body.tema-oscuro .lz-pista kbd { background: #10214a; border-color: var(--borde-fuerte); color: var(--texto); }
+body.tema-oscuro .lz-zb { color: #c9d7f5; }
+body.tema-oscuro .lz-zb:hover { background: rgba(160, 190, 255, .12); color: #fff; }
+body.tema-oscuro .lz-zb[aria-pressed="true"] { background: rgba(47, 128, 255, .22); color: #8fc1ff; }
+body.tema-oscuro .lz-zoom-ajustar { border-left-color: var(--borde-fuerte); }
+body.tema-oscuro .lz-leyenda h4, body.tema-oscuro .lz-ley span { color: var(--texto-tenue); }
+body.tema-oscuro .lz-tip { background: #040d26; border: 1px solid var(--borde-fuerte); }
+body.tema-oscuro .lz-banda { border-color: #5598ff; background: rgba(47, 128, 255, .14); }
+body.tema-oscuro .rb-pestanas { background: var(--fondo-hundido); border-bottom-color: var(--borde); }
+body.tema-oscuro .rb-pestana { color: var(--texto-suave); }
+body.tema-oscuro .rb-pestana:hover { background: rgba(47, 128, 255, .12); color: var(--texto); }
+body.tema-oscuro .rb-pestana.activa { background: var(--fondo-suave); border-color: var(--borde); color: var(--texto); }
+body.tema-oscuro .mu-barra, body.tema-oscuro .rb-cinta.mu-barra { background: var(--fondo-suave); border-bottom-color: var(--borde); }
+body.tema-oscuro .rb-grupo { border-right-color: var(--borde); }
+body.tema-oscuro .mu-resumen { background: var(--fondo-hundido); color: var(--texto-suave); border-bottom: 1px solid var(--borde); }
+body.tema-oscuro .rb-etiqueta { color: var(--texto-tenue); }
+body.tema-oscuro .rb-botones .rb-btn { background: transparent; border-color: transparent; color: #dbe6ff; box-shadow: none; }
+body.tema-oscuro .rb-botones .rb-btn:hover:not(:disabled) { background: rgba(160, 190, 255, .12); border-color: var(--borde-fuerte); color: #fff; }
+body.tema-oscuro .rb-botones .rb-btn.activo, body.tema-oscuro #lz-conectar.activo { background: rgba(25, 181, 255, .16); border-color: rgba(25, 181, 255, .55); color: #fff; }
 /* </tema-oscuro> */
 
 /* ================================================================ vistas de trabajo (Presupuestos, Proyectos, Tickets, Usuarios…) y ventanas
