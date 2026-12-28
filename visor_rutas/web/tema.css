@@ -411,9 +411,9 @@ body.tema-oscuro {
    lo que flota encima es vidrio oscuro, y la cinta de opciones (Inicio, Conexiones, Distribución, Exportar) va con los mismos azules que la cabecera.
    Las cajas y los cables toman sus colores de Redes.paleta() (redes/comun.js). Los colores de los hilos (TIA) no cambian. */
 body.tema-oscuro .lz-lienzo { background-color: #071330;
-  background-image: linear-gradient(rgba(110, 165, 255, .24) 1px, transparent 1px), linear-gradient(90deg, rgba(110, 165, 255, .24) 1px, transparent 1px),
-                    linear-gradient(rgba(110, 165, 255, .11) 1px, transparent 1px), linear-gradient(90deg, rgba(110, 165, 255, .11) 1px, transparent 1px); }
-body.tema-oscuro .mu-lienzo { background: #071330; }
+  background-image: linear-gradient(#1d3b7a 1px, transparent 1px), linear-gradient(90deg, #1d3b7a 1px, transparent 1px),
+                    linear-gradient(#11285a 1px, transparent 1px), linear-gradient(90deg, #11285a 1px, transparent 1px); }
+body.tema-oscuro .mu-lienzo { background-color: #071330; }          /* (only the colour: the zone canvas is also .mu-lienzo and keeps its grid) */
 body.tema-oscuro .mu-lienzo > .dg-vacio { color: var(--texto-suave); }
 body.tema-oscuro .lz-flota { background: rgba(8, 20, 54, .88); border-color: var(--borde-fuerte); color: var(--texto); box-shadow: 0 10px 28px rgba(0, 0, 0, .38); }
 body.tema-oscuro .lz-info, body.tema-oscuro .lz-alinear-n, body.tema-oscuro .lz-zoom-valor { color: var(--texto-suave); }
