@@ -1,7 +1,8 @@
 /* Herramientas del mapa (paso 2 de la mejora visual, maqueta «C»): una columna flotante junto al borde derecho del mapa, en vez de la franja de abajo.
  *
- *   Mano · Medir · Dibujar ▸ (marca, ruta) · Agregar a la red ▸ (chips en el panel: nodo, mufa, poste, cliente, ODF) · Cable · Ruta a mano · | · Más ▸
- *   Más: Importar KMZ · Coordenadas masivas · Recientes · Captura · Borrar medidas · Quitar ruta · Ocultar postes
+ *   Mano · Medir · Mis lugares ▸ (marca, ruta) · Red ▸ (chips en el panel: nodo, mufa, poste, cliente, ODF e Importar KMZ)
+ *   · Presupuesto ▸ (ruta a mano, coordenadas masivas, recientes, quitar ruta) · | · Más ▸ (captura, borrar medidas, ocultar postes)
+ *   (Sin «Cable»: se quitó a pedido de Jan; una Ruta de Mis lugares se aplica a la red con «Aplicar a la red de IDEAY…».)
  *
  * Los botones de la franja vieja (#medir, #nueva-medida, #borrar-medidas, #limpiar, #captura, #hist-btn, #ruta-mano) siguen en la página, escondidos en
  * #acciones-mapa, con sus funciones de siempre (visor.js, editar_ruta.js): la columna solo los acciona y copia su estado (activo, deshabilitado).
@@ -24,9 +25,9 @@
   const I = {
     mano: '<path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-2a2 2 0 0 0-4 0"/>',
     medir: '<path d="m3 16 13-13 5 5L8 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/>',
-    dibujar: '<path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
-    red: '<path d="M12 5v14M5 12h14"/>',
-    cable: '<path d="M3 15c3-8 6 8 9 0s6 8 9 0"/>',
+    lugares: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
+    red: '<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 6.6l7.8.4M7.2 7.9l3.7 8.2M16.9 9l-3.8 7.2"/>',
+    presupuesto: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
     rutaMano: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
     mas: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     marca: '<path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
@@ -48,34 +49,36 @@
   const COLUMNA = [
     { id: "mano", texto: "Mano", titulo: "Mano: mirar el mapa (sale de la herramienta que esté en uso, como Esc)", icono: I.mano },
     { id: "medir", texto: "Medir", titulo: "Medir: clic para cada punto, Enter termina", icono: I.medir, cmd: true, dibujo: true },
-    { id: "dibujar", texto: "Dibujar", titulo: "Dibujar en Mis lugares: marca de posición o ruta", icono: I.dibujar, menu: "dibujar", dibujo: true },
-    { id: "red", texto: "Agregar a la red", titulo: "Agregar a la red: nodo, mufa, poste, cliente u ODF", icono: I.red, chips: true, dibujo: true },
-    { id: "cable", texto: "Cable", titulo: "Cable: clic en el elemento de inicio, el recorrido y el final; Enter termina", icono: I.cable, cmd: true, dibujo: true },
-    { id: "ruta-mano", texto: "Ruta a mano", titulo: "Ruta a mano: clic para cada punto, Enter termina; el presupuesto se va calculando", icono: I.rutaMano },
+    { id: "lugares", texto: "Mis lugares", titulo: "Mis lugares: marca de posición o ruta", icono: I.lugares, menu: "lugares", dibujo: true },
+    { id: "red", texto: "Red", titulo: "Red: agregar un nodo, mufa, poste, cliente u ODF, o importar un KMZ a la red", icono: I.red, chips: true, dibujo: true },
+    { id: "presupuesto", texto: "Presupuesto", titulo: "Presupuesto: ruta a mano, coordenadas masivas, recientes y quitar la ruta", icono: I.presupuesto, menu: "presupuesto" },
     null,
     { id: "mas", texto: "Más", titulo: "Más herramientas", icono: I.mas, menu: "mas" },
   ];
   const MENUS = {
-    dibujar: [
+    lugares: [
       { id: "marca", texto: "Marca de posición", titulo: "Marca de posición: clic en el mapa donde va", icono: I.marca, cmd: true, dibujo: true },
-      { id: "ruta", texto: "Ruta", titulo: "Ruta: clic para cada punto, Enter termina", icono: I.ruta, cmd: true, dibujo: true },
+      { id: "ruta", texto: "Ruta", titulo: "Ruta: clic para cada punto, Enter termina (luego se puede aplicar a la red)", icono: I.ruta, cmd: true, dibujo: true },
     ],
-    mas: [
-      { id: "importar", texto: "Importar KMZ a la red", titulo: "Importar KMZ a la red: nueva ruta o actualización (para una carpeta de Mis lugares: clic derecho en la carpeta)", icono: I.importar, cmd: true, dibujo: true },
+    presupuesto: [
+      { id: "ruta-mano", texto: "Ruta a mano (estimado)", titulo: "Ruta a mano: un estimado sin coordenada del cliente; clic para cada punto, Enter termina", icono: I.rutaMano, cmd: true },
       { id: "masivas", texto: "Coordenadas masivas", titulo: "Coordenadas masivas: un presupuesto por cada coordenada de un Excel, CSV, Word o texto", icono: I.masivas, cmd: true, dibujo: true },
       { id: "recientes", texto: "Recientes", titulo: "Recientes: las últimas coordenadas; clic en una para generar su ruta de nuevo", icono: I.recientes },
+      { id: "limpiar", texto: "Quitar ruta", titulo: "Quitar ruta: quita la ruta generada y su presupuesto del mapa", icono: I.limpiar },
+    ],
+    mas: [
       { id: "captura", texto: "Captura del mapa", titulo: "Captura: oculta todo menos el mapa para tomar una imagen (Esc para volver)", icono: I.captura },
       { id: "borrar-medidas", texto: "Borrar medidas", titulo: "Borrar medidas: quita las medidas hechas sobre el mapa", icono: I.borrar },
-      { id: "limpiar", texto: "Quitar ruta", titulo: "Quitar ruta: quita la ruta generada y su presupuesto del mapa", icono: I.limpiar },
       { id: "postes", texto: "Ocultar postes", titulo: "Postes: ocultar los postes del mapa (los de la ruta, los de la red del KMZ y los de Mis lugares) para ver mejor la ruta", icono: POSTE, cmd: true, dibujo: true },
     ],
-    // the types of «Agregar a la red» show as chips in the panel; this hidden list is what the command palette finds
+    // «Red» shows these as chips in the panel; this hidden list is what the command palette finds
     red: [
       { id: "nodo", texto: "Nodo / OLT", titulo: "Nodo / OLT: clic en el mapa donde va (se guarda en una carpeta de Mis lugares)", icono: I.nodo, color: "#8f7bff", cmd: true, dibujo: true },
       { id: "mufa", texto: "Mufa", titulo: "Mufa: clic en el mapa donde va (se guarda en una carpeta de Mis lugares)", icono: I.mufa, color: "#19b5ff", cmd: true, dibujo: true },
       { id: "poste", texto: "Poste", titulo: "Poste: clic en el mapa donde va (se guarda en una carpeta de Mis lugares)", icono: POSTE, color: "#5fe0a0", cmd: true, dibujo: true },
       { id: "cliente", texto: "Cliente", titulo: "Cliente: clic en el mapa donde va (se guarda en una carpeta de Mis lugares)", icono: I.cliente, color: "#f2d98b", cmd: true, dibujo: true },
       { id: "odf", texto: "ODF", titulo: "ODF: clic en el mapa donde va (se guarda en una carpeta de Mis lugares)", icono: I.odf, color: "#9fb6e6", cmd: true, dibujo: true },
+      { id: "importar", texto: "Importar KMZ", titulo: "Importar KMZ a la red: nueva ruta o actualización (para una carpeta de Mis lugares: clic derecho en la carpeta)", icono: I.importar, cmd: true, dibujo: true },
     ],
   };
   const GRUPO_DE = {};                                      // a tool of a menu or of the chips lights its button in the column
@@ -150,12 +153,12 @@
       if (id === "ruta-mano") marcarActivo(window.EditarRuta && window.EditarRuta.modo === "dibujar" ? "ruta-mano" : null);
       return;
     }
-    if (MENUS.red.some((t) => t.id === id)) mostrarChips(id);
+    if (MENUS.red.some((t) => t.id === id && t.color)) mostrarChips(id);
     ctx.accion(id);
   }
 
   function mostrarChips(elegido) {
-    panel({ chips: MENUS.red.map((t) => ({ id: t.id, texto: t.texto, color: t.color, activo: t.id === elegido })),
+    panel({ chips: MENUS.red.map((t) => ({ id: t.id, texto: t.texto, color: t.color, icono: t.icono, activo: t.id === elegido })),
             ayuda: "Elija el tipo y toque el mapa para colocarlo." }, "red");
     if (!elegido) marcarActivo("red");
   }
@@ -181,13 +184,13 @@
     const fila = [];
     if (datos.total != null) fila.push(`<span id="ph-total" class="ph-total">${esc(datos.total)}</span>`);
     if (datos.total != null) fila.push(`<span id="ph-final" class="ph-final"${datos.final ? "" : " hidden"}>${esc(datos.final || "")}</span>`);
-    if (datos.chips) fila.push(`<span class="ph-chips">${datos.chips.map((c) => `<button type="button" class="ph-chip${c.activo ? " activo" : ""}" data-chip="${c.id}"><i style="background:${c.color}"></i>${esc(c.texto)}</button>`).join("")}</span>`);
+    if (datos.chips) fila.push(`<span class="ph-chips">${datos.chips.map((c) => `${c.color ? "" : '<span class="ph-sep" aria-hidden="true"></span>'}<button type="button" class="ph-chip${c.activo ? " activo" : ""}" data-chip="${c.id}">${c.color ? `<i style="background:${c.color}"></i>` : svg(c.icono, 14)}${esc(c.texto)}</button>`).join("")}</span>`);
     if (datos.acciones && datos.acciones.length) fila.push(`<span id="ph-acciones" class="ph-acciones">${datos.acciones.map((a) => `<button type="button" class="ph-accion" data-ph="${a.id}" title="${esc(a.titulo)}" aria-label="${esc(a.titulo)}"${a.deshabilitado ? ' aria-disabled="true"' : ""}>${svg(a.icono, 17)}</button>`).join("")}</span>`);
     caja.innerHTML = (fila.length ? `<div class="ph-caja">${fila.join("")}</div>` : "") + (datos.ayuda ? `<div id="ph-ayuda" class="ph-ayuda">${esc(datos.ayuda)}</div>` : "");
     caja.hidden = false;
   }
 
-  /** One line of help for a tool with no numbers (a place, a route of Mis lugares, the cable); "" hides it. It never covers the chips of «Agregar a la red»,
+  /** One line of help for a tool with no numbers (a place, a route of Mis lugares); "" hides it. It never covers the chips of «Red»,
    *  which say what to do themselves. */
   function ayuda(texto) {
     if (!texto) { panel(null, "ayuda"); return; }

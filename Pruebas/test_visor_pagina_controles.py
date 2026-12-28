@@ -155,10 +155,36 @@ def test_other_tools_show_a_one_line_help_in_the_panel(mundo):
                 await p.esperar("document.getElementById('panel-herramienta').hidden", 5)
             # «Agregar a la red»: the five chips; Mufa and a click on the map open the mufa's window, as always
             await p.clic_en('#barra-herramientas > [data-bh="red"]')
-            assert await p.evaluar("[...document.querySelectorAll('#panel-herramienta [data-chip]')].map(c => c.dataset.chip)") == ["nodo", "mufa", "poste", "cliente", "odf"]
+            assert await p.evaluar("[...document.querySelectorAll('#panel-herramienta [data-chip]')].map(c => c.dataset.chip)") == ["nodo", "mufa", "poste", "cliente", "odf", "importar"]
             await p.clic_en('#panel-herramienta [data-chip="mufa"]')
-            assert await p.evaluar("document.querySelectorAll('#panel-herramienta [data-chip]').length") == 5     # the chips stay
+            assert await p.evaluar("document.querySelectorAll('#panel-herramienta [data-chip]').length") == 6     # the chips stay
             await p.clic(700, 400)
             await p.esperar("document.getElementById('ml-dialogo') && !document.getElementById('ml-dialogo').hidden", 10)
+            assert await p.errores() == []
+    asyncio.run(recorrido())
+
+
+def test_a_route_of_my_places_uses_the_same_controls(mundo):
+    """Mis lugares › Ruta: Ctrl+click puts no point, the right click ends it (and opens no menu)."""
+    async def recorrido():
+        async with pagina_edge(1366, 768, con=mundo[0]) as p:
+            await p.esperar("window.MisLugares && window.MisLugares.estado.listo && document.querySelector('#barra-herramientas')", 20)
+            await _plegar_secciones(p)
+            await p.herramienta("ruta")
+            await p.esperar("document.getElementById('ml-dialogo') && !document.getElementById('ml-dialogo').hidden", 10)
+            linea = "(window.visor.mapa.pm.Draw.Line._layer ? window.visor.mapa.pm.Draw.Line._layer.getLatLngs().length : 0)"
+            await p.clic(640, 300)
+            await asyncio.sleep(0.5)
+            await p.clic(760, 380, modificadores=CTRL)
+            await asyncio.sleep(0.5)
+            assert await p.evaluar(linea) == 1
+            await p.clic(760, 380)
+            await asyncio.sleep(0.5)
+            assert await p.evaluar(linea) == 2
+            await p.clic(800, 420, boton="right")
+            await p.esperar("!!window.MisLugares._ml.trabajo.capa", 5)                       # the shape is done
+            assert await p.evaluar("window.MisLugares._ml.trabajo.capa.getLatLngs().length") == 2
+            assert await p.evaluar("document.getElementById('menu').hidden") is True
+            assert await p.evaluar("window.MisLugares.trazando") is False
             assert await p.errores() == []
     asyncio.run(recorrido())

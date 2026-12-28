@@ -99,8 +99,8 @@ async def _recorrido_dueno(mundo, tmp_path):
         await _plegar_secciones(p)
         # ---- las herramientas: una columna a la derecha del mapa (paso 2), con sus menús; nada deshabilitado; sin polígono
         botones = await p.evaluar("[...document.querySelectorAll('#herramientas [data-bh]')].map(b => [b.dataset.bh, b.getAttribute('aria-disabled') === 'true', b.title])")
-        assert [b[0] for b in botones] == ["mano", "medir", "dibujar", "red", "cable", "ruta-mano", "mas", "marca", "ruta", "importar", "masivas", "recientes",
-                                           "captura", "borrar-medidas", "limpiar", "postes", "nodo", "mufa", "poste", "cliente", "odf"]
+        assert [b[0] for b in botones] == ["mano", "medir", "lugares", "red", "presupuesto", "mas", "marca", "ruta", "ruta-mano", "masivas", "recientes", "limpiar",
+                                           "captura", "borrar-medidas", "postes", "nodo", "mufa", "poste", "cliente", "odf", "importar"]
         assert [b[0] for b in botones if b[1] and b[0] != "borrar-medidas"] == [] and "Coordenadas masivas" in dict((b[0], b[2]) for b in botones)["masivas"]
         cajas = await p.cajas(barra="#barra-herramientas", buscador="#buscador", zoom=".leaflet-control-zoom", lugares="#lugares")
         assert cajas["barra"]["y"] >= cajas["buscador"]["y"] + cajas["buscador"]["h"] and not se_cruzan(cajas["barra"], cajas["buscador"])

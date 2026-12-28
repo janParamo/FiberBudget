@@ -17,12 +17,16 @@ def test_the_tools_are_a_column_on_the_right_and_the_bottom_strip_is_gone():
         async with pagina_edge(1366, 768) as p:
             await p.esperar(LISTO, 20)
             assert await p.evaluar("[...document.querySelectorAll('#barra-herramientas > [data-bh]')].map(b => b.dataset.bh)") == \
-                ["mano", "medir", "dibujar", "red", "cable", "ruta-mano", "mas"]
+                ["mano", "medir", "lugares", "red", "presupuesto", "mas"]
             assert await p.evaluar("document.getElementById('barra')") is None
             cajas = await p.cajas(col="#herramientas", mapa="#mapa")
             assert cajas["mapa"]["x"] + cajas["mapa"]["w"] - (cajas["col"]["x"] + cajas["col"]["w"]) < 24 and cajas["col"]["w"] <= 56
             assert await p.evaluar("!!document.querySelector('#esquina-mapa #abrir-paleta') && !!document.querySelector('#esquina-mapa #estado-modo')")
             assert await p.evaluar("document.querySelector('[data-bh=poligono]')") is None
+            assert await p.evaluar("document.querySelector('[data-bh=cable]')") is None                       # no cable (Jan: a route of Mis lugares goes to the network instead)
+            # «Red»: the five types and «Importar KMZ» as chips in the panel
+            await p.clic_en("#barra-herramientas > [data-bh=red]")
+            assert await p.evaluar("[...document.querySelectorAll('#panel-herramienta [data-chip]')].map(c => c.dataset.chip)") == ["nodo", "mufa", "poste", "cliente", "odf", "importar"]
             assert await p.errores() == []
 
     asyncio.run(recorrido())
@@ -34,20 +38,24 @@ def test_nothing_of_the_old_strip_is_lost():
             await p.esperar(LISTO, 20)
             await p.clic_en("#barra-herramientas > [data-bh=mas]")
             await p.esperar("document.querySelector('#bh-menu-mas:not([hidden])')", 5)
-            assert await p.evaluar(VISIBLES % "#bh-menu-mas [data-bh]") == ["importar", "masivas", "recientes", "captura", "borrar-medidas", "limpiar", "postes"]
-            await p.clic_en("#barra-herramientas > [data-bh=dibujar]")
-            await p.esperar("document.querySelector('#bh-menu-dibujar:not([hidden])') && document.querySelector('#bh-menu-mas[hidden]')", 5)
-            assert await p.evaluar(VISIBLES % "#bh-menu-dibujar [data-bh]") == ["marca", "ruta"]
+            assert await p.evaluar(VISIBLES % "#bh-menu-mas [data-bh]") == ["captura", "borrar-medidas", "postes"]
+            await p.clic_en("#barra-herramientas > [data-bh=presupuesto]")
+            await p.esperar("document.querySelector('#bh-menu-presupuesto:not([hidden])') && document.querySelector('#bh-menu-mas[hidden]')", 5)
+            assert await p.evaluar(VISIBLES % "#bh-menu-presupuesto [data-bh]") == ["ruta-mano", "masivas", "recientes", "limpiar"]
+            await p.clic_en("#barra-herramientas > [data-bh=lugares]")
+            await p.esperar("document.querySelector('#bh-menu-lugares:not([hidden])') && document.querySelector('#bh-menu-presupuesto[hidden]')", 5)
+            assert await p.evaluar(VISIBLES % "#bh-menu-lugares [data-bh]") == ["marca", "ruta"]
             await p.evaluar("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true")
-            await p.esperar("document.querySelector('#bh-menu-dibujar[hidden]')", 5)
+            await p.esperar("document.querySelector('#bh-menu-lugares[hidden]')", 5)
             # the command palette (Ctrl+K) still finds every tool by its name; the polygon is gone
             buscar = ("(() => { const c = document.getElementById('paleta-campo'); c.value = '%s'; c.dispatchEvent(new Event('input')); "
                       "return document.getElementById('paleta-lista').innerText; })()")
             await p.evaluar("Paleta.abrir(); true")
             assert "Nada con" in await p.evaluar(buscar % "polígono")
             assert "Medir" in await p.evaluar(buscar % "medir")
-            for texto in ("Captura", "Importar", "Coordenadas masivas", "Ruta a mano", "Mufa", "Cable"):
+            for texto in ("Captura", "Importar", "Coordenadas masivas", "Ruta a mano", "Mufa"):
                 assert "Nada con" not in await p.evaluar(buscar % texto), texto
+            assert "Nada con" in await p.evaluar(buscar % "cable")
             assert await p.errores() == []
 
     asyncio.run(recorrido())
@@ -59,10 +67,13 @@ def test_guest_keeps_what_it_had_and_not_the_drawing_tools():
         async with pagina_edge(1366, 768) as p:
             await p.esperar(LISTO, 20)
             await p.evaluar("document.body.classList.add('es-guest'); true")
-            assert await p.evaluar(VISIBLES % "#barra-herramientas > [data-bh]") == ["mano", "ruta-mano", "mas"]
+            assert await p.evaluar(VISIBLES % "#barra-herramientas > [data-bh]") == ["mano", "presupuesto", "mas"]
+            await p.clic_en("#barra-herramientas > [data-bh=presupuesto]")
+            await p.esperar("document.querySelector('#bh-menu-presupuesto:not([hidden])')", 5)
+            assert await p.evaluar(VISIBLES % "#bh-menu-presupuesto [data-bh]") == ["ruta-mano", "recientes", "limpiar"]
             await p.clic_en("#barra-herramientas > [data-bh=mas]")
             await p.esperar("document.querySelector('#bh-menu-mas:not([hidden])')", 5)
-            assert await p.evaluar(VISIBLES % "#bh-menu-mas [data-bh]") == ["recientes", "captura", "borrar-medidas", "limpiar"]
+            assert await p.evaluar(VISIBLES % "#bh-menu-mas [data-bh]") == ["captura", "borrar-medidas"]
 
     asyncio.run(recorrido())
 

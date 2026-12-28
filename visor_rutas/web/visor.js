@@ -1532,6 +1532,7 @@
   function alClicDerecho(e) {
     if (med.activo) { terminarMedicion(); return; }
     if (window.EditarRuta && window.EditarRuta.modo === "dibujar") { window.EditarRuta.terminar(); return; }   // it ends the hand route, as it ends a measure
+    if (window.MisLugares && window.MisLugares.trazando) return;                                                  // a route of Mis lugares: it ends it (mis_lugares.js)
     latlngMenu = e.latlng;
     const menu = $("menu");
     menu.querySelectorAll(".menu-titulo").forEach((n) => n.remove());
