@@ -90,3 +90,16 @@ def _sin_reenlazar_kmz_real(monkeypatch):
     except Exception:                                               # noqa: BLE001
         return
     monkeypatch.setattr(enlace_kmz, "reenlazar_en_fondo", lambda: None)
+
+
+# ----------------------------------------------------------------------------- the tests that open the page in Edge are the heavy ones
+def pytest_configure(config):
+    config.addinivalue_line("markers", "pagina: abre el visor en Edge sin ventana (lenta); -m \"not pagina\" corre solo la parte rápida")
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if "pagina" in item.path.name or "pagina_edge" in getattr(item, "fixturenames", ()) or "arnes_pagina" in getattr(item.module, "__dict__", {}).get("__name__", ""):
+            item.add_marker("pagina")
+        elif hasattr(item.module, "pagina_edge"):                 # imports the Edge harness (test_web_navegador, test_campo_pwa…)
+            item.add_marker("pagina")

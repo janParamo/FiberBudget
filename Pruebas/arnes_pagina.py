@@ -224,6 +224,13 @@ def se_cruzan(a, b) -> bool:
     return bool(a and b and a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"])
 
 
+# The test Edge never goes to the internet: map tiles and Edge's own background traffic (updates, sync, components of each new profile) cost data and slow the
+# machine, and no test needs them (the page's libraries are local). Only this machine answers; any other host fails at once.
+SIN_INTERNET = ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost", "--disable-background-networking", "--disable-component-update",
+                "--disable-sync", "--disable-extensions", "--disable-default-apps", "--no-default-browser-check", "--metrics-recording-only",
+                "--disable-features=OptimizationHints,MediaRouter,Translate,EdgeCollections,msEdgeShopping"]
+
+
 @contextlib.asynccontextmanager
 async def pagina_edge(ancho=1366, alto=768, api=None, puerto=9333, con=None, usuario="jgutierrez", consulta=""):
     """The viewer open in headless Edge of `ancho` x `alto` pixels, started (api = ApiPrueba by default; `con` = test database;
@@ -232,7 +239,7 @@ async def pagina_edge(ancho=1366, alto=768, api=None, puerto=9333, con=None, usu
     servidor = _servidor(api)
     perfil = tempfile.mkdtemp(prefix="edge_")
     proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={puerto}", f"--window-size={ancho},{alto}",
-                                f"--user-data-dir={perfil}", "--no-first-run", "--disable-gpu", "--hide-scrollbars", "about:blank"],
+                                f"--user-data-dir={perfil}", "--no-first-run", "--disable-gpu", "--hide-scrollbars", *SIN_INTERNET, "about:blank"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(60):
