@@ -12,7 +12,7 @@ import urllib.request
 import main  # noqa: F401  (loads visor_api before the fixtures change the environment, as in the whole suite)
 import pytest
 
-from arnes_pagina import Pagina, hay_edge, ruta_edge
+from arnes_pagina import SIN_INTERNET, Pagina, hay_edge, ruta_edge
 from redes_base import base_redes, con_redes  # noqa: F401  (fixtures)
 from test_campo_pwa import LAT, LON, mundo, servidor_real, websockets  # noqa: F401
 from test_planificacion import sembrar_cuadrillas
@@ -45,7 +45,7 @@ def test_the_page_is_off_when_there_is_no_key_of_any_kind(mundo, monkeypatch):
 @contextlib.asynccontextmanager
 async def movil(puerto, cdp=9361):
     perfil = tempfile.mkdtemp(prefix="edge_cuadrilla_")
-    proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={cdp}", "--window-size=390,800", f"--user-data-dir={perfil}",
+    proceso = subprocess.Popen([str(ruta_edge()), "--headless=new", f"--remote-debugging-port={cdp}", "--window-size=390,800", f"--user-data-dir={perfil}", *SIN_INTERNET,
                                 "--no-first-run", "--disable-gpu", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(60):

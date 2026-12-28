@@ -101,5 +101,5 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "pagina" in item.path.name or "pagina_edge" in getattr(item, "fixturenames", ()) or "arnes_pagina" in getattr(item.module, "__dict__", {}).get("__name__", ""):
             item.add_marker("pagina")
-        elif hasattr(item.module, "pagina_edge"):                 # imports the Edge harness (test_web_navegador, test_campo_pwa…)
+        elif any(hasattr(item.module, n) for n in ("pagina_edge", "ruta_edge", "hay_edge")):   # opens Edge itself (test_web_navegador, test_campo_pwa…)
             item.add_marker("pagina")
