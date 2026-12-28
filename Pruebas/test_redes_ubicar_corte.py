@@ -292,3 +292,9 @@ def test_without_tiles_the_result_says_there_is_no_picture(red_corte, monkeypatc
     monkeypatch.setattr(mapa_corte, "generar", lambda *a, **k: None)
     r = ubicar_corte.ubicar(con, admin, codigo="C12345", trazas=[{"desde": "cliente", "metros": 150}], kmz=CERO)
     assert r["imagen"] is None and any("no se pudo bajar la imagen satelital" in a for a in r["avisos"])
+
+
+def test_a_dot_before_groups_of_three_digits_is_thousands():
+    # the technicians write 1.234 for one thousand two hundred thirty-four metres (Jan, 2026-12-28)
+    assert ubicar_corte.metraje("1.234") == 1234 and ubicar_corte.metraje("12.500") == 12500 and ubicar_corte.metraje("1.234.567") == 1234567
+    assert ubicar_corte.metraje("150.5") == 150.5 and ubicar_corte.metraje("87.25") == 87.25 and ubicar_corte.metraje("0.5") == 0.5
