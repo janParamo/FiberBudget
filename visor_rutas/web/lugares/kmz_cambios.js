@@ -271,9 +271,9 @@
     if (k.mover) k.mover.fin();
     const ll = it.capa.getLatLng();
     const pin = L.marker(ll, { draggable: true, zIndexOffset: 2000, icon: L.divIcon({ className: "icono", html: '<div class="kc-pin"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(mapa);
-    const ayuda = $("ml-ayuda");
-    if (ayuda) { ayuda.hidden = false; ayuda.textContent = `Mover «${it.f.properties.n || it.c.nombre}»: arrastre el punto y suéltelo donde va · Esc cancela`; }
-    const fin = () => { mapa.removeLayer(pin); document.removeEventListener("keydown", tecla, true); if (ayuda) { ayuda.hidden = true; ayuda.textContent = ""; } k.mover = null; };
+    const ayuda = (t) => { if (window.BarraHerramientas) window.BarraHerramientas.ayuda(t); };       // one line in the panel at the bottom of the map
+    ayuda(`Mover «${it.f.properties.n || it.c.nombre}»: arrastre el punto donde va`);
+    const fin = () => { mapa.removeLayer(pin); document.removeEventListener("keydown", tecla, true); ayuda(""); k.mover = null; };
     const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fin(); } };
     pin.on("dragend", async () => {
       const p = pin.getLatLng();

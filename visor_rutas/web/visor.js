@@ -1531,6 +1531,7 @@
   let latlngMenu = null;
   function alClicDerecho(e) {
     if (med.activo) { terminarMedicion(); return; }
+    if (window.EditarRuta && window.EditarRuta.modo === "dibujar") { window.EditarRuta.terminar(); return; }   // it ends the hand route, as it ends a measure
     latlngMenu = e.latlng;
     const menu = $("menu");
     menu.querySelectorAll(".menu-titulo").forEach((n) => n.remove());
@@ -1602,7 +1603,7 @@
   }
 
   function agregarPunto(latlng) {
-    if (!med.activo) return;
+    if (!med.activo || clicConCtrl) return;               // Ctrl+click never puts a point (it is for looking at the map)
     const ultimo = med.puntos[med.puntos.length - 1];
     // The two clicks of a double click land on the same spot: ignore the repeat.
     if (ultimo && mapa.latLngToContainerPoint(ultimo).distanceTo(mapa.latLngToContainerPoint(latlng)) < 4) return;
@@ -2475,6 +2476,11 @@
     });
   }
 
+  // Was the click going on held with Ctrl (or Cmd)? Read in the capture phase, before Leaflet and the markers see the click: medir, ruta a mano and
+  // the cable never put a point with it (Ctrl+click is for looking around the map).
+  let clicConCtrl = false;
+  document.addEventListener("click", (e) => { clicConCtrl = !!(e.ctrlKey || e.metaKey); }, true);
+
   // ------------------------------------------------------------------ eventos de la interfaz
   function conectarEventos() {
     $("generar").addEventListener("click", generar);
@@ -2619,7 +2625,7 @@
     if (window.Tema) window.Tema.iniciar(api);              // dark or light, as chosen in Configuración (tema.js)
     if (window.EditarRuta) {
       window.EditarRuta.iniciar({
-        get mapa() { return mapa; }, api: () => api, datos: () => datos, ICONOS, mensaje, imantar, ocupado: () => med.activo,
+        get mapa() { return mapa; }, api: () => api, datos: () => datos, ICONOS, mensaje, imantar, ocupado: () => med.activo, metros, conCtrl: () => clicConCtrl,
         aplicar: aplicarRutaEditada, repintar: renderPanel, generarDeNuevo: generar,
         guardarEnMisLugares: (pts) => (window.MisLugares ? window.MisLugares.nuevo("ruta", null, { latlngs: pts.map((p) => L.latLng(p[0], p[1])), nombre: "Ruta editada" }) : null),
       });
@@ -2727,7 +2733,7 @@
     cerrarVentana: () => cerrarVentana(), get aparte() { return VENTANA ? VENTANA.tipo : null; }, marcarBuscada: (lat, lon, nombre, tipo) => marcarBuscada(lat, lon, nombre, tipo),
     mensaje: (texto, tipo) => mensaje(texto, tipo), modoCaptura: (activar) => modoCaptura(activar), get _capas() { return capas; },
     abrirDiagrama: (orden) => abrirDiagrama(orden), mostrarPestana: (nombre) => mostrarPestana(nombre),
-    metros: (v, dec) => metros(v, dec), medicionEnCurso: () => (med.activo ? med.vivo || 0 : null), puntosMedicion: () => med.puntos.length,
+    get clicConCtrl() { return clicConCtrl; }, metros: (v, dec) => metros(v, dec), medicionEnCurso: () => (med.activo ? med.vivo || 0 : null), puntosMedicion: () => med.puntos.length,
     abrirMedida: (id) => { const m = medidas.find((x) => x.id === id); if (m) m.linea.openPopup(); },
   };
 

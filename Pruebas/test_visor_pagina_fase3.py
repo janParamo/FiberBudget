@@ -120,7 +120,7 @@ async def _recorrido_dueno(mundo, tmp_path):
         postes = consulta("SELECT id FROM redes.lugares_carpetas WHERE nombre = 'Postes'")[0]["id"]
         # ---- marca de posición: botón de la barra, un clic en el mapa; la ventana se abre con la posición y el pincho se arrastra
         await p.herramienta("marca")
-        assert "clic en el mapa" in await p.evaluar("document.getElementById('ml-ayuda').textContent")
+        assert "clic en el mapa" in await p.evaluar("document.getElementById('ph-ayuda').textContent")
         await p.clic(800, 420)
         await _ventana_marca(p, "Cliente Pérez")
         lat0 = float(await p.evaluar("document.getElementById('ml-d-lat').value"))

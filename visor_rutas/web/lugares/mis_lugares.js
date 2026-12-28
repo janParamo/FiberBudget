@@ -315,11 +315,8 @@
     sincronizarMapa();
   }
 
-  function ayuda(texto) {
-    const caja = $("ml-ayuda");
-    if (!caja) return;
-    caja.hidden = !texto;
-    caja.textContent = texto || "";
+  function ayuda(texto) {                                  // one line in the panel at the bottom of the map (mapa/barra_herramientas.js)
+    if (window.BarraHerramientas) window.BarraHerramientas.ayuda(texto);
   }
 
   function estiloInicial(tipo) {
@@ -498,7 +495,7 @@
     const alInicio = (ev) => ev.workingLayer.on("pm:vertexadded", alVertice);
     mapa.on("dblclick", alDoble).on("pm:drawstart", alInicio);
     document.addEventListener("keydown", alTecla, true);
-    ayuda(`${tipo === "ruta" ? "Ruta" : "Polígono"}: clic para cada punto · Enter termina · doble clic acerca el mapa (no termina) · Retroceso quita el último · Esc cancela`);
+    ayuda(`${tipo === "ruta" ? "Ruta" : "Polígono"}: marque cada punto en el mapa`);
     mapa.once("pm:create", (ev) => {
       if (t.finDibujo) t.finDibujo();
       if (ml.trabajo !== t) { mapa.removeLayer(ev.layer); return; }
@@ -529,7 +526,7 @@
     limpiarTrabajo();
     ml.modo = { tipo, carpetaId };
     mapa.getContainer().classList.add("ml-colocando");
-    ayuda(`${TITULO[tipo]}: clic en el mapa donde va · Esc cancela`);
+    ayuda(`${TITULO[tipo]}: clic en el mapa donde va`);
     if (window.BarraHerramientas) window.BarraHerramientas.marcarActivo(tipo);
     const fin = () => { mapa.off("click", alClic); document.removeEventListener("keydown", alTecla, true); mapa.getContainer().classList.remove("ml-colocando"); ml.modo = null; ayuda(""); };
     const alClic = async (ev) => { fin(); await abrirDialogo({ tipo, carpetaId, lat: ev.latlng.lat, lon: ev.latlng.lng }); };
@@ -992,7 +989,7 @@
       pendiente = setTimeout(() => sincronizarMapa(true), 60);
     });
     if (mapa.pm && mapa.pm.setLang) mapa.pm.setLang("es");
-    document.body.insertAdjacentHTML("beforeend", `<input type="file" id="ml-archivo" accept=".kmz,.kml" hidden><div id="ml-ayuda" class="ml-ayuda" hidden></div>`);
+    document.body.insertAdjacentHTML("beforeend", `<input type="file" id="ml-archivo" accept=".kmz,.kml" hidden>`);
     if (window.DibujarRed) window.DibujarRed.iniciar({ mapa, aviso });
     if (window.KmzCambios) window.KmzCambios.iniciar({ mapa, aviso });
     if (window.ImportarKmz) window.ImportarKmz.iniciar({ mapa, aviso });

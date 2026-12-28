@@ -68,7 +68,7 @@ async def _recorrido(mundo):
         pos = {f["nombre"]: f["geom"]["coordinates"] for f in lugares.arbol(con, admin)["elementos"]}
         px = {n: await _pixel(p, c[1], c[0]) for n, c in pos.items()}
         await p.herramienta("cable")
-        assert "elemento de inicio" in await p.evaluar("document.getElementById('ml-ayuda').textContent")
+        assert "elemento de inicio" in await p.evaluar("document.getElementById('ph-ayuda').textContent")
         await p.clic(px["Casa Pérez"][0] + 300, px["Casa Pérez"][1] + 120)                     # a click on nothing does not start a cable
         assert await p.evaluar("window.DibujarRed.dibujando") is True
         assert await p.evaluar("window._dr_puntos === undefined")

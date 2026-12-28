@@ -173,12 +173,12 @@ class Pagina:
     async def mover(self, x, y):
         await self.enviar("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
 
-    async def clic(self, x, y, boton="left", n=1):
-        """Real mouse click (press + release `n` times in a row: n=2 is a double click)."""
+    async def clic(self, x, y, boton="left", n=1, modificadores=0):
+        """Real mouse click (press + release `n` times in a row: n=2 is a double click). `modificadores`: keys held (CDP bits: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift)."""
         await self.mover(x, y)
         for i in range(1, n + 1):
             for tipo in ("mousePressed", "mouseReleased"):
-                await self.enviar("Input.dispatchMouseEvent", type=tipo, x=x, y=y, button=boton, clickCount=i)
+                await self.enviar("Input.dispatchMouseEvent", type=tipo, x=x, y=y, button=boton, clickCount=i, modifiers=modificadores)
 
     async def clic_en(self, selector, boton="left", n=1, dx=0, dy=0):
         """Real mouse click at the centre of an element (CDP input events, not element.click())."""

@@ -187,6 +187,14 @@
     caja.hidden = false;
   }
 
+  /** One line of help for a tool with no numbers (a place, a route of Mis lugares, the cable); "" hides it. It never covers the chips of «Agregar a la red»,
+   *  which say what to do themselves. */
+  function ayuda(texto) {
+    if (!texto) { panel(null, "ayuda"); return; }
+    if (panelDe === "red") return;
+    panel({ ayuda: texto }, "ayuda");
+  }
+
   /** Only the numbers (while measuring they change at every mouse move: the buttons are not drawn again). */
   function panelCifras(total, final) {
     const t = $("ph-total"), f = $("ph-final");
@@ -215,5 +223,5 @@
     else if (panelDe === "red" && GRUPO_DE[id] === "red") document.querySelectorAll("#panel-herramienta [data-chip]").forEach((c) => c.classList.toggle("activo", c.dataset.chip === id));
   }
 
-  window.BarraHerramientas = { iniciar, marcarActivo, panel, panelCifras, iconos: I, get activo() { return activo; } };
+  window.BarraHerramientas = { iniciar, marcarActivo, panel, panelCifras, ayuda, iconos: I, get activo() { return activo; } };
 })();
