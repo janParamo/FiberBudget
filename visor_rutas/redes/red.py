@@ -327,6 +327,8 @@ def guardar(con: Any, actor: dict[str, Any], *, proyecto_id: int, cambios: dict[
                 trazo = lambda vs: [(round(float(x["lat"]), 7), round(float(x["lon"]), 7)) for x in vs or []]
                 if actual.get("geom_fuente") in ("kmz", "recta") and trazo(actual["vertices"]) != trazo(vertices):
                     valores["geom_fuente"] = "usuario"
+                if trazo(actual["vertices"]) != trazo(vertices) or (actual["origen_id"], actual["destino_id"]) != (origen, destino):
+                    _descartar_enlace(con, [actual["id"]])                 # its KMZ trace was of the old drawing
                 _actualizar(con, "cables", actual["id"], d, valores, actor, quien)
                 try:
                     mufa.sincronizar_hilos(con, actual["id"], v["hilos"], actor["id"])
@@ -473,12 +475,18 @@ def _geometria(vertices: list[dict[str, Any]], posiciones: dict[int, dict[str, A
             "longitud_m": round(lineal, 2), "metraje": Jsonb(metraje.calcular(lineal, extremos, cruces, regla))}
 
 
+def _descartar_enlace(con: Any, cable_ids: list[int]) -> None:
+    from visor_rutas.redes import enlace_kmz                    # here: enlace_kmz reads the zone scheme, which reads this module
+    enlace_kmz.descartar(con, cable_ids)
+
+
 def _seguir_elementos(con: Any, proyecto_id: int, movidos: set[int], usuario_id: int) -> None:
     posiciones = {e["id"]: e for e in _elementos(con, proyecto_id)}
     for c in _cables(con, proyecto_id):
         anclas = {v.get("elemento_id") for v in c["vertices"]}
         if not anclas & movidos:
             continue
+        _descartar_enlace(con, [c["id"]])
         valores = _geometria([dict(v) for v in c["vertices"]], posiciones, c["cruces"])
         con.execute("UPDATE redes.cables SET vertices = %s, geom = %s, longitud_m = %s, metraje = %s, version = version + 1, "
                     "actualizado_en = now(), actualizado_por = %s WHERE id = %s",

@@ -80,3 +80,13 @@ def _sin_reenlazar_real(monkeypatch):
     except Exception:                                               # noqa: BLE001
         return
     monkeypatch.setattr(vincular_visio, "reenlazar_tras_importar", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _sin_reenlazar_kmz_real(monkeypatch):
+    """After a KMZ synchronization the app links the cables again in the background on the REAL databases: no test does."""
+    try:
+        from visor_rutas.redes import enlace_kmz
+    except Exception:                                               # noqa: BLE001
+        return
+    monkeypatch.setattr(enlace_kmz, "reenlazar_en_fondo", lambda: None)
