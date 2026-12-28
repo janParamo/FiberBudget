@@ -529,7 +529,6 @@ body:has(.vista:not([hidden])) #barra { display: none; }
 /* teclas: en las ayudas del mapa y en la paleta */
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .22); border-bottom-width: 2px; background: rgba(255, 255, 255, .08);
       font: 600 11px/1.5 "Segoe UI", system-ui, sans-serif; text-align: center; color: inherit; }
-.medir-ayuda, .ml-ayuda { border-radius: 12px; background: rgba(23, 29, 43, .94); border: 1px solid #2c3549; box-shadow: 0 10px 30px rgba(5, 8, 15, .45); padding: 9px 16px; line-height: 1.5; }
 
 /* el botón de la paleta en la barra inferior */
 .barra-comandos { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px 0 12px; border-radius: 15px; border: 1px solid var(--dock-linea);

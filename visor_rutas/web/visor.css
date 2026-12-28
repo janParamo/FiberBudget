@@ -155,21 +155,13 @@ body.tema-oscuro .mensaje.aviso { color: #e3b341; }
   position: absolute; z-index: var(--z-vista); margin: 0; padding: 4px 0; list-style: none; min-width: 190px;
   background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px; box-shadow: var(--sombra);
 }
-.menu[hidden], .historial[hidden], .medir-ayuda[hidden] { display: none; }
+.menu[hidden], .historial[hidden] { display: none; }
 .menu li { padding: 7px 14px; cursor: pointer; }
 .menu li:hover { background: #e7f0ff; }
 .menu .menu-titulo { color: var(--texto-suave); font-size: 12px; cursor: default; font-variant-numeric: tabular-nums; }
 .menu .menu-titulo:hover { background: none; }
 
 /* ---------------------------------------------------------------- medición */
-.medir-ayuda {                  /* below the mufa search box */
-  position: absolute; top: 60px; transform: translateX(-50%); z-index: var(--z-ayuda);
-  left: calc(var(--ocupado-izquierda, 0px) + (100vw - var(--ocupado-izquierda, 0px) - var(--ocupado-derecha, 360px)) / 2);
-  background: rgba(20, 20, 20, .85); color: #fff; padding: 8px 14px; border-radius: 8px;
-  font-size: 13px; box-shadow: var(--sombra); max-width: min(980px, 80vw); text-align: center;
-  border-left: 6px solid #00e5ff;        /* color of the measurement in progress (set by visor.js) */
-}
-.medir-total { margin-left: 10px; font-weight: 700; color: #7ff3ff; white-space: nowrap; }
 .tooltip-medida {
   background: rgba(0, 0, 0, .78); color: #fff; border: 0; box-shadow: none;
   font-weight: 600; padding: 2px 6px; font-variant-numeric: tabular-nums;
@@ -759,14 +751,14 @@ table.xl td.sin-calculo { color: #9a9a9a; text-align: center; }
 body.modo-captura #mapa { inset: 0; }
 body.modo-captura #herramientas, body.modo-captura #esquina-mapa, body.modo-captura #panel-herramienta, body.modo-captura .buscador, body.modo-captura #lugares, body.modo-captura #abrir-lugares,
 body.modo-captura #panel, body.modo-captura #abrir-panel, body.modo-captura .menu-lateral, body.modo-captura .vista, body.modo-captura .leaflet-control-container,
-body.modo-captura .leyenda, body.modo-captura .leyenda-troncales, body.modo-captura .estado-red, body.modo-captura .medir-ayuda, body.modo-captura .ml-ayuda,
+body.modo-captura .leyenda, body.modo-captura .leyenda-troncales, body.modo-captura .estado-red, 
 body.modo-captura .ik-ventana, body.modo-captura .ml-dialogo, body.modo-captura .menu, body.modo-captura .modal, body.modo-captura .mensaje { display: none !important; }
 
 /* ---------------------------------------------------------------- ventana aparte (?ventana=diagrama | mufa)
    El diagrama Visio o el editor de una mufa en su propia ventana de Windows: solo se ve esa ventana, a todo el tamaño. */
 body.ventana-aparte #mapa, body.ventana-aparte #lugares, body.ventana-aparte #abrir-lugares, body.ventana-aparte #menu-lateral,
 body.ventana-aparte #buscador, body.ventana-aparte #panel, body.ventana-aparte #abrir-panel, body.ventana-aparte #herramientas,
-body.ventana-aparte #esquina-mapa, body.ventana-aparte #panel-herramienta, body.ventana-aparte .leaflet-control-container, body.ventana-aparte #medir-ayuda,
+body.ventana-aparte #esquina-mapa, body.ventana-aparte #panel-herramienta, body.ventana-aparte .leaflet-control-container,
 body.ventana-aparte #diagrama-aparte, body.ventana-aparte #mu-aparte, body.ventana-aparte #mu-max { display: none !important; }
 body.ventana-aparte #modal-diagrama, body.ventana-aparte #modal-mufa { background: var(--fondo); padding: 0; }
 body.ventana-aparte #modal-diagrama .modal-caja, body.ventana-aparte #modal-mufa .mu-caja { border-radius: 0; box-shadow: none; max-width: none; }
