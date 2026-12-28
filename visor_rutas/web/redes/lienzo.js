@@ -417,6 +417,23 @@
     return [a.x, a.y, a.x, my, b.x, my, b.x, b.y];
   }
 
+  /** The line of a cable: along its KMZ trace (the street) when it is linked, the schema is true to scale and its two boxes are still where the mufas are on
+   *  the map (a box dragged elsewhere, or the compact layout, would bend the street out of shape); otherwise straight or at right angles. */
+  function lineaDe(c, a, b) {
+    const t = c.trazo_kmz, o = st.distribucion === "real" && t && t.length > 1 ? origen() : null;
+    const enSuSitio = (id, punta) => {
+      const q = puntoReal(st.elementos.get(id) || {});
+      if (!q) return false;
+      const r = posicionAEscala(q, o);
+      return Math.hypot(r.x - punta.x, r.y - punta.y) < 2;
+    };
+    if (!o || !enSuSitio(c.origen_id, centro(c.origen_id)) || !enSuSitio(c.destino_id, centro(c.destino_id))) return puntosCable(a, b);
+    const medio = t.slice(1, -1).map((p) => posicionAEscala({ lat: p[0], lon: p[1] }, o));
+    const q = puntoReal(st.elementos.get(c.origen_id)), cerca = (p) => Math.hypot(p[0] - q.lat, p[1] - q.lon);
+    if (cerca(t[0]) > cerca(t[t.length - 1])) medio.reverse();                // the trace may run from the far end
+    return [a, ...medio, b].flatMap((p) => [p.x, p.y]);
+  }
+
   // ------------------------------------------------------------------ several boxes at once, and undo / redo
   /** The boxes that are chosen (one or several). */
   const elegidas = () => (st.multi.size ? [...st.multi] : st.seleccion && st.seleccion.tipo === "caja" ? [st.seleccion.id] : []);
@@ -691,7 +708,7 @@
     const [a, b] = extremosCable(c);
     const color = Redes.colorCable(c, st.gemelos && st.gemelos.get(c.id) ? st.gemelos.get(c.id).indice : 0);
     const g = new Konva.Group({ name: "cable" });
-    const linea = new Konva.Line({ points: puntosCable(a, b), lineJoin: "round", stroke: color, strokeWidth: Math.max(2, Math.min(7, Math.round((c.hilos || 12) / 24) + 2)), lineCap: "round", hitStrokeWidth: 14, name: "trazo" });
+    const linea = new Konva.Line({ points: lineaDe(c, a, b), lineJoin: "round", stroke: color, strokeWidth: Math.max(2, Math.min(7, Math.round((c.hilos || 12) / 24) + 2)), lineCap: "round", hitStrokeWidth: 14, name: "trazo" });
     const rotulo = new Konva.Label({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, listening: false });
     rotulo.add(new Konva.Tag({ fill: Redes.paleta().tarjeta, stroke: color, cornerRadius: 4, pointerDirection: "none" }));
     rotulo.add(new Konva.Text({ text: `${c.hilos ? c.hilos + " h" : "? h"}${c.conectados ? ` · ${c.conectados}↔` : ""}`, fontSize: 11, padding: 3, fill: Redes.paleta().texto }));
@@ -710,7 +727,7 @@
     st.lineas.forEach((l) => {
       if (l.c.origen_id !== id && l.c.destino_id !== id) return;
       const [a, b] = extremosCable(l.c);
-      l.linea.points(puntosCable(a, b));
+      l.linea.points(lineaDe(l.c, a, b));
       const luz = st.luces.find((x) => x.id === l.c.id); if (luz) luz.forma.points(l.linea.points());
       l.rotulo.position({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     });

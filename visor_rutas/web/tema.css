@@ -438,6 +438,17 @@ body.tema-oscuro .rb-etiqueta { color: var(--texto-tenue); }
 body.tema-oscuro .rb-botones .rb-btn { background: transparent; border-color: transparent; color: #dbe6ff; box-shadow: none; }
 body.tema-oscuro .rb-botones .rb-btn:hover:not(:disabled) { background: rgba(160, 190, 255, .12); border-color: var(--borde-fuerte); color: #fff; }
 body.tema-oscuro .rb-botones .rb-btn.activo, body.tema-oscuro #lz-conectar.activo { background: rgba(25, 181, 255, .16); border-color: rgba(25, 181, 255, .55); color: #fff; }
+/* ubicar corte: pestañas, avisos y fuente de cada tramo en el tema oscuro */
+body.tema-oscuro .uc-pestana { border-color: #2b4685; color: #cfe0ff; }
+body.tema-oscuro .uc-pestana.activa { background: #2f80ff; color: #fff; }
+body.tema-oscuro .uc-avisos { color: #f2d98b; }
+body.tema-oscuro .uc-fuente { background: #163a7a; color: #cfe0ff; }
+body.tema-oscuro .uc-fuente.uc-a_mano, body.tema-oscuro .uc-fuente.uc-recta { background: rgba(242, 217, 139, .16); color: #f2d98b; }
+body.tema-oscuro .uc-captura img { border-color: #2b4685; }
+body.tema-oscuro .ek-fila { border-color: #2b4685; }
+body.tema-oscuro .ek-chip { background: rgba(242, 217, 139, .16); color: #f2d98b; }
+body.tema-oscuro .ek-chip.ek-sin_trazo { background: rgba(255, 120, 120, .16); color: #ffb3b3; }
+body.tema-oscuro .ek-mapa { border-color: #2b4685; }
 /* </tema-oscuro> */
 
 /* ================================================================ vistas de trabajo (Presupuestos, Proyectos, Tickets, Usuarios…) y ventanas

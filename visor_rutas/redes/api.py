@@ -16,7 +16,7 @@ import psycopg
 
 from visor_rutas import diagramas_visio
 from visor_rutas.redes import (coordenadas_clientes_lugares, lugares_a_red, actualizar_red,actualizar_visio, incorporar_kmz, bandejas, campo, db, diagrama, lienzo, lugares, lugares_presupuesto, importar_kmz, kmz_cambios, kmz_estilos, lugares_kmz, masivas_red, lugares_red, migracion_tablero, migrar, mufa, mufas_existentes, vincular_visio, pendientes, planificacion, problemas,
-                               proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, nodo, rack, splitters, trazado, usuarios, verificar)
+                               proyectos, red, respaldo, ruta_hilos, continuidad, acometidas, enlace_kmz, nodo, ubicar_corte, rack, splitters, trazado, usuarios, verificar)
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +99,10 @@ METODOS: dict[str, Callable[..., dict[str, Any]]] = {
     "exportar_correcciones": migracion_tablero.exportar_correcciones,
     # fase 5: trazado de hilo
     "trazar_hilo": trazado.trazar,
+    "enlazar_kmz": enlace_kmz.enlazar,                         # ubicar corte: each cable with its trace in the KMZ (administrators)
+    "estado_enlace_kmz": enlace_kmz.estado_enlace,
+    "corregir_enlace_kmz": enlace_kmz.corregir_enlace,
+    "ubicar_corte": ubicar_corte.ubicar,                       # the point of a cut from the OTDR trace (replaces «Problemas»)
     "ruta_fusion_cliente": ruta_hilos.ruta_cliente,           # the fusion route of a client according to the diagrams: H1 of the client up to the splitter (or the node)
     # fase 6: diagrama lógico de red
     "diagramas": diagrama.listar,
@@ -226,7 +230,7 @@ SOLO_LECTURA = {"estado", "usuarios", "historial_usuario", "auditoria", "proyect
                 "foto_problema", "historial_problema", "referencias_proyecto", "pendientes", "historial_pendiente", "respaldos", "lugares", "lugar", "adjunto_lugar", "compartidos_lugares",
                 "exportar_lugares_kmz", "cambios_kmz", "importaciones_kmz", "importacion_kmz", "mapa_importacion_kmz", "capa_importados_kmz", "estilos_kmz", "estado_actualizar_red",
                 "visio_estado", "visio_progreso", "comparar_red_presupuesto", "splitters_de_diagrama", "campo_puntos", "campo_jornadas", "campo_ubicaciones", "campo_foto", "campo_trazos",
-                "lienzo_zonas", "lienzo", "mufas_kmz_zona", "resumen_ruta_presupuesto"}
+                "lienzo_zonas", "lienzo", "mufas_kmz_zona", "resumen_ruta_presupuesto", "estado_enlace_kmz"}
 CON_LIMITE = {"geocodificar"}
 
 

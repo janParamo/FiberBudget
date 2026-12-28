@@ -196,8 +196,11 @@ def lienzo(con: Any, actor: dict[str, Any], *, proyecto_id: int, lienzo_id: int 
         "AND c.destino_id IN (SELECT id FROM redes.elementos WHERE proyecto_id = %s AND tipo = ANY(%s)) ORDER BY c.id",
         (p["id"], p["id"], list(TIPOS), p["id"], list(TIPOS))).fetchall()]
     luz = energia.luz_de_cables(con, [c["id"] for c in cables])                       # does the light of the node reach the cable (None: not known)
+    from visor_rutas.redes import enlace_kmz                                          # local: enlace_kmz imports this module
+    trazos = enlace_kmz.trazos_de(con, [c["id"] for c in cables])                     # linked cables are drawn along their KMZ trace
     for c in cables:
         c["luz"] = luz.get(c["id"])
+        c["trazo_kmz"] = (trazos.get(c["id"]) or {}).get("puntos")
     return {"proyecto": {**p, "puede_editar": editar}, "lienzo": lz, "lienzos": lienzos, "elementos": elementos, "colocados": colocados, "cables": cables}
 
 

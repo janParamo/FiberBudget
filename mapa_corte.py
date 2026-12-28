@@ -1,0 +1,107 @@
+"""Captura del posible corte de fibra (ubicar corte), como la que se manda a las cuadrillas.
+
+Imagen satelital (las teselas Esri de mapa_ruta.py), sin leyenda ni títulos: el recorrido de la fibra en azul, los postes del KMZ como puntos blancos, un cuadro amarillo
+con cuatro rayitas (una mira) alrededor del posible corte y la coordenada escrita en amarillo al lado. Unos 300 m de ancho alrededor del punto (zoom 19); con dos cuadros
+separados, lo justo para ver los dos. Si las teselas no bajan devuelve None: el resultado se muestra igual, sin imagen.
+"""
+import io
+import logging
+import math
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+import mapa_ruta
+from mapa_ruta import SIZE, TILE_SIZE, _lat_to_y, _lon_to_x
+
+log = logging.getLogger(__name__)
+
+AZUL = (26, 26, 255)               # the fibre, as the line of the example sent to the crews
+AMARILLO = (255, 212, 0)           # the box and the coordinate
+HALO = (0, 0, 0)
+ANCHO_RECORRIDO = 5
+ANCHO_CUADRO = 5
+RADIO_POSTE = 6
+LETRA = 30
+MAX_ZOOM = 19
+MARGEN_PX = 90                     # the boxes and their text stay this far inside the picture
+LatLon = tuple[float, float]
+
+
+def ancho_m(zoom: int, lat: float) -> float:
+    """Metres shown across the picture at `zoom` (Web Mercator)."""
+    return SIZE[0] * 156543.03392 * math.cos(math.radians(lat)) / (2 ** zoom)
+
+
+def _m_por_px(zoom: int, lat: float) -> float:
+    return ancho_m(zoom, lat) / SIZE[0]
+
+
+def encuadre(cuadros: list[dict[str, Any]]) -> tuple[int, tuple[float, float]]:
+    """(zoom, (x, y) of the centre in tile units): the highest zoom (≤ 19) where every box fits with a margin; centred on the boxes."""
+    lats = [c["centro"][0] for c in cuadros]
+    lons = [c["centro"][1] for c in cuadros]
+    medio = ((min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2)
+    lado = max(float(c["lado_m"]) for c in cuadros)
+    for zoom in range(MAX_ZOOM, 0, -1):
+        xs = [_lon_to_x(lon, zoom) * TILE_SIZE for lon in lons]
+        ys = [_lat_to_y(lat, zoom) * TILE_SIZE for lat in lats]
+        borde = lado / _m_por_px(zoom, medio[0]) + 2 * MARGEN_PX
+        if max(xs) - min(xs) + borde <= SIZE[0] and max(ys) - min(ys) + borde <= SIZE[1]:
+            break
+    return zoom, (_lon_to_x(medio[1], zoom), _lat_to_y(medio[0], zoom))
+
+
+def a_pixel(p: LatLon, zoom: int, xc: float, yc: float) -> tuple[float, float]:
+    return ((_lon_to_x(p[1], zoom) - xc) * TILE_SIZE + SIZE[0] / 2, (_lat_to_y(p[0], zoom) - yc) * TILE_SIZE + SIZE[1] / 2)
+
+
+def _mira(draw: ImageDraw.ImageDraw, x: float, y: float, medio: float) -> None:
+    """The yellow box with a short line out of the middle of each side, like the example."""
+    draw.rectangle((x - medio, y - medio, x + medio, y + medio), outline=AMARILLO, width=ANCHO_CUADRO)
+    raya = max(18.0, medio * 0.9)
+    for (ax, ay), (bx, by) in (((x, y - medio), (x, y - medio - raya)), ((x, y + medio), (x, y + medio + raya)),
+                               ((x - medio, y), (x - medio - raya, y)), ((x + medio, y), (x + medio + raya, y))):
+        draw.line((ax, ay, bx, by), fill=AMARILLO, width=ANCHO_CUADRO)
+
+
+def generar(recorrido: list[LatLon], cuadros: list[dict[str, Any]], postes: list[LatLon], *, imagery_url: str | None = None,
+            timeout_s: float = 10) -> bytes | None:
+    """PNG of the cut (bytes), or None when the satellite tiles cannot be downloaded (logged)."""
+    if not cuadros:
+        return None
+    url = imagery_url or mapa_ruta.IMAGERY_URL
+    try:
+        zoom, (xc, yc) = encuadre(cuadros)
+        lat0 = cuadros[0]["centro"][0]
+        lon0 = (cuadros[0]["centro"][1])
+        while zoom > mapa_ruta.ALWAYS_AVAILABLE_ZOOM and not mapa_ruta._has_imagery(url, zoom, lat0, lon0, timeout_s):
+            zoom -= 1
+            medio = ((min(c["centro"][0] for c in cuadros) + max(c["centro"][0] for c in cuadros)) / 2,
+                     (min(c["centro"][1] for c in cuadros) + max(c["centro"][1] for c in cuadros)) / 2)
+            xc, yc = _lon_to_x(medio[1], zoom), _lat_to_y(medio[0], zoom)
+        lienzo = Image.new("RGBA", SIZE, (40, 40, 40, 255))
+        teselas = mapa_ruta._tiles(url, zoom, xc, yc, timeout_s)
+        if teselas.getbbox() is None:                                  # nothing came down: no picture rather than a grey square
+            return None
+        lienzo.alpha_composite(teselas)
+        draw = ImageDraw.Draw(lienzo)
+        if len(recorrido) >= 2:
+            draw.line([a_pixel(p, zoom, xc, yc) for p in recorrido], fill=AZUL, width=ANCHO_RECORRIDO, joint="curve")
+        for p in postes:
+            x, y = a_pixel(p, zoom, xc, yc)
+            if -RADIO_POSTE <= x <= SIZE[0] + RADIO_POSTE and -RADIO_POSTE <= y <= SIZE[1] + RADIO_POSTE:
+                draw.ellipse((x - RADIO_POSTE, y - RADIO_POSTE, x + RADIO_POSTE, y + RADIO_POSTE), fill=(255, 255, 255), outline=(0, 0, 0), width=1)
+        for c in cuadros:
+            x, y = a_pixel(c["centro"], zoom, xc, yc)
+            medio = max(12.0, float(c["lado_m"]) / _m_por_px(zoom, c["centro"][0]) / 2)
+            _mira(draw, x, y, medio)
+            lado = "right" if x + medio + 40 + LETRA * 9 < SIZE[0] else "left"
+            tx = x + medio + 40 if lado == "right" else x - medio - 40
+            mapa_ruta._label(draw, SIZE[0], tx, y - medio - LETRA, str(c["texto"]), AMARILLO, HALO, LETRA, lado)
+        salida = io.BytesIO()
+        lienzo.convert("RGB").save(salida, "PNG")
+        return salida.getvalue()
+    except Exception as exc:                                           # noqa: BLE001 - a result without picture is still useful
+        log.warning("Captura del corte: no se pudo dibujar (%s)", type(exc).__name__)
+        return None
