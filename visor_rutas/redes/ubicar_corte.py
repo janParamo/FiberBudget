@@ -363,7 +363,7 @@ def _linea_del_codigo(kmz: Any, codigo: str, cerca: LatLon, id_servicio: str | N
     """The client line of the KMZ of `codigo` nearest to its mufa, oriented from the house (the end farther from the mufa).
     With `id_servicio`, a line whose description carries that ID wins (a client with several sites has several drops)."""
     filas = kmz.execute("SELECT id, nombre, descripcion, ST_AsGeoJSON(geom, 7) AS geo FROM red_lineas WHERE geom IS NOT NULL AND upper(nombre) ~ %s",
-                        (f"^\\s*{re.escape(codigo)}\\b",)).fetchall()
+                        (f"^\\s*{re.escape(codigo)}([^0-9]|$)",)).fetchall()   # «\b» is not a word boundary in PostgreSQL
     mejor = None
     for f in filas:
         m = CODIGO.match(f["nombre"] or "")
