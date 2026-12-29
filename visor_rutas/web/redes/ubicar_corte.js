@@ -296,6 +296,22 @@
     return r;
   }
 
+  // the levels of a live outage: confirmed by a Kayako cut ticket (magenta), probable cut (red: 2+ down together on one point), not confirmed (orange)
+  const NIVELES = {
+    confirmado: { color: "#ff2bd6", luz: "uc-luz-confirmado", pin: " uc-pin-confirmado", texto: "corte confirmado", chip: "Corte confirmado", caja: "uc-sospechoso-confirmado" },
+    rojo: { color: "#ff3b3b", luz: "uc-luz-sin", pin: "", texto: "corte probable", chip: "Corte probable", caja: "" },
+    naranja: { color: "#ff9f1a", luz: "uc-luz-naranja", pin: " uc-pin-naranja", texto: "caído, sin confirmar", chip: "Sin confirmar", caja: "uc-sospechoso-naranja" },
+  };
+
+  function textoTickets(tickets, separador) {
+    return (tickets || []).length ? `${separador || " · "}Ticket ${tickets.map((t) => esc(t.ticket)).join(", ")}` : "";
+  }
+
+  function htmlTickets(tickets) {
+    return (tickets || []).map((t) => `<div class="uc-ticket"><button type="button" class="btn-sec" data-uc-ticket="${esc(t.ticket)}">Abrir ticket</button>`
+      + ` <b>${esc(t.ticket)}</b> ${esc(t.asunto || "")} <span class="nota">· ${esc(t.carpeta || "")} · ${esc(t.estado || "")} · por ${esc(t.por || "")}</span></div>`).join("");
+  }
+
   function pintarVivoMapa(r) {
     const mapa = window.visor && window.visor.mapa;
     if (!mapa) return;
@@ -303,20 +319,20 @@
     if (!mapa.getPane("ucVivo")) mapa.createPane("ucVivo").style.zIndex = 570;
     const capa = L.layerGroup().addTo(mapa);
     (r.clientes || []).forEach((c) => {
-      const rojo = c.nivel === "rojo";
+      const n = NIVELES[c.nivel] || NIVELES.naranja;
       ((c.ruta_mapa || {}).sin_servicio || []).forEach((p) => {
-        const brillo = L.polyline(p, { pane: "ucVivo", color: rojo ? "#ff3b3b" : "#ff9f1a", weight: 12, opacity: 1, interactive: false,
-          className: `uc-luz ${rojo ? "uc-luz-sin" : "uc-luz-naranja"}` });
+        const brillo = L.polyline(p, { pane: "ucVivo", color: n.color, weight: 12, opacity: 1, interactive: false, className: `uc-luz ${n.luz}` });
         brillo.addTo(capa);
-        L.polyline(p, { pane: "ucVivo", color: rojo ? "#ff3b3b" : "#ff9f1a", weight: 4, opacity: 0.95 })
-          .bindTooltip(`${esc(c.codigo)}: ${rojo ? "corte probable" : "caído, sin confirmar"}`, { sticky: true }).addTo(capa);
+        L.polyline(p, { pane: "ucVivo", color: n.color, weight: 4, opacity: 0.95 })
+          .bindTooltip(`${esc(c.codigo)}: ${n.texto}${textoTickets(c.tickets)}`, { sticky: true }).addTo(capa);
       });
       if (c.casa) {
-        L.marker(c.casa, { pane: "ucVivo", icon: L.divIcon({ className: `uc-pin-caido${rojo ? "" : " uc-pin-naranja"}`, html: "<i></i>", iconSize: [22, 22], iconAnchor: [11, 22] }) })
-          .bindTooltip(`<b>${esc(c.codigo)}</b> ${esc(c.nombre || "")}<br>Caído desde ${esc(horaCorta(c.desde))}`, { direction: "top", offset: [0, -20] }).addTo(capa);
+        L.marker(c.casa, { pane: "ucVivo", icon: L.divIcon({ className: `uc-pin-caido${n.pin}`, html: "<i></i>", iconSize: [22, 22], iconAnchor: [11, 22] }) })
+          .bindTooltip(`<b>${esc(c.codigo)}</b> ${esc(c.nombre || "")}<br>Caído desde ${esc(horaCorta(c.desde))}${textoTickets(c.tickets, "<br>")}`,
+            { direction: "top", offset: [0, -20] }).addTo(capa);
       }
     });
-    (r.sospechosos || []).filter((s) => s.nivel === "rojo").forEach((s) => {
+    (r.sospechosos || []).filter((s) => s.nivel === "rojo" || s.nivel === "confirmado").forEach((s) => {
       L.marker([s.lat, s.lon], { pane: "ucVivo", icon: L.divIcon({ className: "uc-marca-sospecha", html: "<i></i>", iconSize: [34, 34] }) })
         .bindTooltip(`${esc(s.texto)} · ${s.clientes.length} caídos`, { permanent: true, direction: "right", offset: [18, 0], className: "uc-etiqueta-sospecha" })
         .addTo(capa);
@@ -380,6 +396,7 @@
   function pintarContador(mapa, r) {
     const n = (r.clientes || []).length + (r.no_ubicados || []).length;
     const rojos = (r.sospechosos || []).filter((s) => s.nivel === "rojo").length;
+    const confirmados = (r.sospechosos || []).filter((s) => s.nivel === "confirmado").length;
     if (!vivo.contador) {
       const Contador = L.Control.extend({
         options: { position: "topright" },
@@ -395,7 +412,8 @@
     }
     const boton = vivo.contador.getContainer();
     const sinDatos = r.error ? ` · sin datos de Zabbix desde ${horaCorta(r.ultima_consulta_ok) || "el inicio"}` : "";
-    boton.textContent = `${n} caídos · ${rojos} corte probable${sinDatos}`;
+    boton.textContent = `${n} caídos · ${rojos} corte probable${confirmados ? ` · ${confirmados} confirmado${confirmados === 1 ? "" : "s"}` : ""}${sinDatos}`;
+    boton.classList.toggle("confirmado", confirmados > 0);
     boton.classList.toggle("hay", n > 0);
     boton.classList.toggle("con-error", !!r.error);
     boton.hidden = !n && !r.error;
@@ -409,21 +427,25 @@
     } else {
       $("uc-vivo-estado").textContent = `${(r.clientes || []).length} clientes caídos ubicados${r.ultima_consulta_ok ? ` · última consulta ${horaCorta(r.ultima_consulta_ok)}` : ""}`
         + (r.antiguos ? ` · ${r.antiguos} caídos desde hace más de ${r.max_dias} días no se muestran (ZABBIX_MAX_DIAS)` : "")
-        + (r.error ? ` · ${r.error}` : "");
+        + (r.error ? ` · ${r.error}` : "")
+        + (r.tickets_error ? ` · ${r.tickets_error} (se usan los tickets leídos ${horaCorta(r.tickets_en) || "antes"})` : "");
     }
     const porCodigo = {};
     (r.clientes || []).forEach((c) => { (porCodigo[c.codigo] = porCodigo[c.codigo] || []).push(c); });
-    $("uc-vivo-sospechosos").innerHTML = (r.sospechosos || []).map((s) => `<div class="uc-sospechoso ${s.nivel === "rojo" ? "" : "uc-sospechoso-naranja"}">`
+    $("uc-vivo-sospechosos").innerHTML = (r.sospechosos || []).map((s) => `<div class="uc-sospechoso ${(NIVELES[s.nivel] || NIVELES.naranja).caja}">`
       + `<div class="uc-sospechoso-cab"><b>${esc(s.mufa)}</b>${s.splitter ? ` · ${esc(s.splitter)}` : s.cable ? ` · ${esc(s.cable)}` : ""}`
-      + ` <span class="uc-chip">${s.nivel === "rojo" ? "Corte probable" : "Sin confirmar"}</span></div>`
+      + ` <span class="uc-chip">${(NIVELES[s.nivel] || NIVELES.naranja).chip}</span></div>` + htmlTickets(s.tickets)
       + `<div class="uc-coord"><span class="nota">Mandar la cuadrilla a</span><b>${esc(s.coordenada)}</b></div>`
       + `<ul class="uc-sospechoso-clientes">${s.clientes.map((codigo) => (porCodigo[codigo] || [{ codigo }]).map((x) =>
         `<li><b>${esc(codigo)}</b> ${esc(x.nombre || "")}${x.desde ? ` · desde ${esc(horaCorta(x.desde))}` : ""}${x.lugar ? ` · <span class="nota">${esc(x.lugar)}</span>` : ""}</li>`).join("")).join("")}</ul></div>`).join("")
       || `<p class="nota">No hay clientes caídos.</p>`;
     const fuera = r.no_ubicados || [];
     $("uc-vivo-fuera").innerHTML = fuera.length ? `<b>No ubicados (${fuera.length})</b><ul>${fuera.map((n) =>
-      `<li><b>${esc(n.codigo || "")}</b> ${esc(n.host || n.nombre || "")}: ${esc(n.motivo)}</li>`).join("")}</ul>` : "";
+      `<li><b>${esc(n.codigo || "")}</b> ${esc(n.host || n.nombre || "")}: ${esc(n.motivo)}${htmlTickets(n.tickets)}</li>`).join("")}</ul>` : "";
     $("uc-vivo-fuera").hidden = !fuera.length;
+    document.querySelectorAll("#uc-panel-vivo [data-uc-ticket]").forEach((b) => {
+      b.onclick = () => { if (window.Tickets && window.Tickets.abrir) window.Tickets.abrir(b.dataset.ucTicket); };
+    });
     $("uc-vivo-mapa").disabled = !(r.clientes || []).length;
   }
 

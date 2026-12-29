@@ -202,6 +202,7 @@ def test_the_thread_asks_runs_the_cycle_and_stops(zona, monkeypatch):
     con, admin, p, ids = zona
     con.execute("DELETE FROM redes.caidas_vivo")
     monkeypatch.setattr(zabbix.lienzo, "conexion_kmz", lambda: VACIO)
+    monkeypatch.setattr(zabbix.kayako, "configurada", lambda: False)             # never a real Kayako from the tests
     preguntas = []
 
     def consultar(url, token, trigger):
@@ -230,3 +231,66 @@ def test_a_failed_question_is_kept_as_the_error_without_the_token(zona):
     zabbix.una_vez({"url": "u", "token": TOKEN, "trigger": "t"}, lambda f: f(con), consultar=consultar)
     error = zabbix.caidas_en_vivo(con, admin)["error"]
     assert error.startswith("Zabbix no responde") and TOKEN not in error
+
+
+# --------------------------------------------------------------------------- Kayako confirms the cuts (Comunicaciones «Corte de Fibra», Incidencias Masivas)
+def _ticket(numero, codigos=(), ids=(), coordenadas=()):
+    return {"kayako_id": 1, "ticket": numero, "asunto": f"Corte {numero}", "estado": "Abierto", "carpeta": "Cortes de fibra", "creado": None,
+            "codigos": list(codigos), "ids": list(ids), "coordenadas": [list(c) for c in coordenadas]}
+
+
+def test_a_ticket_confirms_by_code_id_or_nearby_coordinate():
+    r = {"sospechosos": [{"nivel": "naranja", "lat": 12.0, "lon": -86.0, "clientes": ["C10001"]},
+                         {"nivel": "naranja", "lat": 12.5, "lon": -86.5, "clientes": ["C10004"]},
+                         {"nivel": "rojo", "lat": 13.0, "lon": -87.0, "clientes": ["C10002", "C10003"]},
+                         {"nivel": "naranja", "lat": 11.0, "lon": -85.0, "clientes": ["C10005"]}],
+         "clientes": [{"codigo": "C10001", "id_servicio": None, "casa": [12.001, -86.0], "sospecha": 0, "nivel": "naranja"},
+                      {"codigo": "C10004", "id_servicio": "ID250970", "casa": [12.5, -86.5], "sospecha": 1, "nivel": "naranja"},
+                      {"codigo": "C10002", "id_servicio": None, "casa": [13.0, -87.0], "sospecha": 2, "nivel": "rojo"},
+                      {"codigo": "C10003", "id_servicio": None, "casa": [13.0, -87.0], "sospecha": 2, "nivel": "rojo"},
+                      {"codigo": "C10005", "id_servicio": None, "casa": [11.0, -85.0], "sospecha": 3, "nivel": "naranja"}],
+         "no_ubicados": [{"codigo": "C99998", "casa": None}]}
+    tickets = [_ticket("AAA-1", codigos=["C10001", "C99998"]), _ticket("BBB-2", ids=["ID250970"]), _ticket("CCC-3", coordenadas=[(13.001, -87.001)]),
+               _ticket("DDD-4", coordenadas=[(11.01, -85.0)])]                     # ~1.1 km away: not near
+    c = zabbix.confirmar(r, tickets)
+    por = {x["codigo"]: x for x in c["clientes"]}
+    assert por["C10001"]["nivel"] == "confirmado" and por["C10001"]["tickets"][0]["ticket"] == "AAA-1" and por["C10001"]["tickets"][0]["por"] == "código"
+    assert por["C10004"]["nivel"] == "confirmado" and por["C10004"]["tickets"][0]["por"] == "ID"
+    assert por["C10002"]["nivel"] == "confirmado" and por["C10002"]["tickets"][0]["por"] == "cercanía"
+    assert por["C10005"]["nivel"] == "naranja" and not por["C10005"].get("tickets")
+    assert [s["nivel"] for s in c["sospechosos"]] == ["confirmado", "confirmado", "confirmado", "naranja"]
+    assert [t["ticket"] for t in c["sospechosos"][2]["tickets"]] == ["CCC-3"]
+    assert c["no_ubicados"][0]["tickets"][0]["ticket"] == "AAA-1"
+    assert r["clientes"][0]["nivel"] == "naranja"                                  # the stored snapshot is not changed
+    assert zabbix.confirmar(r, [])["clientes"][0]["nivel"] == "naranja"
+
+
+def test_the_live_view_applies_the_last_tickets_read(zona):
+    con, admin, p, ids = zona
+    con.execute("DELETE FROM redes.caidas_vivo")
+    zabbix.ciclo(con, SISTEMA, [{"hostid": "104", "nombre": "C10004 Cuatro", "desde": "2026-12-29T10:00:00+00:00"}], kmz=VACIO)
+    assert zabbix.caidas_en_vivo(con, admin)["clientes"][0]["nivel"] == "naranja"
+    zabbix.guardar_tickets(con, [_ticket("FTD-207-93940", codigos=["C10004"])])
+    vivo = zabbix.caidas_en_vivo(con, admin)
+    assert vivo["clientes"][0]["nivel"] == "confirmado" and vivo["sospechosos"][0]["nivel"] == "confirmado" and vivo["tickets_en"] and vivo["tickets_error"] is None
+    zabbix.marcar_error_tickets(con, "Kayako no responde")
+    vivo = zabbix.caidas_en_vivo(con, admin)                                       # Kayako failed: the last tickets read stay
+    assert vivo["clientes"][0]["nivel"] == "confirmado" and vivo["tickets_error"] == "Kayako no responde"
+
+
+def test_tickets_are_read_only_with_kayako_configured_and_a_failure_is_kept(zona, monkeypatch):
+    con, admin, p, ids = zona
+    con.execute("DELETE FROM redes.caidas_vivo")
+    leidas = []
+    monkeypatch.setattr(zabbix.kayako, "configurada", lambda: False)
+    zabbix.tickets_una_vez(lambda f: f(con), leer=lambda: leidas.append(1) or [])
+    assert leidas == []                                                            # no Kayako in the .env: nothing is read
+    monkeypatch.setattr(zabbix.kayako, "configurada", lambda: True)
+    zabbix.tickets_una_vez(lambda f: f(con), leer=lambda: [_ticket("X-1", codigos=["C1"])])
+    assert con.execute("SELECT jsonb_array_length(tickets) AS n FROM redes.caidas_vivo WHERE id = 1").fetchone()["n"] == 1
+
+    def falla():
+        raise RuntimeError("OperationalError: (2003, Can't connect)")
+    zabbix.tickets_una_vez(lambda f: f(con), leer=falla)
+    fila = con.execute("SELECT jsonb_array_length(tickets) AS n, tickets_error FROM redes.caidas_vivo WHERE id = 1").fetchone()
+    assert fila["n"] == 1 and "Kayako" in fila["tickets_error"]

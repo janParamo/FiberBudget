@@ -522,5 +522,11 @@
     cargarEstados();
     const c = actual();
     if (!c.cargado || Date.now() - c.cargado > 30000) recargar(); else pintar();
-  }, elegirCarpeta, _st: st };
+  }, elegirCarpeta, _st: st,
+  // opens a ticket by its number in this view (from «Ubicar corte → En vivo»: the Kayako ticket that confirms a cut)
+  abrir: (numero) => {
+    if (window.visor && window.visor.mostrarVista) window.visor.mostrarVista("tickets");
+    if ($("tk-buscar")) $("tk-buscar").value = String(numero || "");
+    buscar(numero);
+  } };
 })();

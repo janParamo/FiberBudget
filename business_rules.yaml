@@ -350,6 +350,10 @@ kayako:
   carpetas:
     incidencias_masivas: {titulo: "Incidencias masivas", departamento: "Incidencias Masivas", excluir_estados: ["Cerrado"]}
     instalaciones: {titulo: "Instalaciones", departamento: "Instalaciones", estados: ["Abierto", "Agendado", "Planificación", "En Progreso", "En Espera del Cliente"]}
+    # con `tipo` solo se leen los tickets de ese tipo del departamento (el visor no alcanza nada más de Comunicaciones)
+    cortes_fibra: {titulo: "Cortes de fibra", departamento: "Comunicaciones", tipo: "Fibra Óptica - Corte de Fibra", excluir_estados: ["Cerrado"]}
+  # Las carpetas cuyos tickets no cerrados confirman los cortes de las caídas en vivo de Zabbix (por código, ID o coordenada del cliente caído).
+  confirman_cortes: ["cortes_fibra", "incidencias_masivas"]
 
 # Coordenadas masivas del visor (visor_rutas/masivas.py): un presupuesto aproximado por cada coordenada, en segundo plano.
 #   google_por_minuto: rutas de Google (Directions) que se piden por minuto; el lote espera si las alcanza

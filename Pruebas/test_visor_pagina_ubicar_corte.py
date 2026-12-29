@@ -236,14 +236,14 @@ VIVO = {"ok": True, "activo": True, "actualizado_en": "2026-12-29T10:02:00+00:00
         "resumen": "3 de 4 ubicados", "antiguos": 2, "max_dias": 7,
         "sospechosos": [{"tipo": "splitter", "nivel": "rojo", "mufa": "MF A", "lat": 12.101, "lon": -86.298, "coordenada": "12.10100, -86.29800",
                          "splitter": "SPL A", "cable": None, "clientes": ["C10001", "C10002"], "texto": "MF A · SPL A"},
-                        {"tipo": "splitter", "nivel": "naranja", "mufa": "MF Otra", "lat": 12.1, "lon": -86.301, "coordenada": "12.10000, -86.30100",
-                         "splitter": "SPL Q", "cable": None, "clientes": ["C10004"], "texto": "MF Otra · SPL Q"}],
+                        {"tipo": "splitter", "nivel": "confirmado", "mufa": "MF Otra", "lat": 12.1, "lon": -86.301, "coordenada": "12.10000, -86.30100",
+                         "splitter": "SPL Q", "cable": None, "clientes": ["C10004"], "texto": "MF Otra · SPL Q", "tickets": [{"ticket": "FTD-207-93940", "asunto": "C10004 Cuatro - Caida de servicio", "carpeta": "Cortes de fibra", "estado": "Abierto", "por": "código"}]}],
         "clientes": [{"codigo": "C10001", "nombre": "Uno", "host": "C10001 Uno", "desde": "2026-12-29T10:00:00+00:00", "lugar": "MF A · SPL A salida 1",
                       "casa": [12.1012, -86.2978], "sospecha": 0, "nivel": "rojo", "ruta_mapa": {"sin_servicio": [[[12.1012, -86.2978], [12.101, -86.298]]], "con_servicio": []}},
                      {"codigo": "C10002", "nombre": "Dos", "host": "C10002 Dos", "desde": "2026-12-29T10:01:00+00:00", "lugar": "MF A · SPL A salida 2",
                       "casa": [12.1008, -86.2978], "sospecha": 0, "nivel": "rojo", "ruta_mapa": {"sin_servicio": [[[12.1008, -86.2978], [12.101, -86.298]]], "con_servicio": []}},
                      {"codigo": "C10004", "nombre": "Cuatro", "host": "C10004 Cuatro", "desde": "2026-12-29T09:00:00+00:00", "lugar": "MF Otra · SPL Q salida 1",
-                      "casa": [12.1003, -86.3013], "sospecha": 1, "nivel": "naranja", "ruta_mapa": {"sin_servicio": [[[12.1003, -86.3013], [12.1, -86.301]]], "con_servicio": []}}],
+                      "casa": [12.1003, -86.3013], "sospecha": 1, "nivel": "confirmado", "tickets": [{"ticket": "FTD-207-93940", "asunto": "C10004 Cuatro - Caida de servicio", "carpeta": "Cortes de fibra", "estado": "Abierto", "por": "código"}], "ruta_mapa": {"sin_servicio": [[[12.1003, -86.3013], [12.1, -86.301]]], "con_servicio": []}}],
         "no_ubicados": [{"codigo": "C99999", "nombre": "Nadie", "host": "C99999 Nadie", "motivo": "no está en el esquema de ninguna zona que usted vea"},
                         {"codigo": "C99998", "nombre": "Sin zona", "host": "C99998 Sin zona", "desde": "2026-12-29T09:30:00+00:00",
                          "motivo": "no está en el esquema de ninguna zona que usted vea", "casa": [12.105, -86.29]}]}
@@ -258,11 +258,13 @@ def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
             await p.evaluar("window.__respuestas.caidas_en_vivo = () => (%s); window.UbicarCorte.vivo(); true" % json.dumps(VIVO))
             await p.esperar("document.querySelectorAll('.uc-pin-caido').length === 3", 10)
             assert await p.evaluar("document.getElementById('vista-problemas').hidden")                    # no tab was opened
-            assert await p.evaluar("document.querySelectorAll('.uc-marca-sospecha').length") == 1             # only where 2+ converge
+            assert await p.evaluar("document.querySelectorAll('.uc-marca-sospecha').length") == 2             # where 2+ converge, and where a ticket confirms
             assert await p.evaluar("document.querySelectorAll('path.uc-luz-sin').length") == 2
-            assert await p.evaluar("document.querySelectorAll('path.uc-luz-naranja').length") == 1
-            assert await p.evaluar("document.querySelectorAll('.uc-pin-naranja').length") == 1
-            assert (await p.evaluar("document.querySelector('.uc-vivo-contador').textContent")).strip().startswith("5 caídos · 1 corte probable")
+            # Jan: a not closed cut ticket of Kayako that names the down client confirms the cut (magenta), even with a single client
+            assert await p.evaluar("document.querySelectorAll('path.uc-luz-confirmado').length") == 1
+            assert await p.evaluar("document.querySelectorAll('.uc-pin-confirmado').length") == 1
+            assert await p.evaluar("document.querySelectorAll('.uc-pin-naranja').length") == 0
+            assert (await p.evaluar("document.querySelector('.uc-vivo-contador').textContent")).strip().startswith("5 caídos · 1 corte probable · 1 confirmado")
             # Jan: the unplaced with a sure saved house, as a grey pin (no route, no suspect), and they can be hidden; the choice is remembered
             assert await p.evaluar("document.querySelectorAll('.uc-pin-gris').length") == 1
             assert (await p.evaluar("document.querySelector('.uc-vivo-grises').textContent")).strip() == "Ocultar 1 no ubicado"
@@ -278,9 +280,11 @@ def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
             await p.evaluar("document.querySelector('.uc-vivo-contador').click(); true")
             await p.esperar("!document.getElementById('uc-panel-vivo').hidden", 10)
             texto = await p.evaluar("document.getElementById('uc-panel-vivo').textContent")
-            for t in ("MF A", "SPL A", "Corte probable", "12.10100, -86.29800", "C10001", "C10004", "Sin confirmar", "C99999",
+            for t in ("MF A", "SPL A", "Corte probable", "12.10100, -86.29800", "C10001", "C10004", "Corte confirmado", "FTD-207-93940", "Cortes de fibra", "C99999",
                       "2 caídos desde hace más de 7 días no se muestran"):
                 assert t in texto, t
+            await p.evaluar("window.Tickets.abrir = (n) => { window.__abierto = n; }; document.querySelector('[data-uc-ticket]').click(); true")
+            assert await p.evaluar("window.__abierto") == "FTD-207-93940"                       # the button opens the ticket in the Tickets view
             await p.evaluar("window.__respuestas.caidas_en_vivo = () => ({ok: true, activo: true, actualizado_en: '2026-12-29T10:09:00+00:00', "
                             "ultima_consulta_ok: '2026-12-29T10:09:00+00:00', error: null, resumen: '', sospechosos: [], clientes: [], no_ubicados: []});"
                             "window.UbicarCorte.vivo(); true")

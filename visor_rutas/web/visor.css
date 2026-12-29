@@ -959,5 +959,14 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .uc-vivo-rojo { color: #ff6b6b; }
 .uc-vivo-naranja { color: #ffb347; }
 .uc-sospechoso-naranja { border-color: rgba(255, 159, 26, .45); border-left-color: #ff9f1a; }
+/* a cut confirmed by a Kayako ticket: magenta, above red and orange */
+.uc-luz-confirmado { animation: uc-latido 1.6s ease-in-out infinite; filter: drop-shadow(0 0 7px #ff2bd6); }
+.uc-pin-confirmado i { background: #ff2bd6; box-shadow: 0 0 12px #ff2bd6; }
+.uc-sospechoso-confirmado { border-color: rgba(255, 43, 214, .5); border-left-color: #ff2bd6; }
+.uc-sospechoso-confirmado .uc-chip { background: rgba(255, 43, 214, .18); color: #ff7ae8; }
+.uc-ticket { margin: 4px 0; font-size: 12px; }
+.uc-ticket .btn-sec { padding: 2px 8px; font-size: 11px; margin-right: 4px; }
+.uc-vivo-contador.confirmado { border-color: #ff2bd6; box-shadow: 0 0 12px rgba(255, 43, 214, .55); }
+@media (prefers-reduced-motion: reduce) { .uc-luz-confirmado { animation: none; } }
 .uc-sospechoso-naranja .uc-chip { background: rgba(255, 159, 26, .15); color: #ffb347; }
 @media (prefers-reduced-motion: reduce) { .uc-luz-naranja { animation: none; } }
