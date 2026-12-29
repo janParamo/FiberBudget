@@ -230,3 +230,45 @@ def test_mass_outage_tab_triangulates_and_shows_the_suspects(con_redes):
             await p.esperar("document.querySelectorAll('.uc-pin-caido, .uc-marca-sospecha').length === 0", 5)
             assert await p.errores() == []
     asyncio.run(caso())
+
+
+VIVO = {"ok": True, "activo": True, "actualizado_en": "2026-12-29T10:02:00+00:00", "ultima_consulta_ok": "2026-12-29T10:03:00+00:00", "error": None,
+        "resumen": "3 de 4 ubicados",
+        "sospechosos": [{"tipo": "splitter", "nivel": "rojo", "mufa": "MF A", "lat": 12.101, "lon": -86.298, "coordenada": "12.10100, -86.29800",
+                         "splitter": "SPL A", "cable": None, "clientes": ["C10001", "C10002"], "texto": "MF A · SPL A"},
+                        {"tipo": "splitter", "nivel": "naranja", "mufa": "MF Otra", "lat": 12.1, "lon": -86.301, "coordenada": "12.10000, -86.30100",
+                         "splitter": "SPL Q", "cable": None, "clientes": ["C10004"], "texto": "MF Otra · SPL Q"}],
+        "clientes": [{"codigo": "C10001", "nombre": "Uno", "host": "C10001 Uno", "desde": "2026-12-29T10:00:00+00:00", "lugar": "MF A · SPL A salida 1",
+                      "casa": [12.1012, -86.2978], "sospecha": 0, "nivel": "rojo", "ruta_mapa": {"sin_servicio": [[[12.1012, -86.2978], [12.101, -86.298]]], "con_servicio": []}},
+                     {"codigo": "C10002", "nombre": "Dos", "host": "C10002 Dos", "desde": "2026-12-29T10:01:00+00:00", "lugar": "MF A · SPL A salida 2",
+                      "casa": [12.1008, -86.2978], "sospecha": 0, "nivel": "rojo", "ruta_mapa": {"sin_servicio": [[[12.1008, -86.2978], [12.101, -86.298]]], "con_servicio": []}},
+                     {"codigo": "C10004", "nombre": "Cuatro", "host": "C10004 Cuatro", "desde": "2026-12-29T09:00:00+00:00", "lugar": "MF Otra · SPL Q salida 1",
+                      "casa": [12.1003, -86.3013], "sospecha": 1, "nivel": "naranja", "ruta_mapa": {"sin_servicio": [[[12.1003, -86.3013], [12.1, -86.301]]], "con_servicio": []}}],
+        "no_ubicados": [{"codigo": "C99999", "nombre": "Nadie", "host": "C99999 Nadie", "motivo": "no está en el esquema de ninguna zona que usted vea"}]}
+
+
+def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
+    # Jan: what Zabbix reports shows on the map by itself: red where 2+ converge (probable cut), orange alone (not confirmed: power or equipment)
+    async def caso():
+        async with pagina_edge(1366, 768, api=_api(con_redes)) as p:
+            await p.esperar("window.Redes && window.Redes.disponible && window.UbicarCorte && window.visor && window.visor.mapa", 30)
+            await p.evaluar(STUBS)
+            await p.evaluar("window.__respuestas.caidas_en_vivo = () => (%s); window.UbicarCorte.vivo(); true" % json.dumps(VIVO))
+            await p.esperar("document.querySelectorAll('.uc-pin-caido').length === 3", 10)
+            assert await p.evaluar("document.getElementById('vista-problemas').hidden")                    # no tab was opened
+            assert await p.evaluar("document.querySelectorAll('.uc-marca-sospecha').length") == 1             # only where 2+ converge
+            assert await p.evaluar("document.querySelectorAll('path.uc-luz-sin').length") == 2
+            assert await p.evaluar("document.querySelectorAll('path.uc-luz-naranja').length") == 1
+            assert await p.evaluar("document.querySelectorAll('.uc-pin-naranja').length") == 1
+            assert (await p.evaluar("document.querySelector('.uc-vivo-contador').textContent")).strip().startswith("4 caídos · 1 corte probable")
+            await p.evaluar("document.querySelector('.uc-vivo-contador').click(); true")
+            await p.esperar("!document.getElementById('uc-panel-vivo').hidden", 10)
+            texto = await p.evaluar("document.getElementById('uc-panel-vivo').textContent")
+            for t in ("MF A", "SPL A", "Corte probable", "12.10100, -86.29800", "C10001", "C10004", "Sin confirmar", "C99999"):
+                assert t in texto, t
+            await p.evaluar("window.__respuestas.caidas_en_vivo = () => ({ok: true, activo: true, actualizado_en: '2026-12-29T10:09:00+00:00', "
+                            "ultima_consulta_ok: '2026-12-29T10:09:00+00:00', error: null, resumen: '', sospechosos: [], clientes: [], no_ubicados: []});"
+                            "window.UbicarCorte.vivo(); true")
+            await p.esperar("document.querySelectorAll('.uc-pin-caido, .uc-marca-sospecha').length === 0", 10)     # they came back: the red goes away
+            assert await p.errores() == []
+    asyncio.run(caso())

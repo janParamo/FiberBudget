@@ -964,6 +964,7 @@
         <button type="button" class="uc-pestana activa" data-uc-pestana="corte" role="tab">Ubicar corte</button>
         <button type="button" class="uc-pestana" data-uc-pestana="guardados" role="tab">Cortes guardados</button>
         <button type="button" class="uc-pestana" data-uc-pestana="caidas" role="tab">Caídas masivas</button>
+        <button type="button" class="uc-pestana" data-uc-pestana="vivo" role="tab">En vivo</button>
         <button type="button" class="uc-pestana" data-uc-pestana="registros" role="tab">Registros anteriores</button>
       </div>
     </header>
@@ -1036,6 +1037,15 @@
         <thead><tr><th>Fecha</th><th>Ubicados</th><th>Punto sospechoso</th><th>Quién</th></tr></thead>
         <tbody id="uc-caidas-filas"></tbody>
       </table>
+    </div>
+    <div id="uc-panel-vivo" class="uc-panel vm-cuerpo" data-uc-panel="vivo" hidden>
+      <p class="nota">Los clientes que Zabbix reporta caídos («Unavailable by ICMP ping»), ubicados en el esquema de zona. Se actualiza solo cada 30 s.
+        <b class="uc-vivo-rojo">Rojo</b>: dos o más convergen en el mismo punto (corte probable).
+        <b class="uc-vivo-naranja">Naranja</b>: sin confirmar (puede ser energía o el equipo del cliente).</p>
+      <p id="uc-vivo-estado" class="uc-caidas-resumen"></p>
+      <div id="uc-vivo-sospechosos" class="uc-sospechosos"></div>
+      <div class="uc-botones"><button id="uc-vivo-mapa" type="button" class="btn btn-chico">Ver en el mapa</button></div>
+      <div id="uc-vivo-fuera" class="uc-caidas-fuera" hidden></div>
     </div>
     <div id="uc-panel-registros" class="uc-panel" data-uc-panel="registros" hidden>
       <div class="uc-registros-cabecera">
@@ -1702,7 +1712,7 @@
   <script src="redes/fusion_hilos.js"></script>
   <script src="redes/lienzo.js"></script>
   <script src="redes/problemas.js?v=2"></script>
-  <script src="redes/ubicar_corte.js?v=8"></script>
+  <script src="redes/ubicar_corte.js?v=9"></script>
   <script src="redes/pendientes.js"></script>
   <script src="redes/migracion.js"></script>
   <script src="redes/respaldos.js"></script>

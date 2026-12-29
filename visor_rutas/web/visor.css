@@ -941,3 +941,16 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 @keyframes uc-parpadeo-sospecha { 0%, 100% { box-shadow: 0 0 0 1px #000, 0 0 18px #ffd400; } 50% { box-shadow: 0 0 0 1px #000, 0 0 4px #ffd400; } }
 .uc-etiqueta-sospecha { font-weight: 700; color: #ffd400; background: rgba(0, 0, 0, .75); border: 1px solid #ffd400; }
 @media (prefers-reduced-motion: reduce) { .uc-pin-caido i, .uc-marca-sospecha i { animation: none; } }
+/* ubicar corte: caídas en vivo (Zabbix) */
+.uc-luz-naranja { animation: uc-latido 1.6s ease-in-out infinite; filter: drop-shadow(0 0 6px #ff9f1a); }
+.uc-pin-naranja i { background: #ff9f1a; box-shadow: 0 0 10px #ff9f1a; animation-name: uc-parpadeo-naranja; }
+@keyframes uc-parpadeo-naranja { 0%, 100% { opacity: 1; box-shadow: 0 0 14px 3px #ff9f1a; } 50% { opacity: .4; box-shadow: 0 0 2px #ff9f1a; } }
+.uc-vivo-contador { font: 600 13px/1.2 inherit; padding: 7px 11px; border-radius: 8px; border: 1px solid #ff3b3b; background: rgba(20, 20, 20, .88); color: #fff;
+  cursor: pointer; box-shadow: 0 0 12px rgba(255, 59, 59, .5); }
+.uc-vivo-contador[hidden] { display: none; }
+.uc-vivo-contador.con-error { border-color: #ffd400; box-shadow: 0 0 10px rgba(255, 212, 0, .4); }
+.uc-vivo-rojo { color: #ff6b6b; }
+.uc-vivo-naranja { color: #ffb347; }
+.uc-sospechoso-naranja { border-color: rgba(255, 159, 26, .45); border-left-color: #ff9f1a; }
+.uc-sospechoso-naranja .uc-chip { background: rgba(255, 159, 26, .15); color: #ffb347; }
+@media (prefers-reduced-motion: reduce) { .uc-luz-naranja { animation: none; } }
