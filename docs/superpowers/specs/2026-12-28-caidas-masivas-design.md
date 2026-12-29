@@ -15,6 +15,11 @@ Later this will connect to Zabbix, so the map turns red on its own. For now the 
    `| MGA-ENT-OLT-001 | 0/2/3 | 34 | C30112 Cairo Orlando Casanova Sequeira - ID250970 |`
 
    Loose lines with just «C12345 nombre» also work.
+   Jan (2026-12-29): the list will not always come in that format; what matters is the code, the name and the ID. So the program also accepts:
+   - columns copied from a sheet (tabs), in any order;
+   - an ID column holding the number alone;
+   - separators such as commas, dashes and semicolons;
+   - several clients on one line.
 2. They press «Triangular».
 3. The result shows:
    - **The suspect points.** Each one has the mufa's name, its coordinate («Copiar»), the splitter to check if there is one, and the clients that converge there.
