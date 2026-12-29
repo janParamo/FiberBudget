@@ -104,6 +104,7 @@ def test_schema_architecture_rules(base_redes, con_redes):
     # tables that are not edited record by record: the log, the migration list, links and derived ports
     sin_version = {"migraciones", "historial", "proyecto_usuarios", "puertos", "problema_fotos", "spatial_ref_sys",
                    "campo_ubicaciones",                          # only the last position of each technician: replaced, never deleted
+                   "zabbix_caidas", "caidas_vivo",               # Zabbix: a log of outages opened/closed by the program, and one live row replaced each minute
                        "migracion_visio_corridas", "migracion_visio_log",         # logs: only inserted
                    "lugares_adjuntos", "lugares_compartidas",
                    "kmz_importacion_detalle",

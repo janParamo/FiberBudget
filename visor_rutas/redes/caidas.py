@@ -17,7 +17,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from visor_rutas.redes import lienzo, proyectos, ubicar_corte
+from visor_rutas.redes import enlace_kmz, lienzo, proyectos, ubicar_corte
 from visor_rutas.redes.db import DatosInvalidos, ErrorRedes, NoEncontrado
 
 CODIGO = re.compile(r"\b(C\d{3,7})\b", re.I)
@@ -109,11 +109,13 @@ def _sospechoso(punto: dict[str, Any] | None, clientes: list[dict[str, Any]]) ->
     if punto is None:                                                  # a single client whose fibre goes nowhere: its own place
         c = clientes[0]
         lat, lon = c["mufa"]["lat"], c["mufa"]["lon"]
-        return {"tipo": "lugar", "mufa": c["mufa"]["nombre"], "lat": lat, "lon": lon, "coordenada": _coordenada(lat, lon), "splitter": None, "cable": None,
+        return {"tipo": "lugar", "nivel": "naranja", "mufa": c["mufa"]["nombre"], "lat": lat, "lon": lon, "coordenada": _coordenada(lat, lon), "splitter": None, "cable": None,
                 "clientes": [c["codigo"]], "texto": c["mufa"]["nombre"]}
     m = punto["mufa"]
     detalle = punto["splitter"] or punto["cable"]
-    return {"tipo": punto["tipo"], "mufa": m["nombre"], "lat": m["lat"], "lon": m["lon"], "coordenada": _coordenada(m["lat"], m["lon"]),
+    # ICMP alone cannot tell fibre from power or equipment (Jan): two or more converging on a splitter or fibre is a probable cut; one alone is not confirmed
+    nivel = "rojo" if len(clientes) >= 2 and punto["tipo"] in ("splitter", "fibra", "cable") else "naranja"
+    return {"tipo": punto["tipo"], "nivel": nivel, "mufa": m["nombre"], "lat": m["lat"], "lon": m["lon"], "coordenada": _coordenada(m["lat"], m["lon"]),
             "splitter": punto["splitter"], "cable": punto["cable"] if punto["tipo"] != "splitter" else None,
             "clientes": [c["codigo"] for c in clientes], "texto": f"{m['nombre']} · {detalle}" if detalle else m["nombre"], "clave": punto["clave"]}
 
@@ -144,79 +146,121 @@ def _ubicar(con: Any, actor: dict[str, Any], f: dict[str, Any], codigo: str, lug
             "cadena": rec["cadena"], "tramos": rec["tramos"]}
 
 
+def _sitio_por_nombre(kmz: Any, codigo: str, nombre: str) -> tuple[LatLon, dict[str, Any]] | None:
+    """A client with several sites and no ID: the rest of its name («… - LEON», «Plaz Tonalli») against the names of its KMZ lines.
+    Only the words that tell the lines apart count (not the client's name, which all of them carry). The line with strictly the most of them in common
+    with `nombre` gives the site: (a point of it, {"nombre", "id_servicio"} for the tie at the same mufa); None when no line clearly wins."""
+    if kmz is None or not nombre:
+        return None
+    try:
+        filas = kmz.execute("SELECT id, nombre, descripcion, ST_AsGeoJSON(geom, 7) AS geo FROM red_lineas WHERE geom IS NOT NULL AND upper(nombre) ~ %s",
+                            (f"^\\s*{re.escape(codigo)}([^0-9]|$)",)).fetchall()
+    except Exception:                                                  # noqa: BLE001 - without the KMZ the site cannot be told; the other rules go on
+        return None
+    lineas = []
+    for f in filas:
+        m = CODIGO.search(f["nombre"] or "")
+        partes = [p for p in enlace_kmz._de_geojson(f["geo"]) if p]
+        if m and m.group(1).upper() == codigo and partes:
+            resto = CODIGO.sub(" ", f["nombre"] or "")
+            lineas.append((ubicar_corte._palabras(resto), resto.strip(), f.get("descripcion"), partes[0]))
+    if len(lineas) < 2:
+        return None
+    comunes = frozenset.intersection(*[l[0] for l in lineas])
+    buscadas = ubicar_corte._palabras(nombre) - comunes
+    puntaje = sorted(((len((l[0] - comunes) & buscadas), n) for n, l in enumerate(lineas)), reverse=True)
+    if puntaje[0][0] < 1 or puntaje[0][0] == puntaje[1][0]:
+        return None
+    palabras, resto, descripcion, linea = lineas[puntaje[0][1]]
+    medio = linea[len(linea) // 2]
+    return (float(medio[0]), float(medio[1])), {"nombre": " ".join(resto.split()), "id_servicio": ubicar_corte._id_servicio(descripcion)}
+
+
+def analizar(con: Any, actor: dict[str, Any], filas: list[dict[str, Any]], kmz: Any) -> dict[str, Any]:
+    """The triangulation of the rows of `leer_lista` (or of Zabbix's hosts), without saving it:
+    {sospechosos: [{tipo, nivel, mufa, coordenada, lat, lon, splitter, cable, clientes, texto}], clientes: [...], no_ubicados: [...], resumen}.
+    A row may carry `clave` (Zabbix's host): rows are told apart by it, so two hosts of the same client (two sites) both count."""
+    clientes: list[dict[str, Any]] = []
+    no_ubicados: list[dict[str, Any]] = []
+    en_duda: list[tuple[dict[str, Any], str, list[dict[str, Any]]]] = []
+    vistos: set[str] = set()
+    total = 0
+
+    def fuera(f: dict[str, Any], codigo: str | None, motivo: str) -> None:
+        no_ubicados.append({"codigo": codigo or f["id_servicio"], "nombre": f["nombre"], "puerto": f.get("puerto"), "motivo": motivo,
+                            "clave": f.get("clave"), "host": f.get("host"), "desde": f.get("desde")})
+
+    def poner(f: dict[str, Any], codigo: str, lugar: dict[str, Any], nota: str | None) -> None:
+        try:
+            c = _ubicar(con, actor, f, codigo, lugar, nota, kmz)
+            c.update({"clave": f.get("clave"), "host": f.get("host"), "desde": f.get("desde")})
+            clientes.append(c)
+        except (NoEncontrado, ErrorRedes) as exc:
+            fuera(f, codigo, str(exc))
+
+    for f in filas:
+        codigo = f["codigo"] or (ubicar_corte._codigo_por_id(con, actor, f["id_servicio"]) if f["id_servicio"] else None)
+        clave = f.get("clave") or codigo or f["id_servicio"]
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        total += 1
+        if not codigo:
+            fuera(f, None, f"{f['id_servicio']} no está en el esquema de ninguna zona que usted vea")
+            continue
+        lugares = ubicar_corte.ubicaciones(con, actor, codigo)
+        if not lugares:
+            listado = ubicar_corte.listado_sin_hilo(con, actor, codigo)
+            fuera(f, codigo, f"está anotado en {listado} pero sin hilo asignado en el esquema" if listado
+                  else "no está en el esquema de ninguna zona que usted vea")
+            continue
+        casas = ubicar_corte.casas_guardadas(con, codigo)
+        punto = casas[0] if len(casas) == 1 else None
+        kmz_cliente = None
+        if len(lugares) > 1 and not f["id_servicio"]:
+            sitio = _sitio_por_nombre(kmz, codigo, f["nombre"])
+            if sitio is not None:
+                punto, kmz_cliente = sitio
+        lugar, nota, dudas = ubicar_corte.elegir_lugar(lugares, punto=punto, id_servicio=f["id_servicio"], kmz_cliente=kmz_cliente,
+                                                       zonas=ubicar_corte.zonas_cerca(con, punto) if punto else None)
+        if lugar is None:
+            en_duda.append((f, codigo, dudas))
+        else:
+            poner(f, codigo, lugar, nota)
+    zonas = {c["proyecto_id"] for c in clientes}
+    for f, codigo, dudas in en_duda:                                   # the zones of the others decide; still in doubt: left out, and said so
+        quedan = [u for u in dudas if u["proyecto_id"] in zonas]
+        if len(quedan) == 1:
+            poner(f, codigo, quedan[0], "Elegido por la zona de los otros clientes caídos")
+        else:
+            fuera(f, codigo, f"está en {len(dudas)} lugares del esquema y no se pudo decidir cuál")
+
+    sospechosos: list[dict[str, Any]] = []
+    for punto_comun, grupo in (_agrupar(clientes) if clientes else []):
+        s = _sospechoso(punto_comun, grupo)
+        indice = len(sospechosos)
+        sospechosos.append(s)
+        for c in grupo:
+            c["sospecha"] = indice
+            c["nivel"] = s["nivel"]
+            hasta = next((e["tramo"] for e in c["cadena"] if punto_comun is not None and e["clave"] == punto_comun["clave"]), 0)
+            todo = _seguidos(c["tramos"])
+            c["ruta_mapa"] = ubicar_corte._ruta_para_mapa(kmz, todo, _seguidos(c["tramos"][:hasta]), _seguidos(c["tramos"][hasta:]))
+    salida = {"sospechosos": [{k: v for k, v in s.items() if k != "clave"} for s in sospechosos],
+              "clientes": [{k: v for k, v in c.items() if k not in ("cadena", "tramos")} for c in clientes],
+              "no_ubicados": no_ubicados, "resumen": f"{len(clientes)} de {total} ubicados"}
+    return json.loads(json.dumps(salida))
+
+
 def triangular(con: Any, actor: dict[str, Any], *, lista: str, kmz: Any = None) -> dict[str, Any]:
-    """{sospechosos: [{tipo, mufa, coordenada, lat, lon, splitter, cable, clientes, texto}], clientes: [...], no_ubicados: [{codigo, nombre, motivo}],
-    resumen: «N de M ubicados», caida_id}."""
+    """The list pasted in «Caídas masivas»: analizar + saved (redes.caidas). {..., caida_id}."""
     filas = leer_lista(lista)
     if not filas:
         raise DatosInvalidos({"lista": "pegue la lista de clientes caídos (C12345 …), una línea por cliente"})
     cerrar = kmz is None
     kmz = kmz if kmz is not None else lienzo.conexion_kmz()
     try:
-        clientes: list[dict[str, Any]] = []
-        no_ubicados: list[dict[str, Any]] = []
-        en_duda: list[tuple[dict[str, Any], str, list[dict[str, Any]]]] = []
-        vistos: set[str] = set()
-        total = 0
-
-        def fuera(f: dict[str, Any], codigo: str | None, motivo: str) -> None:
-            no_ubicados.append({"codigo": codigo or f["id_servicio"], "nombre": f["nombre"], "puerto": f["puerto"], "motivo": motivo})
-
-        def poner(f: dict[str, Any], codigo: str, lugar: dict[str, Any], nota: str | None) -> None:
-            try:
-                clientes.append(_ubicar(con, actor, f, codigo, lugar, nota, kmz))
-            except (NoEncontrado, ErrorRedes) as exc:
-                fuera(f, codigo, str(exc))
-
-        for f in filas:
-            codigo = f["codigo"] or (ubicar_corte._codigo_por_id(con, actor, f["id_servicio"]) if f["id_servicio"] else None)
-            clave = codigo or f["id_servicio"]
-            if clave in vistos:
-                continue
-            vistos.add(clave)
-            total += 1
-            if not codigo:
-                fuera(f, None, f"{f['id_servicio']} no está en el esquema de ninguna zona que usted vea")
-                continue
-            lugares = ubicar_corte.ubicaciones(con, actor, codigo)
-            if not lugares:
-                listado = ubicar_corte.listado_sin_hilo(con, actor, codigo)
-                fuera(f, codigo, f"está anotado en {listado} pero sin hilo asignado en el esquema" if listado
-                      else "no está en el esquema de ninguna zona que usted vea")
-                continue
-            casas = ubicar_corte.casas_guardadas(con, codigo)
-            punto = casas[0] if len(casas) == 1 else None
-            lugar, nota, dudas = ubicar_corte.elegir_lugar(lugares, punto=punto, id_servicio=f["id_servicio"], kmz_cliente=None,
-                                                           zonas=ubicar_corte.zonas_cerca(con, punto) if punto else None)
-            if lugar is None:
-                en_duda.append((f, codigo, dudas))
-            else:
-                poner(f, codigo, lugar, nota)
-        zonas = {c["proyecto_id"] for c in clientes}
-        for f, codigo, dudas in en_duda:                               # the zones of the others decide; still in doubt: left out, and said so
-            quedan = [u for u in dudas if u["proyecto_id"] in zonas]
-            if len(quedan) == 1:
-                poner(f, codigo, quedan[0], "Elegido por la zona de los otros clientes caídos")
-            else:
-                fuera(f, codigo, f"está en {len(dudas)} lugares del esquema y no se pudo decidir cuál")
-
-        sospechosos: list[dict[str, Any]] = []
-        for punto, grupo in (_agrupar(clientes) if clientes else []):
-            s = _sospechoso(punto, grupo)
-            indice = len(sospechosos)
-            sospechosos.append(s)
-            for c in grupo:
-                c["sospecha"] = indice
-                hasta = next((e["tramo"] for e in c["cadena"] if punto is not None and e["clave"] == punto["clave"]), 0)
-                todo = _seguidos(c["tramos"])
-                sin = _seguidos(c["tramos"][:hasta])
-                con_servicio = _seguidos(c["tramos"][hasta:])
-                c["ruta_mapa"] = ubicar_corte._ruta_para_mapa(kmz, todo, sin, con_servicio)
-        sospechosos = [{k: v for k, v in s.items() if k != "clave"} for s in sospechosos]
-        salida = {"sospechosos": sospechosos,
-                  "clientes": [{k: v for k, v in c.items() if k not in ("cadena", "tramos")} for c in clientes],
-                  "no_ubicados": no_ubicados, "resumen": f"{len(clientes)} de {total} ubicados"}
-        salida = json.loads(json.dumps(salida))
+        salida = analizar(con, actor, filas, kmz)
         salida["caida_id"] = _guardar(con, actor, lista, salida)
         return salida
     finally:

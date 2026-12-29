@@ -1,0 +1,215 @@
+"""Caídas en vivo desde Zabbix, fase 1 (Jan, 2026-12-29).
+
+The program asks Zabbix every minute, read-only, which hosts have the «Unavailable by ICMP ping» trigger in problem (trigger.get, nothing else: it never
+writes to Zabbix). Only the hosts whose name starts with a client code are clients («C20810 Casa Pellas Chinandega ID245030 - INTER»); switches, OLTs and the
+clients' own servers are left out. They are placed in the zone schema and grouped like «Caídas masivas» (caidas.analizar): red «corte probable» when two
+or more converge on a splitter or fibre, orange «caído, causa sin confirmar» otherwise — ICMP alone cannot tell a cut from power or equipment (phase 2 will
+read the OLT: dying-gasp / LOS / Rx power).
+
+- redes.zabbix_caidas: who is down, since when, until when (a host per site: the key is Zabbix's host id).
+- redes.caidas_vivo: the snapshot of now for the visor map (caidas_en_vivo), recomputed only when the set of down hosts changes; each new snapshot is also
+  saved in redes.caidas («[Zabbix] …») to look at it again.
+- The token never goes to the logs, the errors or the answers.
+Settings: ZABBIX_ACTIVO, ZABBIX_URL, ZABBIX_TOKEN, ZABBIX_INTERVALO_S, ZABBIX_TRIGGER (config.zabbix_desde_entorno).
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from visor_rutas.redes import caidas, lienzo, proyectos
+
+log = logging.getLogger(__name__)
+CLIENTE = re.compile(r"^\s*C\d{3,7}\b", re.I)
+# wireless links (not GPON fibre clients, Jan 2026-12-29): PBE / PTMP / AIRPAK anywhere as a word of the name, SU only at its start ("SU-22559-…")
+INALAMBRICO = re.compile(r"(^|[\s_-])(PBE\d*|PTMP|AIRPAK)([\s_-]|$)|^\s*SU[\s_-]", re.I)
+SISTEMA = {"id": None, "nombre": "Zabbix", "rol": "administrador", "borrado_en": None}   # the cycle sees every zone; the answers are filtered per person
+
+
+class ErrorZabbix(Exception):
+    """Zabbix did not answer, or answered with an error. The message never carries the token."""
+
+
+def _sin_token(texto: Any, token: str) -> str:
+    t = str(texto or "")
+    return t.replace(token, "***") if token else t
+
+
+# --------------------------------------------------------------------------- asking Zabbix (read-only)
+def problemas(url: str, token: str, trigger: str, *, post: Callable[..., Any] | None = None, timeout: float = 20) -> list[dict[str, Any]]:
+    """[{hostid, host, nombre (the visible name), desde (iso)}] of the hosts whose trigger `trigger` is in problem now (trigger.get).
+    The token goes as «Authorization: Bearer» (Zabbix 6.4+); an older Zabbix that refuses it gets it in «auth»."""
+    if post is None:
+        import requests
+        post = requests.post
+    params = {"output": ["triggerid", "description", "lastchange", "priority"], "filter": {"value": 1}, "search": {"description": trigger},
+              "monitored": True, "skipDependent": False, "expandDescription": True, "selectHosts": ["hostid", "host", "name"]}
+
+    def pedir(con_auth: bool) -> dict[str, Any]:
+        cuerpo: dict[str, Any] = {"jsonrpc": "2.0", "method": "trigger.get", "params": params, "id": 1}
+        cabeceras = {"Content-Type": "application/json-rpc"}
+        if con_auth:
+            cuerpo["auth"] = token
+        else:
+            cabeceras["Authorization"] = f"Bearer {token}"
+        try:
+            r = post(url, json=cuerpo, headers=cabeceras, timeout=timeout)
+            r.raise_for_status()
+            return r.json()
+        except Exception as exc:                                       # noqa: BLE001 - the message must not carry the token
+            raise ErrorZabbix(f"Zabbix no responde ({type(exc).__name__}: {_sin_token(exc, token)[:200]})") from None
+
+    datos = pedir(False)
+    if "error" in datos and "auth" in _sin_token(datos["error"], token).lower():
+        datos = pedir(True)
+    if "error" in datos:
+        e = datos["error"] or {}
+        raise ErrorZabbix(f"Zabbix respondió con un error: {_sin_token(e.get('message'), token)} {_sin_token(e.get('data'), token)}".strip()[:300])
+    salida = []
+    for t in datos.get("result") or []:
+        try:
+            desde = datetime.fromtimestamp(int(t.get("lastchange") or 0), timezone.utc).isoformat()
+        except (TypeError, ValueError):
+            desde = datetime.now(timezone.utc).isoformat()
+        for h in t.get("hosts") or []:
+            salida.append({"hostid": str(h.get("hostid")), "host": h.get("host") or "", "nombre": h.get("name") or h.get("host") or "", "desde": desde})
+    return salida
+
+
+def filas_de_hosts(lista: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The hosts that are fibre clients (their name starts with a code and is not a wireless link) as rows of caidas.leer_lista, with clave = the host id, host and desde."""
+    filas = []
+    for h in lista:
+        nombre = str(h.get("nombre") or "")
+        if not CLIENTE.match(nombre) or INALAMBRICO.search(nombre):
+            continue
+        leidas = caidas.leer_lista(nombre)
+        if leidas:
+            filas.append({**leidas[0], "clave": str(h["hostid"]), "host": nombre, "desde": h.get("desde")})
+    return filas
+
+
+# --------------------------------------------------------------------------- the cycle
+def ciclo(con: Any, actor: dict[str, Any], actuales: list[dict[str, Any]], *, kmz: Any) -> dict[str, Any]:
+    """One answer of Zabbix -> redes.zabbix_caidas up to date and the live snapshot (recomputed and saved only when the set of down hosts changed)."""
+    from psycopg.types.json import Jsonb
+    filas = filas_de_hosts(actuales)
+    claves = sorted({f["clave"] for f in filas})
+    for f in filas:
+        abierta = con.execute("SELECT id FROM redes.zabbix_caidas WHERE hostid = %s AND hasta IS NULL", (f["clave"],)).fetchone()
+        if abierta:
+            con.execute("UPDATE redes.zabbix_caidas SET visto_en = now(), host = %s WHERE id = %s", (f["host"], abierta["id"]))
+        else:
+            con.execute("INSERT INTO redes.zabbix_caidas (hostid, host, codigo, desde) VALUES (%s, %s, %s, %s)",
+                        (f["clave"], f["host"], f["codigo"], f.get("desde") or datetime.now(timezone.utc)))
+    con.execute("UPDATE redes.zabbix_caidas SET hasta = now() WHERE hasta IS NULL AND NOT (hostid = ANY(%s))", (claves,))
+    previa = con.execute("SELECT claves, resultado FROM redes.caidas_vivo WHERE id = 1").fetchone()
+    if previa is not None and sorted(previa["claves"] or []) == claves:
+        con.execute("UPDATE redes.caidas_vivo SET ultima_consulta_ok = now(), error = NULL WHERE id = 1")
+        return previa["resultado"]
+    resultado = caidas.analizar(con, actor, filas, kmz) if filas else {"sospechosos": [], "clientes": [], "no_ubicados": [], "resumen": "0 de 0 ubicados"}
+    con.execute("INSERT INTO redes.caidas_vivo (id, claves, resultado, actualizado_en, ultima_consulta_ok, error) VALUES (1, %s, %s, now(), now(), NULL) "
+                "ON CONFLICT (id) DO UPDATE SET claves = EXCLUDED.claves, resultado = EXCLUDED.resultado, actualizado_en = now(), "
+                "ultima_consulta_ok = now(), error = NULL", (claves, Jsonb(resultado)))
+    if filas:
+        lista = "[Zabbix] " + "\n".join(f["host"] for f in filas)
+        caidas._guardar(con, actor, lista, resultado)                  # each new snapshot is kept, to look at it again in «Caídas guardadas»
+    log.info("Zabbix: %d down client host(s), %s", len(filas), resultado["resumen"])
+    return resultado
+
+
+def marcar_error(con: Any, mensaje: str) -> None:
+    """Zabbix failed: the last snapshot stays, with the error (the map says since when there is no data)."""
+    con.execute("INSERT INTO redes.caidas_vivo (id, resultado, error) VALUES (1, '{\"sospechosos\": [], \"clientes\": [], \"no_ubicados\": []}'::jsonb, %s) "
+                "ON CONFLICT (id) DO UPDATE SET error = EXCLUDED.error", (str(mensaje)[:300],))
+
+
+def caidas_en_vivo(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
+    """The live snapshot for the visor map and the «En vivo» tab, only with the clients of the zones the person sees."""
+    import config
+    try:
+        activo = bool(config.zabbix_desde_entorno()["activo"])
+    except RuntimeError:
+        activo = False
+    f = con.execute("SELECT resultado, actualizado_en, ultima_consulta_ok, error FROM redes.caidas_vivo WHERE id = 1").fetchone()
+    vacio = {"activo": activo, "actualizado_en": None, "ultima_consulta_ok": None, "error": None, "sospechosos": [], "clientes": [], "no_ubicados": [],
+             "resumen": ""}
+    if f is None:
+        return vacio
+    r = f["resultado"] or {}
+    vistos: dict[int, bool] = {}
+
+    def ve(pid: Any) -> bool:
+        if pid is None:
+            return True
+        if pid not in vistos:
+            vistos[pid] = proyectos.puede_ver(con, actor, int(pid))
+        return vistos[pid]
+
+    indices = {}
+    sospechosos = []
+    clientes = [c for c in r.get("clientes") or [] if ve(c.get("proyecto_id"))]
+    codigos = {c["codigo"] for c in clientes}
+    for i, s in enumerate(r.get("sospechosos") or []):
+        propios = [c for c in s.get("clientes") or [] if c in codigos]
+        if propios:
+            indices[i] = len(sospechosos)
+            sospechosos.append({**s, "clientes": propios})
+    for c in clientes:
+        c["sospecha"] = indices.get(c.get("sospecha"))
+    return {**vacio, "actualizado_en": f["actualizado_en"].isoformat() if f["actualizado_en"] else None,
+            "ultima_consulta_ok": f["ultima_consulta_ok"].isoformat() if f["ultima_consulta_ok"] else None, "error": f["error"],
+            "sospechosos": sospechosos, "clientes": clientes, "no_ubicados": r.get("no_ubicados") or [], "resumen": r.get("resumen") or ""}
+
+
+# --------------------------------------------------------------------------- the thread of the service
+_parar = threading.Event()
+
+
+def una_vez(cfg: dict[str, Any], con_conexion: Callable[[Callable[[Any], Any]], Any], *, consultar: Callable[..., list[dict[str, Any]]] = problemas) -> None:
+    """One round: ask Zabbix and run the cycle; any error is logged (without the token) and kept on the snapshot."""
+    try:
+        actuales = consultar(cfg["url"], cfg["token"], cfg["trigger"])
+    except ErrorZabbix as exc:
+        log.warning("Zabbix: %s", exc)
+        try:
+            con_conexion(lambda con: marcar_error(con, str(exc)))
+        except Exception as otro:                                      # noqa: BLE001 - the thread must go on to the next round
+            log.warning("Zabbix: the error could not be kept (%s)", type(otro).__name__)
+        return
+
+    def correr(con: Any) -> None:
+        kmz = lienzo.conexion_kmz()
+        try:
+            ciclo(con, SISTEMA, actuales, kmz=kmz)
+        finally:
+            if kmz is not None:
+                kmz.close()
+    try:
+        con_conexion(correr)
+    except Exception as exc:                                           # noqa: BLE001 - the thread must go on to the next round
+        log.warning("Zabbix: the outages could not be placed (%s: %s)", type(exc).__name__, _sin_token(exc, cfg["token"])[:200])
+
+
+def arrancar(cfg: dict[str, Any], con_conexion: Callable[[Callable[[Any], Any]], Any], *, consultar: Callable[..., list[dict[str, Any]]] = problemas
+             ) -> threading.Thread | None:
+    """Starts the thread that asks Zabbix every `intervalo_s` seconds (None when ZABBIX_ACTIVO is off)."""
+    if not cfg.get("activo"):
+        return None
+    _parar.clear()
+
+    def bucle() -> None:
+        log.info("Zabbix: live outages on, asking every %ss for «%s»", cfg["intervalo_s"], cfg["trigger"])
+        while not _parar.is_set():
+            una_vez(cfg, con_conexion, consultar=consultar)
+            _parar.wait(cfg["intervalo_s"])
+    hilo = threading.Thread(target=bucle, name="zabbix-caidas", daemon=True)
+    hilo.start()
+    return hilo
+
+
+def detener() -> None:
+    _parar.set()

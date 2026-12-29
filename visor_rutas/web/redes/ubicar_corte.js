@@ -37,6 +37,7 @@
     if (nombre === "registros" && window.Problemas) window.Problemas.mostrarRegistros();
     if (nombre === "guardados") cargarGuardados();
     if (nombre === "caidas") cargarCaidas();
+    if (nombre === "vivo") pintarVivoPanel();
     if (nombre === "corte") $("uc-cliente").focus();
   }
 
@@ -273,6 +274,115 @@
     if (limites.isValid()) setTimeout(() => { mapa.invalidateSize(); mapa.fitBounds(limites, { padding: [60, 60], maxZoom: 19 }); }, 0);
   }
 
+  // ------------------------------------------------------------------ caídas en vivo (Zabbix, fase 1)
+  // What Zabbix reports is drawn on the map by itself, with no tab open: red where 2+ converge (probable cut), orange alone (not confirmed).
+  // Its own layer: «Ver en el mapa» of a cut or a list does not clear it, and it never moves the map.
+  const VIVO_MS = 30000;
+  const vivo = { capa: null, contador: null, datos: null, version: null, timer: null };
+  const horaCorta = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("es-NI", { dateStyle: "short", timeStyle: "short" }); };
+
+  async function cargarVivo() {
+    clearTimeout(vivo.timer);
+    vivo.timer = setTimeout(cargarVivo, VIVO_MS);
+    if (!window.Redes || !Redes.disponible) return null;
+    const r = await Redes.llamar("caidas_en_vivo", {});
+    if (!r || !r.ok) return r;
+    const version = `${r.actualizado_en}|${r.error}|${r.ultima_consulta_ok}`;
+    if (version === vivo.version) return r;
+    vivo.version = version;
+    vivo.datos = r;
+    pintarVivoMapa(r);
+    if (!$("uc-panel-vivo").hidden) pintarVivoPanel();
+    return r;
+  }
+
+  function pintarVivoMapa(r) {
+    const mapa = window.visor && window.visor.mapa;
+    if (!mapa) return;
+    if (vivo.capa) { vivo.capa.remove(); vivo.capa = null; }
+    if (!mapa.getPane("ucVivo")) mapa.createPane("ucVivo").style.zIndex = 570;
+    const capa = L.layerGroup().addTo(mapa);
+    (r.clientes || []).forEach((c) => {
+      const rojo = c.nivel === "rojo";
+      ((c.ruta_mapa || {}).sin_servicio || []).forEach((p) => {
+        const brillo = L.polyline(p, { pane: "ucVivo", color: rojo ? "#ff3b3b" : "#ff9f1a", weight: 12, opacity: 1, interactive: false,
+          className: `uc-luz ${rojo ? "uc-luz-sin" : "uc-luz-naranja"}` });
+        brillo.addTo(capa);
+        L.polyline(p, { pane: "ucVivo", color: rojo ? "#ff3b3b" : "#ff9f1a", weight: 4, opacity: 0.95 })
+          .bindTooltip(`${esc(c.codigo)}: ${rojo ? "corte probable" : "caído, sin confirmar"}`, { sticky: true }).addTo(capa);
+      });
+      if (c.casa) {
+        L.marker(c.casa, { pane: "ucVivo", icon: L.divIcon({ className: `uc-pin-caido${rojo ? "" : " uc-pin-naranja"}`, html: "<i></i>", iconSize: [22, 22], iconAnchor: [11, 22] }) })
+          .bindTooltip(`<b>${esc(c.codigo)}</b> ${esc(c.nombre || "")}<br>Caído desde ${esc(horaCorta(c.desde))}`, { direction: "top", offset: [0, -20] }).addTo(capa);
+      }
+    });
+    (r.sospechosos || []).filter((s) => s.nivel === "rojo").forEach((s) => {
+      L.marker([s.lat, s.lon], { pane: "ucVivo", icon: L.divIcon({ className: "uc-marca-sospecha", html: "<i></i>", iconSize: [34, 34] }) })
+        .bindTooltip(`${esc(s.texto)} · ${s.clientes.length} caídos`, { permanent: true, direction: "right", offset: [18, 0], className: "uc-etiqueta-sospecha" })
+        .addTo(capa);
+    });
+    vivo.capa = capa;
+    pintarContador(mapa, r);
+  }
+
+  function pintarContador(mapa, r) {
+    const n = (r.clientes || []).length + (r.no_ubicados || []).length;
+    const rojos = (r.sospechosos || []).filter((s) => s.nivel === "rojo").length;
+    if (!vivo.contador) {
+      const Contador = L.Control.extend({
+        options: { position: "topright" },
+        onAdd() {
+          const d = L.DomUtil.create("button", "uc-vivo-contador");
+          d.type = "button";
+          L.DomEvent.disableClickPropagation(d);
+          d.onclick = () => { if (window.visor.mostrarVista) window.visor.mostrarVista("problemas"); conectar(); mostrarPestana("vivo"); };
+          return d;
+        },
+      });
+      vivo.contador = new Contador().addTo(mapa);
+    }
+    const boton = vivo.contador.getContainer();
+    const sinDatos = r.error ? ` · sin datos de Zabbix desde ${horaCorta(r.ultima_consulta_ok) || "el inicio"}` : "";
+    boton.textContent = `${n} caídos · ${rojos} corte probable${sinDatos}`;
+    boton.classList.toggle("hay", n > 0);
+    boton.classList.toggle("con-error", !!r.error);
+    boton.hidden = !n && !r.error;
+  }
+
+  function pintarVivoPanel() {
+    const r = vivo.datos;
+    if (!r) { $("uc-vivo-estado").textContent = "Consultando…"; cargarVivo(); return; }
+    if (!r.activo && !(r.clientes || []).length) {
+      $("uc-vivo-estado").textContent = "La conexión con Zabbix está apagada (ZABBIX_ACTIVO).";
+    } else {
+      $("uc-vivo-estado").textContent = `${(r.clientes || []).length} clientes caídos ubicados${r.ultima_consulta_ok ? ` · última consulta ${horaCorta(r.ultima_consulta_ok)}` : ""}`
+        + (r.error ? ` · ${r.error}` : "");
+    }
+    const porCodigo = {};
+    (r.clientes || []).forEach((c) => { (porCodigo[c.codigo] = porCodigo[c.codigo] || []).push(c); });
+    $("uc-vivo-sospechosos").innerHTML = (r.sospechosos || []).map((s) => `<div class="uc-sospechoso ${s.nivel === "rojo" ? "" : "uc-sospechoso-naranja"}">`
+      + `<div class="uc-sospechoso-cab"><b>${esc(s.mufa)}</b>${s.splitter ? ` · ${esc(s.splitter)}` : s.cable ? ` · ${esc(s.cable)}` : ""}`
+      + ` <span class="uc-chip">${s.nivel === "rojo" ? "Corte probable" : "Sin confirmar"}</span></div>`
+      + `<div class="uc-coord"><span class="nota">Mandar la cuadrilla a</span><b>${esc(s.coordenada)}</b></div>`
+      + `<ul class="uc-sospechoso-clientes">${s.clientes.map((codigo) => (porCodigo[codigo] || [{ codigo }]).map((x) =>
+        `<li><b>${esc(codigo)}</b> ${esc(x.nombre || "")}${x.desde ? ` · desde ${esc(horaCorta(x.desde))}` : ""}${x.lugar ? ` · <span class="nota">${esc(x.lugar)}</span>` : ""}</li>`).join("")).join("")}</ul></div>`).join("")
+      || `<p class="nota">No hay clientes caídos.</p>`;
+    const fuera = r.no_ubicados || [];
+    $("uc-vivo-fuera").innerHTML = fuera.length ? `<b>No ubicados (${fuera.length})</b><ul>${fuera.map((n) =>
+      `<li><b>${esc(n.codigo || "")}</b> ${esc(n.host || n.nombre || "")}: ${esc(n.motivo)}</li>`).join("")}</ul>` : "";
+    $("uc-vivo-fuera").hidden = !fuera.length;
+    $("uc-vivo-mapa").disabled = !(r.clientes || []).length;
+  }
+
+  function verVivoEnMapa() {
+    const mapa = window.visor && window.visor.mapa, r = vivo.datos;
+    if (!mapa || !r) return;
+    if (window.visor.mostrarVista) window.visor.mostrarVista("mapa");
+    const limites = L.latLngBounds([]);
+    (r.clientes || []).forEach((c) => { if (c.casa) limites.extend(c.casa); ((c.ruta_mapa || {}).sin_servicio || []).forEach((p) => p.forEach((q) => limites.extend(q))); });
+    if (limites.isValid()) setTimeout(() => { mapa.invalidateSize(); mapa.fitBounds(limites, { padding: [60, 60], maxZoom: 18 }); }, 0);
+  }
+
   // ------------------------------------------------------------------ en el mapa del visor
   // La ruta del cliente sobre el mapa, encendida como en el esquema de zona: verde palpitante donde debería haber servicio (del corte al nodo) y rojo
   // palpitante donde no (de la casa al corte); las mufas por donde pasa, la marca del corte (con su coordenada para copiar o abrir en Google Maps) y
@@ -356,6 +466,7 @@
       if (f && e.key === "Enter") abrirGuardado(Number(f.dataset.ucGuardado));
     });
     $("uc-triangular").addEventListener("click", triangular);
+    $("uc-vivo-mapa").addEventListener("click", verVivoEnMapa);
     $("uc-caidas-mapa").addEventListener("click", verCaidasEnMapa);
     $("uc-caidas-sospechosos").addEventListener("click", (e) => {
       const b = e.target.closest("[data-uc-copiar-sospecha]");
@@ -370,10 +481,11 @@
     document.querySelectorAll("#vista-problemas [data-uc-pestana]").forEach((b) => b.addEventListener("click", () => mostrarPestana(b.dataset.ucPestana)));
   }
 
-  document.addEventListener("DOMContentLoaded", conectar);
-  if (document.readyState !== "loading") conectar();
+  document.addEventListener("DOMContentLoaded", () => { conectar(); vivo.timer = setTimeout(cargarVivo, 1500); });
+  if (document.readyState !== "loading") { conectar(); vivo.timer = setTimeout(cargarVivo, 1500); }
 
-  window.UbicarCorte = { abrir: () => { conectar(); mostrarPestana("corte"); }, ubicar: (datos) => { conectar(); return ubicar(datos); }, verEnMapa, quitarDelMapa, triangular, verCaidasEnMapa, _st: st };
+  window.UbicarCorte = { abrir: () => { conectar(); mostrarPestana("corte"); }, ubicar: (datos) => { conectar(); return ubicar(datos); }, verEnMapa, quitarDelMapa, triangular, verCaidasEnMapa,
+    vivo: () => { vivo.version = null; return cargarVivo(); }, _st: st };
   window.RedesVistas = window.RedesVistas || {};
   window.RedesVistas.problemas = { mostrar() { conectar(); mostrarPestana(st.pestana); } };
 })();

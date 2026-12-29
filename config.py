@@ -49,7 +49,29 @@ class Settings:
     visio_db_user: str = ""
     visio_db_password: str = ""
     radio_busqueda_m: float = 2000.0
+    zabbix_activo: bool = False          # ZABBIX_ACTIVO: the live outages read from Zabbix (read-only, phase 1); off by default
+    zabbix_url: str = ""                 # ZABBIX_URL: http://<zabbix>/api_jsonrpc.php
+    zabbix_token: str = ""               # ZABBIX_TOKEN: API token of a read-only Zabbix user (never logged)
+    zabbix_intervalo_s: int = 60
+    zabbix_trigger: str = "Unavailable by ICMP ping"
     max_candidatos: int = 5
+
+
+def zabbix_desde_entorno() -> dict[str, Any]:
+    """The Zabbix settings of the live outages (visor_rutas/redes/zabbix.py). ZABBIX_ACTIVO=1 without ZABBIX_URL or ZABBIX_TOKEN: the service does not start."""
+    activo = os.getenv("ZABBIX_ACTIVO", "").strip().lower() in ("1", "true", "si", "sí", "yes", "on")
+    url = os.getenv("ZABBIX_URL", "").strip()
+    token = os.getenv("ZABBIX_TOKEN", "").strip()
+    if activo:
+        faltan = [n for n, v in (("ZABBIX_URL", url), ("ZABBIX_TOKEN", token)) if not v]
+        if faltan:
+            raise RuntimeError(f"ZABBIX_ACTIVO=1 needs {' and '.join(faltan)} (the API address http://<zabbix>/api_jsonrpc.php and a read-only API token)")
+    try:
+        intervalo = max(30, int(os.getenv("ZABBIX_INTERVALO_S", "60") or 60))
+    except ValueError:
+        raise RuntimeError("Environment variable ZABBIX_INTERVALO_S must be a whole number of seconds")
+    return {"activo": activo, "url": url, "token": token, "intervalo_s": intervalo,
+            "trigger": os.getenv("ZABBIX_TRIGGER", "").strip() or "Unavailable by ICMP ping"}
 
 
 def _require(name: str) -> str:
@@ -106,6 +128,7 @@ def get_settings() -> Settings:
     if n8n_activa and not service_api_key:
         raise RuntimeError("N8N_API_ACTIVA=1 needs SERVICE_API_KEY (a long random value: "
                            "python -c \"import secrets; print(secrets.token_urlsafe(32))\")")
+    zbx = zabbix_desde_entorno()
     return Settings(
         db_host=_require("DB_HOST"),
         db_port=db_port,
@@ -135,6 +158,11 @@ def get_settings() -> Settings:
         visio_db_password=os.getenv("VISIO_DB_PASSWORD", ""),
         radio_busqueda_m=_float_setting("RADIO_BUSQUEDA_M", "2000"),
         max_candidatos=_int_setting("MAX_CANDIDATOS", "5", minimum=1),
+        zabbix_activo=zbx["activo"],
+        zabbix_url=zbx["url"],
+        zabbix_token=zbx["token"],
+        zabbix_intervalo_s=zbx["intervalo_s"],
+        zabbix_trigger=zbx["trigger"],
     )
 
 

@@ -87,7 +87,7 @@ def zona(con_redes):
                                                 (spl_b, 1, "C10003", "Tres", None), (spl_q, 1, "C10004", "Cuatro", "ID250970")):
         con.execute("INSERT INTO redes.puerto_servicios (puerto_id, codigo_cliente, nombre, id_servicio) VALUES (%s, %s, %s, %s)",
                     (_salida(con, sid, n), codigo, nombre, id_servicio))
-    return con, admin, p, {**ids, "principal": principal, "spl_a": spl_a}
+    return con, admin, p, {**ids, "principal": principal, "spl_a": spl_a, "spl_q": spl_q}
 
 
 def _lista(*codigos):
@@ -221,3 +221,31 @@ def test_with_several_drops_the_one_with_the_id_of_the_list_wins(zona):
     r = caidas.triangular(con, admin, lista="C10001 Uno Sede 2 ID777777\nC10003 Tres", kmz=kmz)
     c1 = next(c for c in r["clientes"] if c["codigo"] == "C10001")
     assert c1["casa"] == list(CASA_2)
+
+
+
+def test_levels_red_when_two_converge_orange_alone(zona):
+    # phase 1 with ICMP only: two or more converging on a splitter or fibre is a probable cut (red); one alone may be power or equipment (orange)
+    con, admin, p, ids = zona
+    r = caidas.triangular(con, admin, lista=_lista("C10001", "C10002", "C10004"), kmz=VACIO)
+    niveles = sorted((s["texto"], s["nivel"]) for s in r["sospechosos"])
+    assert niveles == [("MF A · SPL A", "rojo"), ("MF Otra · SPL Q", "naranja")]
+
+
+def test_a_site_name_picks_the_place_of_a_client_with_several(zona):
+    # a client with several sites and no ID: the rest of its name («LEON») is matched with the names of its KMZ lines
+    con, admin, p, ids = zona
+    con.execute("INSERT INTO redes.puerto_servicios (puerto_id, codigo_cliente, nombre) VALUES (%s, 'C10001', 'Uno Leon')", (_salida(con, ids["spl_q"], 2),))
+    kmz = KmzLineas([("C10001 Uno Chinandega", None, [(12.1013, -86.2977), (12.1010, -86.2980)]),
+                     ("C10001 Uno Leon", None, [(12.1003, -86.3013), (12.1000, -86.3010)])])
+    r = caidas.analizar(con, admin, caidas.leer_lista("C10001 Uno - LEON"), kmz)
+    assert [c["lugar"] for c in r["clientes"]] == ["MF Otra · SPL Q salida 2"]
+    r = caidas.analizar(con, admin, caidas.leer_lista("C10001 Uno Chinandega"), kmz)
+    assert [c["lugar"] for c in r["clientes"]] == ["MF A · SPL A salida 1"]
+
+
+def test_two_hosts_of_the_same_client_are_both_kept_by_their_key(zona):
+    con, admin, p, ids = zona
+    filas = [{**f, "clave": k} for f, k in zip(caidas.leer_lista("C10001 Uno\nC10002 Dos\nC10002 Dos"), ("h1", "h2", "h3"))]
+    r = caidas.analizar(con, admin, filas, VACIO)
+    assert sorted(c["clave"] for c in r["clientes"]) == ["h1", "h2", "h3"]
