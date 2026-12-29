@@ -101,7 +101,8 @@ After the test, clear the token from the terminal history (`history -d <number>`
    ZABBIX_TOKEN=<TOKEN>
    ```
 
-   Optional: `ZABBIX_INTERVALO_S=60` (how often it asks; minimum 30), and `ZABBIX_TRIGGER=<name>` if step 0 gave another name.
+   Optional: `ZABBIX_INTERVALO_S=60` (how often it asks; minimum 30), `ZABBIX_MAX_DIAS=7` (problems open longer than this many days are left out;
+   0 means no limit), and `ZABBIX_TRIGGER=<name>` if step 0 gave another name.
 2. Update the program with `main`, and restart: `docker compose up -d --build`.
 3. Check the log: `docker compose logs app | grep -i zabbix`. You should see **«Zabbix: live outages on, asking every 60s…»**, and then lines such as «Zabbix: 2 down client host(s), 2 de 2 ubicados».
    - If the service does not start and says **«ZABBIX_ACTIVO=1 needs ZABBIX_URL / ZABBIX_TOKEN»**, a variable is missing.
@@ -121,7 +122,8 @@ After the test, clear the token from the terminal history (`history -d <number>`
 ## Which hosts count as clients
 
 - Only hosts whose **name starts with a client code**: «C20810 …», «C25898- …».
-- Wireless links are not fibre clients, and are ignored even when they carry a code: names with **PBE**, **PTMP** or **AIRPAK** as a word («C22057-PBE-…», «PTMP-PBE500-…», «PBE-22753-…»), or that start with **SU-** («SU-22559-…»).
+- Equipment is not a fibre client, and is ignored even when it carries a code: names with **PBE…** (PBE500, PBE5AC400ISO), **PTP**, **PTMP**, **AIRPAK/AIRPACK**, **NANOSTATION…**, **FGT…** (FortiGate), **AP**, **WIFI** or **MASTER** as a word, or that start with **SU-**.
+- A red «corte probable» needs 2 or more clients on the same point that went down **within 30 minutes** of each other; down months apart, each stays orange.
 - Switches, OLTs («MGA-…-SW-…», «…-OLT-…») and the clients' internal servers («SRV-PDC», «BD1-…») are ignored.
 - The host's site is chosen with the ID in the name if there is one («… ID245030 …»). Otherwise the rest of the name («Chinandega», «LEON») is matched with the client's KMZ lines.
 - **Tip:** for clients with several sites, putting the ID in each host's name makes the placement exact.
