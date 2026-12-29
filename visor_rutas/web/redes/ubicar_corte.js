@@ -323,6 +323,58 @@
     });
     vivo.capa = capa;
     pintarContador(mapa, r);
+    pintarGrises(mapa, r);
+  }
+
+  // Jan: the down clients that could not be placed in a zone schema, at their saved house («COORDENADA CLIENTES») as a grey pin: no route and no
+  // suspect, only to see whether several are together. Less sure information, so it can be hidden; the choice is remembered in this browser.
+  function verGrises() {
+    try { return localStorage.getItem("uc.vivo.grises") !== "0"; } catch (e) { return !vivo.grisesSinGuardar; }
+  }
+
+  function pintarGrises(mapa, r) {
+    if (vivo.capaGris) { vivo.capaGris.remove(); vivo.capaGris = null; }
+    const grises = (r.no_ubicados || []).filter((n) => Array.isArray(n.casa));
+    const capa = L.layerGroup();
+    grises.forEach((n) => {
+      L.marker(n.casa, { pane: "ucVivo", icon: L.divIcon({ className: "uc-pin-gris", html: "<i></i>", iconSize: [18, 18], iconAnchor: [9, 18] }) })
+        .bindTooltip(`<b>${esc(n.codigo || "")}</b> ${esc(n.host || n.nombre || "")}<br>No ubicado: ${esc(n.motivo || "")}`
+          + (n.desde ? `<br>Caído desde ${esc(horaCorta(n.desde))}` : ""), { direction: "top", offset: [0, -16] })
+        .addTo(capa);
+    });
+    vivo.capaGris = capa;
+    if (verGrises()) capa.addTo(mapa);
+    if (!vivo.botonGrises) {
+      const Boton = L.Control.extend({
+        options: { position: "topright" },
+        onAdd() {
+          const b = L.DomUtil.create("button", "uc-vivo-grises");
+          b.type = "button";
+          L.DomEvent.disableClickPropagation(b);
+          b.onclick = () => {
+            const ver = !verGrises();
+            try { localStorage.setItem("uc.vivo.grises", ver ? "1" : "0"); } catch (e) { /* private mode: only for this page */ }
+            vivo.grisesSinGuardar = !ver;
+            if (vivo.capaGris) { if (ver) vivo.capaGris.addTo(mapa); else vivo.capaGris.remove(); }
+            textoGrises();
+          };
+          return b;
+        },
+      });
+      vivo.botonGrises = new Boton().addTo(mapa);
+    }
+    vivo.nGrises = grises.length;
+    textoGrises();
+  }
+
+  function textoGrises() {
+    const b = vivo.botonGrises && vivo.botonGrises.getContainer();
+    if (!b) return;
+    const n = vivo.nGrises || 0;
+    b.textContent = `${verGrises() ? "Ocultar" : "Mostrar"} ${n} no ubicado${n === 1 ? "" : "s"}`;
+    b.title = "Clientes caídos que no están en el esquema de una zona, en su coordenada de COORDENADA CLIENTES (información no confirmada)";
+    b.classList.toggle("oculto", !verGrises());
+    b.hidden = !n;
   }
 
   function pintarContador(mapa, r) {

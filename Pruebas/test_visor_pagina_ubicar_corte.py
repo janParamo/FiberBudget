@@ -244,7 +244,9 @@ VIVO = {"ok": True, "activo": True, "actualizado_en": "2026-12-29T10:02:00+00:00
                       "casa": [12.1008, -86.2978], "sospecha": 0, "nivel": "rojo", "ruta_mapa": {"sin_servicio": [[[12.1008, -86.2978], [12.101, -86.298]]], "con_servicio": []}},
                      {"codigo": "C10004", "nombre": "Cuatro", "host": "C10004 Cuatro", "desde": "2026-12-29T09:00:00+00:00", "lugar": "MF Otra · SPL Q salida 1",
                       "casa": [12.1003, -86.3013], "sospecha": 1, "nivel": "naranja", "ruta_mapa": {"sin_servicio": [[[12.1003, -86.3013], [12.1, -86.301]]], "con_servicio": []}}],
-        "no_ubicados": [{"codigo": "C99999", "nombre": "Nadie", "host": "C99999 Nadie", "motivo": "no está en el esquema de ninguna zona que usted vea"}]}
+        "no_ubicados": [{"codigo": "C99999", "nombre": "Nadie", "host": "C99999 Nadie", "motivo": "no está en el esquema de ninguna zona que usted vea"},
+                        {"codigo": "C99998", "nombre": "Sin zona", "host": "C99998 Sin zona", "desde": "2026-12-29T09:30:00+00:00",
+                         "motivo": "no está en el esquema de ninguna zona que usted vea", "casa": [12.105, -86.29]}]}
 
 
 def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
@@ -260,7 +262,19 @@ def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
             assert await p.evaluar("document.querySelectorAll('path.uc-luz-sin').length") == 2
             assert await p.evaluar("document.querySelectorAll('path.uc-luz-naranja').length") == 1
             assert await p.evaluar("document.querySelectorAll('.uc-pin-naranja').length") == 1
-            assert (await p.evaluar("document.querySelector('.uc-vivo-contador').textContent")).strip().startswith("4 caídos · 1 corte probable")
+            assert (await p.evaluar("document.querySelector('.uc-vivo-contador').textContent")).strip().startswith("5 caídos · 1 corte probable")
+            # Jan: the unplaced with a sure saved house, as a grey pin (no route, no suspect), and they can be hidden; the choice is remembered
+            assert await p.evaluar("document.querySelectorAll('.uc-pin-gris').length") == 1
+            assert (await p.evaluar("document.querySelector('.uc-vivo-grises').textContent")).strip() == "Ocultar 1 no ubicado"
+            await p.evaluar("document.querySelector('.uc-vivo-grises').click(); true")
+            await p.esperar("document.querySelectorAll('.uc-pin-gris').length === 0", 5)
+            assert (await p.evaluar("document.querySelector('.uc-vivo-grises').textContent")).strip() == "Mostrar 1 no ubicado"
+            assert await p.evaluar("localStorage.getItem('uc.vivo.grises')") == "0"
+            await p.evaluar("window.UbicarCorte.vivo(); true")
+            await p.esperar("document.querySelectorAll('.uc-pin-caido').length === 3", 10)
+            assert await p.evaluar("document.querySelectorAll('.uc-pin-gris').length") == 0                # still hidden after a refresh
+            await p.evaluar("document.querySelector('.uc-vivo-grises').click(); true")
+            await p.esperar("document.querySelectorAll('.uc-pin-gris').length === 1", 5)
             await p.evaluar("document.querySelector('.uc-vivo-contador').click(); true")
             await p.esperar("!document.getElementById('uc-panel-vivo').hidden", 10)
             texto = await p.evaluar("document.getElementById('uc-panel-vivo').textContent")
@@ -269,6 +283,7 @@ def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
             await p.evaluar("window.__respuestas.caidas_en_vivo = () => ({ok: true, activo: true, actualizado_en: '2026-12-29T10:09:00+00:00', "
                             "ultima_consulta_ok: '2026-12-29T10:09:00+00:00', error: null, resumen: '', sospechosos: [], clientes: [], no_ubicados: []});"
                             "window.UbicarCorte.vivo(); true")
-            await p.esperar("document.querySelectorAll('.uc-pin-caido, .uc-marca-sospecha').length === 0", 10)     # they came back: the red goes away
+            await p.esperar("document.querySelectorAll('.uc-pin-caido, .uc-marca-sospecha, .uc-pin-gris').length === 0", 10)
+            assert await p.evaluar("document.querySelector('.uc-vivo-grises').hidden")     # they came back: the red goes away
             assert await p.errores() == []
     asyncio.run(caso())

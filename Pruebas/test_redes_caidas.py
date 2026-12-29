@@ -164,6 +164,21 @@ def test_a_client_not_in_the_scheme_is_listed_apart(zona):
     assert [(n["codigo"], n["motivo"]) for n in r["no_ubicados"]] == [("C99999", "no está en el esquema de ninguna zona que usted vea")]
 
 
+def test_an_unplaced_client_carries_its_saved_house_only_when_it_is_sure(zona):
+    con, admin, p, ids = zona
+    import json
+    from visor_rutas.redes import lugares
+    carpeta = lugares.guardar_carpeta(con, admin, nombre="COORDENADA CLIENTES")["id"]
+    for codigo, lon, lat in (("C99998", -86.2975, 12.1003), ("C99997", -86.30, 12.10), ("C99997", -86.40, 12.20)):
+        con.execute("INSERT INTO redes.lugares_elementos (carpeta_id, tipo, nombre, geom, propiedades, creado_por) VALUES "
+                    "(%s, 'marca', %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s, %s)",
+                    (carpeta, codigo, lon, lat, json.dumps({"origen": "coordenadas_clientes", "codigo": codigo}), admin["id"]))
+    r = caidas.analizar(con, admin, caidas.leer_lista("C99998 Uno\nC99997 Dos\nC99999 Tres"), VACIO)
+    casas = {n["codigo"]: n.get("casa") for n in r["no_ubicados"]}
+    assert casas["C99998"] == pytest.approx([12.1003, -86.2975])
+    assert casas["C99997"] is None and casas["C99999"] is None          # two saved houses: not sure which; none saved: nothing
+
+
 def test_a_repeated_client_counts_once(zona):
     con, admin, p, ids = zona
     r = caidas.triangular(con, admin, lista=_lista("C10001", "C10001", "C10002"), kmz=VACIO)
