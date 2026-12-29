@@ -20,6 +20,25 @@ class KmzVacio:
 VACIO = KmzVacio()
 
 
+class KmzLineas:
+    """The KMZ database with only the given lines of red_lineas: [(nombre, descripcion, [(lat, lon)])]."""
+
+    def __init__(self, lineas):
+        self.lineas, self._filas = lineas, []
+
+    def execute(self, sql, params=None):
+        import json
+        self._filas = ([{"id": i + 1, "nombre": n, "descripcion": d, "geo": json.dumps({"type": "LineString", "coordinates": [[lon, lat] for lat, lon in l]})}
+                        for i, (n, d, l) in enumerate(self.lineas)] if "red_lineas" in sql else [])
+        return self
+
+    def fetchall(self):
+        return self._filas
+
+    def close(self):
+        pass
+
+
 def _v(lat, lon):
     return {"lat": lat, "lon": lon}
 
@@ -179,3 +198,26 @@ def test_a_triangulation_is_saved_and_opened_again(zona):
     assert lista[0]["id"] == r["caida_id"] and lista[0]["resumen"] == "2 de 2 ubicados" and lista[0]["sospechosos"] == ["MF A · SPL A"]
     otra = caidas.caida_guardada(con, admin, id=r["caida_id"])
     assert otra["sospechosos"][0]["mufa"] == "MF A" and "C10001" in otra["lista"]
+
+
+CASA_1 = (12.1012, -86.2978)
+CASA_2 = (12.1006, -86.2985)
+
+
+def test_the_drops_of_the_down_clients_are_red_too(zona):
+    # Jan: the clients' drops (house -> network) are also painted red on the map
+    con, admin, p, ids = zona
+    kmz = KmzLineas([("C10001 Uno", "CLIENTE ORO", [CASA_1, (12.1010, -86.2980)])])
+    r = caidas.triangular(con, admin, lista=_lista("C10001", "C10003"), kmz=kmz)
+    c1 = next(c for c in r["clientes"] if c["codigo"] == "C10001")
+    assert c1["casa"] == list(CASA_1)
+    assert any(list(CASA_1) in pieza for pieza in c1["ruta_mapa"]["sin_servicio"])
+
+
+def test_with_several_drops_the_one_with_the_id_of_the_list_wins(zona):
+    con, admin, p, ids = zona
+    kmz = KmzLineas([("C10001 Uno", "CLIENTE ORO", [CASA_1, (12.1010, -86.2980)]),
+                     ("C10001 Uno Sede 2", "CLIENTE RUBI<br>ID777777", [CASA_2, (12.1010, -86.2980)])])
+    r = caidas.triangular(con, admin, lista="C10001 Uno Sede 2 ID777777\nC10003 Tres", kmz=kmz)
+    c1 = next(c for c in r["clientes"] if c["codigo"] == "C10001")
+    assert c1["casa"] == list(CASA_2)
