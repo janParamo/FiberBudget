@@ -182,13 +182,18 @@ def analizar(con: Any, actor: dict[str, Any], filas: list[dict[str, Any]], kmz: 
     A row may carry `clave` (Zabbix's host): rows are told apart by it, so two hosts of the same client (two sites) both count."""
     clientes: list[dict[str, Any]] = []
     no_ubicados: list[dict[str, Any]] = []
-    en_duda: list[tuple[dict[str, Any], str, list[dict[str, Any]]]] = []
+    en_duda: list[tuple[dict[str, Any], str, list[dict[str, Any]], LatLon | None]] = []
     vistos: set[str] = set()
     total = 0
 
-    def fuera(f: dict[str, Any], codigo: str | None, motivo: str) -> None:
+    def fuera(f: dict[str, Any], codigo: str | None, motivo: str, punto: LatLon | None = None) -> None:
+        # the saved house («COORDENADA CLIENTES») only when it is sure: the site the host name chose, or the client's only saved house
+        if punto is None and codigo:
+            casas = ubicar_corte.casas_guardadas(con, codigo)
+            punto = casas[0] if len(casas) == 1 else None
         no_ubicados.append({"codigo": codigo or f["id_servicio"], "nombre": f["nombre"], "puerto": f.get("puerto"), "motivo": motivo,
-                            "clave": f.get("clave"), "host": f.get("host"), "desde": f.get("desde")})
+                            "clave": f.get("clave"), "host": f.get("host"), "desde": f.get("desde"),
+                            "casa": [punto[0], punto[1]] if punto else None})
 
     def poner(f: dict[str, Any], codigo: str, lugar: dict[str, Any], nota: str | None) -> None:
         try:
@@ -224,16 +229,16 @@ def analizar(con: Any, actor: dict[str, Any], filas: list[dict[str, Any]], kmz: 
         lugar, nota, dudas = ubicar_corte.elegir_lugar(lugares, punto=punto, id_servicio=f["id_servicio"], kmz_cliente=kmz_cliente,
                                                        zonas=ubicar_corte.zonas_cerca(con, punto) if punto else None)
         if lugar is None:
-            en_duda.append((f, codigo, dudas))
+            en_duda.append((f, codigo, dudas, punto))
         else:
             poner(f, codigo, lugar, nota)
     zonas = {c["proyecto_id"] for c in clientes}
-    for f, codigo, dudas in en_duda:                                   # the zones of the others decide; still in doubt: left out, and said so
+    for f, codigo, dudas, punto in en_duda:                                   # the zones of the others decide; still in doubt: left out, and said so
         quedan = [u for u in dudas if u["proyecto_id"] in zonas]
         if len(quedan) == 1:
             poner(f, codigo, quedan[0], "Elegido por la zona de los otros clientes caídos")
         else:
-            fuera(f, codigo, f"está en {len(dudas)} lugares del esquema y no se pudo decidir cuál")
+            fuera(f, codigo, f"está en {len(dudas)} lugares del esquema y no se pudo decidir cuál", punto)
 
     sospechosos: list[dict[str, Any]] = []
     for punto_comun, grupo in (_agrupar(clientes) if clientes else []):

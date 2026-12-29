@@ -948,6 +948,13 @@ body.ventana-aparte .mensaje { bottom: 16px; }
 .uc-vivo-contador { font: 600 13px/1.2 inherit; padding: 7px 11px; border-radius: 8px; border: 1px solid #ff3b3b; background: rgba(20, 20, 20, .88); color: #fff;
   cursor: pointer; box-shadow: 0 0 12px rgba(255, 59, 59, .5); }
 .uc-vivo-contador[hidden] { display: none; }
+/* the unplaced down clients at their saved house: grey, still (not confirmed information), and the button that hides / shows them */
+.uc-pin-gris i { display: block; width: 18px; height: 18px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #8a8f98;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); opacity: .9; }
+.uc-vivo-grises { font: 600 12px/1.2 inherit; padding: 5px 10px; border-radius: 8px; border: 1px solid #8a8f98; background: rgba(20, 20, 20, .85);
+  color: #e6e6e6; cursor: pointer; }
+.uc-vivo-grises.oculto { color: #9aa0a6; border-style: dashed; }
+.uc-vivo-grises[hidden] { display: none; }
 .uc-vivo-contador.con-error { border-color: #ffd400; box-shadow: 0 0 10px rgba(255, 212, 0, .4); }
 .uc-vivo-rojo { color: #ff6b6b; }
 .uc-vivo-naranja { color: #ffb347; }
