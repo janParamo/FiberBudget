@@ -27,7 +27,7 @@ This limits the program's user to one single read method, even if its token leak
 2. Fill in:
    - **Name:** `FiberBudget API`
    - **User type:** `User`
-   - **Access to UI elements:** uncheck everything. The program does not use the web interface.
+   - **Access to UI elements:** Zabbix 7.0 requires at least one. Check only **Monitoring → Problems**: it is read-only, and it only shows what step 2 allows. Uncheck everything else, and uncheck **Default access to new UI elements**. The program does not use the web interface.
    - **Access to API:** ✔ **Enabled**
    - **API methods:** choose **Allow list** and type `trigger.get`.
    - **Access to actions:** uncheck everything.
