@@ -90,6 +90,31 @@ C24580 Tropigas de Nicaragua S.A. El Raizon ID002712"""
     assert filas[3]["puerto"] == "0/2/1" and filas[4]["olt"] is None
 
 
+def test_the_list_can_come_in_any_order_with_code_name_and_id():
+    # Jan: it will not always come in the NOC's format: what matters is the code, the name and the ID
+    texto = """Código\tNombre\tID
+C30112\tCairo Orlando Casanova Sequeira\tID250970
+C25347, Dorys Anaeli Ordoez Prado, ID002840
+C28357 Wilfredo Palma Cerrato ID331990
+C33969 - Nelson Boudier Orozco
+ID394410 Water Technologies de Honduras, S.A.
+| C36056 | MARIA JOSE AYERDIS ZAMORA | ID506200 | 0/2/3 |
+C24179 YASER HERNANDEZ; C25236 Clifford Jose Ramirez Barreto
+C36195\tAida Garcia Reyes\t525130"""
+    filas = caidas.leer_lista(texto)
+    assert [(f["codigo"], f["id_servicio"], f["nombre"]) for f in filas] == [
+        ("C30112", "ID250970", "Cairo Orlando Casanova Sequeira"),
+        ("C25347", "ID002840", "Dorys Anaeli Ordoez Prado"),
+        ("C28357", "ID331990", "Wilfredo Palma Cerrato"),
+        ("C33969", None, "Nelson Boudier Orozco"),
+        (None, "ID394410", "Water Technologies de Honduras, S.A."),
+        ("C36056", "ID506200", "MARIA JOSE AYERDIS ZAMORA"),
+        ("C24179", None, "YASER HERNANDEZ"),
+        ("C25236", None, "Clifford Jose Ramirez Barreto"),
+        ("C36195", "ID525130", "Aida Garcia Reyes")]                  # an ID column with the number alone
+    assert filas[5]["puerto"] == "0/2/3" and filas[5]["olt"] is None
+
+
 def test_two_clients_of_the_same_secondary_splitter_converge_there(zona):
     con, admin, p, ids = zona
     r = caidas.triangular(con, admin, lista=_lista("C10001", "C10002"), kmz=VACIO)

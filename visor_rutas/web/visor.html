@@ -1017,10 +1017,11 @@
       </table>
     </div>
     <div id="uc-panel-caidas" class="uc-panel vm-cuerpo" data-uc-panel="caidas" hidden>
-      <p class="nota">Pegue la lista de clientes caídos tal como llega (OLT | puerto | ONU | C12345 nombre / ID). El programa ubica a cada uno en el esquema de zona
+      <p class="nota">Pegue la lista de clientes caídos como llegue: la tabla del NOC, columnas de una hoja o una línea por cliente con su código, nombre e ID
+        (C12345 nombre ID123456). El programa ubica a cada uno en el esquema de zona
         y busca dónde convergen: la mufa (y el splitter) a donde mandar la cuadrilla. Solo funciona con las zonas ya hechas en el esquema.</p>
       <textarea id="uc-caidas-lista" class="uc-caidas-lista" rows="8" spellcheck="false"
-        placeholder="| MGA-ENT-OLT-001 | 0/2/3 | 34 | C30112 Cairo Orlando Casanova Sequeira - ID250970 |"></textarea>
+        placeholder="C30112 Cairo Orlando Casanova Sequeira ID250970&#10;C25347 Dorys Anaeli Ordoez Prado ID002840"></textarea>
       <div class="uc-acciones"><button id="uc-triangular" type="button" class="btn btn-primario">Triangular</button>
         <span id="uc-caidas-estado" class="estado"></span></div>
       <div id="uc-caidas-resultado" class="uc-caidas-resultado" hidden>
@@ -1701,7 +1702,7 @@
   <script src="redes/fusion_hilos.js"></script>
   <script src="redes/lienzo.js"></script>
   <script src="redes/problemas.js?v=2"></script>
-  <script src="redes/ubicar_corte.js?v=7"></script>
+  <script src="redes/ubicar_corte.js?v=8"></script>
   <script src="redes/pendientes.js"></script>
   <script src="redes/migracion.js"></script>
   <script src="redes/respaldos.js"></script>

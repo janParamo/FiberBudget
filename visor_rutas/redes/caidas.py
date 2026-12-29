@@ -21,38 +21,55 @@ from visor_rutas.redes import lienzo, proyectos, ubicar_corte
 from visor_rutas.redes.db import DatosInvalidos, ErrorRedes, NoEncontrado
 
 CODIGO = re.compile(r"\b(C\d{3,7})\b", re.I)
-SEPARADORES = re.compile(r"(?:\s*[-/|]\s*){2,}")
+SEPARADORES = re.compile(r"(?:\s*[-/|;]\s*){2,}")
+PUERTO = re.compile(r"^\d{1,2}/\d{1,2}/\d{1,3}$")                 # the OLT port: frame/slot/port
+OLT = re.compile(r"\bOLT\b", re.I)
+ONU = re.compile(r"^\d{1,4}$")
+SOLO_ID = re.compile(r"^\d{5,7}$")                                  # an ID column with the number alone
+BORDES = " \t-/|,;:"
 LatLon = tuple[float, float]
 
 
 # --------------------------------------------------------------------------- the list
 def leer_lista(texto: Any) -> list[dict[str, Any]]:
-    """[{codigo, id_servicio, nombre, olt, puerto, onu, linea}] from the NOC's table (OLT | port | ONU | «C##### name / ID######») or loose lines with a code."""
+    """[{codigo, id_servicio, nombre, olt, puerto, onu, linea}] from whatever arrives: the NOC's table (OLT | port | ONU | «C##### name / ID######»),
+    columns copied from a sheet (tabs), or loose lines «C12345 name ID123456» with any separator; several clients on one line count apart.
+    Jan: what matters is the code, the name and the ID. The OLT, port and ONU are found by their look, not by their place."""
     filas = []
     for linea in str(texto or "").splitlines():
         crudo = linea.strip()
         if not crudo:
             continue
         olt = puerto = onu = None
-        if "|" in crudo:
-            celdas = [c.strip() for c in crudo.strip("|").split("|")]
+        if "|" in crudo or "\t" in crudo:
+            celdas = [c.strip() for c in re.split(r"[|\t]", crudo)]
             celdas = [c for c in celdas if c]
-            if len(celdas) >= 4:
-                olt, puerto, onu = celdas[0], celdas[1], celdas[2]
-                cliente = " ".join(celdas[3:])
-            else:
-                cliente = " ".join(celdas)
+            resto = []
+            for k, c in enumerate(celdas):
+                if puerto is None and PUERTO.match(c):
+                    puerto = c
+                elif olt is None and OLT.search(c) and not CODIGO.search(c):
+                    olt = c
+                elif puerto is not None and onu is None and ONU.match(c) and k and celdas[k - 1] == puerto:
+                    onu = c
+                else:
+                    resto.append(f"ID{c}" if SOLO_ID.match(c) else c)
+            cliente = " | ".join(resto)
         else:
             cliente = crudo
-        m = CODIGO.search(cliente)
-        id_servicio = ubicar_corte._id_servicio(cliente)
-        if not m and not id_servicio:
-            continue
-        nombre = ubicar_corte.ID_SERVICIO.sub(" ", CODIGO.sub(" ", cliente))
-        nombre = SEPARADORES.sub(" / ", nombre)
-        nombre = " ".join(nombre.split()).strip(" -/|")
-        filas.append({"codigo": m.group(1).upper() if m else None, "id_servicio": id_servicio, "nombre": nombre, "olt": olt, "puerto": puerto, "onu": onu,
-                      "linea": crudo})
+        marcas = list(CODIGO.finditer(cliente))
+        trozos = ([cliente[m.start():(marcas[n + 1].start() if n + 1 < len(marcas) else len(cliente))] for n, m in enumerate(marcas)]
+                  if len(marcas) > 1 else [cliente])
+        for trozo in trozos:
+            m = CODIGO.search(trozo)
+            id_servicio = ubicar_corte._id_servicio(trozo)
+            if not m and not id_servicio:
+                continue
+            nombre = ubicar_corte.ID_SERVICIO.sub(" ", CODIGO.sub(" ", trozo))
+            nombre = SEPARADORES.sub(" / ", nombre)
+            nombre = " ".join(nombre.split()).strip(BORDES)
+            filas.append({"codigo": m.group(1).upper() if m else None, "id_servicio": id_servicio, "nombre": nombre, "olt": olt, "puerto": puerto,
+                          "onu": onu, "linea": crudo})
     return filas
 
 
