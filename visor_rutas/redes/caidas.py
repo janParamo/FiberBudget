@@ -130,10 +130,14 @@ def _seguidos(tramos: list[dict[str, Any]]) -> list[LatLon]:
 
 # --------------------------------------------------------------------------- the triangulation
 def _ubicar(con: Any, actor: dict[str, Any], f: dict[str, Any], codigo: str, lugar: dict[str, Any], nota: str | None, kmz: Any) -> dict[str, Any]:
-    casa = ubicar_corte.casa_guardada(con, codigo, (lugar["lat"], lugar["lon"])) if lugar.get("lat") is not None else None
-    rec = ubicar_corte.recorrido(con, actor, lugar, casa=casa, acometida=None, kmz=kmz)
     inicio = ubicar_corte.red_elemento(con, lugar["mufa_id"])
-    donde = casa or (float(inicio["lat"]), float(inicio["lon"]))
+    cerca = (float(inicio["lat"]), float(inicio["lon"]))
+    # the drop of the client (house -> network) from the KMZ, as in the cut, so it is painted red too; oriented to the saved house when there is one
+    linea = ubicar_corte._linea_del_codigo(kmz, codigo, cerca, f["id_servicio"] or lugar.get("id_servicio")) if kmz is not None else None
+    cliente = ubicar_corte._con_casa_guardada(linea, ubicar_corte.casa_guardada(con, codigo, cerca), codigo)
+    casa = tuple(cliente["casa"]) if cliente else None
+    rec = ubicar_corte.recorrido(con, actor, lugar, casa=casa, acometida=cliente.get("acometida") if cliente else None, kmz=kmz)
+    donde = casa or cerca
     return {"codigo": codigo, "nombre": lugar.get("nombre") or f["nombre"], "id_servicio": f["id_servicio"] or lugar.get("id_servicio"),
             "olt": f["olt"], "puerto": f["puerto"], "onu": f["onu"], "lugar": lugar["texto"], "eleccion": nota or "", "proyecto_id": lugar["proyecto_id"],
             "casa": [donde[0], donde[1]], "mufa": {"nombre": inicio["nombre"], "lat": float(inicio["lat"]), "lon": float(inicio["lon"])},

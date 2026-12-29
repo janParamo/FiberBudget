@@ -359,21 +359,23 @@ def _coordenada(texto: Any) -> LatLon:
     return lat, lon
 
 
-def _linea_del_codigo(kmz: Any, codigo: str, cerca: LatLon) -> dict[str, Any] | None:
-    """The client line of the KMZ of `codigo` nearest to its mufa, oriented from the house (the end farther from the mufa)."""
-    filas = kmz.execute("SELECT id, nombre, ST_AsGeoJSON(geom, 7) AS geo FROM red_lineas WHERE geom IS NOT NULL AND upper(nombre) ~ %s",
+def _linea_del_codigo(kmz: Any, codigo: str, cerca: LatLon, id_servicio: str | None = None) -> dict[str, Any] | None:
+    """The client line of the KMZ of `codigo` nearest to its mufa, oriented from the house (the end farther from the mufa).
+    With `id_servicio`, a line whose description carries that ID wins (a client with several sites has several drops)."""
+    filas = kmz.execute("SELECT id, nombre, descripcion, ST_AsGeoJSON(geom, 7) AS geo FROM red_lineas WHERE geom IS NOT NULL AND upper(nombre) ~ %s",
                         (f"^\\s*{re.escape(codigo)}\\b",)).fetchall()
     mejor = None
     for f in filas:
         m = CODIGO.match(f["nombre"] or "")
         if not m or m.group(1).upper() != codigo:
             continue
+        otra = not (id_servicio and _id_servicio(f.get("descripcion")) == id_servicio)
         for linea in enlace_kmz._de_geojson(f["geo"]):
             da, db = enlace_kmz.distancia_m(cerca, linea[0]), enlace_kmz.distancia_m(cerca, linea[-1])
             orden = linea if da > db else list(reversed(linea))
             d = min(da, db)
-            if d <= 500 and (mejor is None or d < mejor[0]):
-                mejor = (d, {"codigo": codigo, "nombre": m.group(2).strip(), "casa": orden[0], "acometida": orden})
+            if d <= 500 and (mejor is None or (otra, d) < mejor[0]):
+                mejor = ((otra, d), {"codigo": codigo, "nombre": m.group(2).strip(), "casa": orden[0], "acometida": orden})
     return mejor[1] if mejor else None
 
 
