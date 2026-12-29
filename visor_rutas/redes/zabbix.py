@@ -24,6 +24,8 @@ from visor_rutas.redes import caidas, lienzo, proyectos
 
 log = logging.getLogger(__name__)
 CLIENTE = re.compile(r"^\s*C\d{3,7}\b", re.I)
+# wireless links (not GPON fibre clients, Jan 2026-12-29): PBE / PTMP / AIRPAK anywhere as a word of the name, SU only at its start ("SU-22559-…")
+INALAMBRICO = re.compile(r"(^|[\s_-])(PBE\d*|PTMP|AIRPAK)([\s_-]|$)|^\s*SU[\s_-]", re.I)
 SISTEMA = {"id": None, "nombre": "Zabbix", "rol": "administrador", "borrado_en": None}   # the cycle sees every zone; the answers are filtered per person
 
 
@@ -78,11 +80,11 @@ def problemas(url: str, token: str, trigger: str, *, post: Callable[..., Any] | 
 
 
 def filas_de_hosts(lista: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The hosts that are clients (their name starts with a code) as rows of caidas.leer_lista, with clave = the host id, host and desde."""
+    """The hosts that are fibre clients (their name starts with a code and is not a wireless link) as rows of caidas.leer_lista, with clave = the host id, host and desde."""
     filas = []
     for h in lista:
         nombre = str(h.get("nombre") or "")
-        if not CLIENTE.match(nombre):
+        if not CLIENTE.match(nombre) or INALAMBRICO.search(nombre):
             continue
         leidas = caidas.leer_lista(nombre)
         if leidas:

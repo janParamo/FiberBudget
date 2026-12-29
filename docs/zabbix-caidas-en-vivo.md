@@ -121,6 +121,7 @@ After the test, clear the token from the terminal history (`history -d <number>`
 ## Which hosts count as clients
 
 - Only hosts whose **name starts with a client code**: «C20810 …», «C25898- …».
+- Wireless links are not fibre clients, and are ignored even when they carry a code: names with **PBE**, **PTMP** or **AIRPAK** as a word («C22057-PBE-…», «PTMP-PBE500-…», «PBE-22753-…»), or that start with **SU-** («SU-22559-…»).
 - Switches, OLTs («MGA-…-SW-…», «…-OLT-…») and the clients' internal servers («SRV-PDC», «BD1-…») are ignored.
 - The host's site is chosen with the ID in the name if there is one («… ID245030 …»). Otherwise the rest of the name («Chinandega», «LEON») is matched with the client's KMZ lines.
 - **Tip:** for clients with several sites, putting the ID in each host's name makes the placement exact.

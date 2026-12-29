@@ -75,6 +75,18 @@ def test_only_hosts_named_with_a_client_code_are_clients():
     assert filas[1]["nombre"] == "BANCO AVANZ - LEON" and filas[0]["host"] == "C20810 Casa Pellas Chinandega ID245030 - INTER"
 
 
+def test_wireless_hosts_are_not_fibre_clients_even_with_a_code():
+    filas = zabbix.filas_de_hosts([
+        {"hostid": "13056", "nombre": "C22057-PBE-SAMUEL-SANTOS", "desde": "x"},
+        {"hostid": "13057", "nombre": "PTMP-PBE500-20109-AIRPAK-PALI-BELMONTE-GRUTA-XAVIER", "desde": "x"},
+        {"hostid": "13058", "nombre": "PBE-22753-NICA-TRANSPORT", "desde": "x"},
+        {"hostid": "13060", "nombre": "C29229-Cruz-Roja-Nica-Don Bosco", "desde": "x"},
+        {"hostid": "13061", "nombre": "SU-22559-ZERMAT-NUEVA-GUINEA", "desde": "x"},
+        {"hostid": "13062", "nombre": "C30001 Super Sur - SU sucursal", "desde": "x"},
+        {"hostid": "13063", "nombre": "C30002-AIRPAK-RIVAS", "desde": "x"}])
+    assert [f["codigo"] for f in filas] == ["C29229", "C30001"]
+
+
 def test_the_cycle_keeps_who_is_down_and_the_live_snapshot(zona):
     con, admin, p, ids = zona
     con.execute("DELETE FROM redes.caidas_vivo; DELETE FROM redes.zabbix_caidas; DELETE FROM redes.caidas")
