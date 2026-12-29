@@ -54,6 +54,7 @@ class Settings:
     zabbix_token: str = ""               # ZABBIX_TOKEN: API token of a read-only Zabbix user (never logged)
     zabbix_intervalo_s: int = 60
     zabbix_trigger: str = "Unavailable by ICMP ping"
+    zabbix_max_dias: int = 7
     max_candidatos: int = 5
 
 
@@ -70,7 +71,11 @@ def zabbix_desde_entorno() -> dict[str, Any]:
         intervalo = max(30, int(os.getenv("ZABBIX_INTERVALO_S", "60") or 60))
     except ValueError:
         raise RuntimeError("Environment variable ZABBIX_INTERVALO_S must be a whole number of seconds")
-    return {"activo": activo, "url": url, "token": token, "intervalo_s": intervalo,
+    try:
+        max_dias = max(0, int(os.getenv("ZABBIX_MAX_DIAS", "7") or 7))      # problems open longer than this are left out (0: no limit)
+    except ValueError:
+        raise RuntimeError("Environment variable ZABBIX_MAX_DIAS must be a whole number of days (0: no limit)")
+    return {"activo": activo, "url": url, "token": token, "intervalo_s": intervalo, "max_dias": max_dias,
             "trigger": os.getenv("ZABBIX_TRIGGER", "").strip() or "Unavailable by ICMP ping"}
 
 
@@ -163,6 +168,7 @@ def get_settings() -> Settings:
         zabbix_token=zbx["token"],
         zabbix_intervalo_s=zbx["intervalo_s"],
         zabbix_trigger=zbx["trigger"],
+        zabbix_max_dias=zbx["max_dias"],
     )
 
 

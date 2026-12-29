@@ -24,8 +24,11 @@ from visor_rutas.redes import caidas, lienzo, proyectos
 
 log = logging.getLogger(__name__)
 CLIENTE = re.compile(r"^\s*C\d{3,7}\b", re.I)
-# wireless links (not GPON fibre clients, Jan 2026-12-29): PBE / PTMP / AIRPAK anywhere as a word of the name, SU only at its start ("SU-22559-…")
-INALAMBRICO = re.compile(r"(^|[\s_-])(PBE\d*|PTMP|AIRPAK)([\s_-]|$)|^\s*SU[\s_-]", re.I)
+# equipment, not GPON fibre clients (Jan 2026-12-29): wireless links (PBE…, PTP, PTMP, AIRPAK/AIRPACK, NANOSTATION…), FortiGate firewalls (FGT…),
+# access points, wifi and masters, anywhere as a word of the name; SU only at its start ("SU-22559-…")
+INALAMBRICO = re.compile(r"(^|[\s_-])(PBE\w*|PTP|PTMP|AIRPA[CK]K?|NANOSTATION\w*|FGT\w*|AP|WIFI|MASTER)([\s_-]|$)|^\s*SU[\s_-]", re.I)
+FORMATO = 2                 # the version of the live snapshot: a snapshot of an older version is recomputed even with the same hosts down
+RECALCULAR_S = 10 * 60      # with the same hosts down, the snapshot is still recomputed this often (the zone schemas change)
 SISTEMA = {"id": None, "nombre": "Zabbix", "rol": "administrador", "borrado_en": None}   # the cycle sees every zone; the answers are filtered per person
 
 
@@ -93,28 +96,45 @@ def filas_de_hosts(lista: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- the cycle
-def ciclo(con: Any, actor: dict[str, Any], actuales: list[dict[str, Any]], *, kmz: Any) -> dict[str, Any]:
-    """One answer of Zabbix -> redes.zabbix_caidas up to date and the live snapshot (recomputed and saved only when the set of down hosts changed)."""
+def _antiguo(f: dict[str, Any], limite: float | None) -> bool:
+    if limite is None:
+        return False
+    try:
+        return datetime.fromisoformat(str(f.get("desde"))).timestamp() < limite
+    except (TypeError, ValueError):
+        return False
+
+
+def ciclo(con: Any, actor: dict[str, Any], actuales: list[dict[str, Any]], *, kmz: Any, max_dias: int = 0) -> dict[str, Any]:
+    """One answer of Zabbix -> redes.zabbix_caidas up to date and the live snapshot. The snapshot is recomputed when the set of down hosts changed,
+    when it is of an older version, or every RECALCULAR_S; it is saved in «Caídas guardadas» only when the set changed.
+    Problems open longer than max_dias (0: no limit) are left out of the snapshot and only counted (clients cancelled, equipment gone)."""
     from psycopg.types.json import Jsonb
-    filas = filas_de_hosts(actuales)
+    todas = filas_de_hosts(actuales)
+    limite = datetime.now(timezone.utc).timestamp() - max_dias * 86400 if max_dias else None
+    filas = [f for f in todas if not _antiguo(f, limite)]
+    antiguos = len(todas) - len(filas)
     claves = sorted({f["clave"] for f in filas})
-    for f in filas:
+    for f in todas:
         abierta = con.execute("SELECT id FROM redes.zabbix_caidas WHERE hostid = %s AND hasta IS NULL", (f["clave"],)).fetchone()
         if abierta:
             con.execute("UPDATE redes.zabbix_caidas SET visto_en = now(), host = %s WHERE id = %s", (f["host"], abierta["id"]))
         else:
             con.execute("INSERT INTO redes.zabbix_caidas (hostid, host, codigo, desde) VALUES (%s, %s, %s, %s)",
                         (f["clave"], f["host"], f["codigo"], f.get("desde") or datetime.now(timezone.utc)))
-    con.execute("UPDATE redes.zabbix_caidas SET hasta = now() WHERE hasta IS NULL AND NOT (hostid = ANY(%s))", (claves,))
-    previa = con.execute("SELECT claves, resultado FROM redes.caidas_vivo WHERE id = 1").fetchone()
-    if previa is not None and sorted(previa["claves"] or []) == claves:
+    con.execute("UPDATE redes.zabbix_caidas SET hasta = now() WHERE hasta IS NULL AND NOT (hostid = ANY(%s))", ([f["clave"] for f in todas],))
+    previa = con.execute("SELECT claves, resultado, now() - actualizado_en < make_interval(secs => %s) AS reciente FROM redes.caidas_vivo WHERE id = 1",
+                         (RECALCULAR_S,)).fetchone()
+    mismas = previa is not None and sorted(previa["claves"] or []) == claves
+    if mismas and previa["reciente"] and (previa["resultado"] or {}).get("formato") == FORMATO and (previa["resultado"] or {}).get("antiguos") == antiguos:
         con.execute("UPDATE redes.caidas_vivo SET ultima_consulta_ok = now(), error = NULL WHERE id = 1")
         return previa["resultado"]
     resultado = caidas.analizar(con, actor, filas, kmz) if filas else {"sospechosos": [], "clientes": [], "no_ubicados": [], "resumen": "0 de 0 ubicados"}
+    resultado.update({"formato": FORMATO, "antiguos": antiguos, "max_dias": max_dias})
     con.execute("INSERT INTO redes.caidas_vivo (id, claves, resultado, actualizado_en, ultima_consulta_ok, error) VALUES (1, %s, %s, now(), now(), NULL) "
                 "ON CONFLICT (id) DO UPDATE SET claves = EXCLUDED.claves, resultado = EXCLUDED.resultado, actualizado_en = now(), "
                 "ultima_consulta_ok = now(), error = NULL", (claves, Jsonb(resultado)))
-    if filas:
+    if filas and not mismas:
         lista = "[Zabbix] " + "\n".join(f["host"] for f in filas)
         caidas._guardar(con, actor, lista, resultado)                  # each new snapshot is kept, to look at it again in «Caídas guardadas»
     log.info("Zabbix: %d down client host(s), %s", len(filas), resultado["resumen"])
@@ -136,7 +156,7 @@ def caidas_en_vivo(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
         activo = False
     f = con.execute("SELECT resultado, actualizado_en, ultima_consulta_ok, error FROM redes.caidas_vivo WHERE id = 1").fetchone()
     vacio = {"activo": activo, "actualizado_en": None, "ultima_consulta_ok": None, "error": None, "sospechosos": [], "clientes": [], "no_ubicados": [],
-             "resumen": ""}
+             "resumen": "", "antiguos": 0}
     if f is None:
         return vacio
     r = f["resultado"] or {}
@@ -162,7 +182,8 @@ def caidas_en_vivo(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
         c["sospecha"] = indices.get(c.get("sospecha"))
     return {**vacio, "actualizado_en": f["actualizado_en"].isoformat() if f["actualizado_en"] else None,
             "ultima_consulta_ok": f["ultima_consulta_ok"].isoformat() if f["ultima_consulta_ok"] else None, "error": f["error"],
-            "sospechosos": sospechosos, "clientes": clientes, "no_ubicados": r.get("no_ubicados") or [], "resumen": r.get("resumen") or ""}
+            "sospechosos": sospechosos, "clientes": clientes, "no_ubicados": r.get("no_ubicados") or [], "resumen": r.get("resumen") or "",
+            "antiguos": int(r.get("antiguos") or 0), "max_dias": int(r.get("max_dias") or 0)}
 
 
 # --------------------------------------------------------------------------- the thread of the service
@@ -184,7 +205,7 @@ def una_vez(cfg: dict[str, Any], con_conexion: Callable[[Callable[[Any], Any]], 
     def correr(con: Any) -> None:
         kmz = lienzo.conexion_kmz()
         try:
-            ciclo(con, SISTEMA, actuales, kmz=kmz)
+            ciclo(con, SISTEMA, actuales, kmz=kmz, max_dias=int(cfg.get("max_dias") or 0))
         finally:
             if kmz is not None:
                 kmz.close()

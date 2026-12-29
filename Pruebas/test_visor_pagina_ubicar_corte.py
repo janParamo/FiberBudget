@@ -233,7 +233,7 @@ def test_mass_outage_tab_triangulates_and_shows_the_suspects(con_redes):
 
 
 VIVO = {"ok": True, "activo": True, "actualizado_en": "2026-12-29T10:02:00+00:00", "ultima_consulta_ok": "2026-12-29T10:03:00+00:00", "error": None,
-        "resumen": "3 de 4 ubicados",
+        "resumen": "3 de 4 ubicados", "antiguos": 2, "max_dias": 7,
         "sospechosos": [{"tipo": "splitter", "nivel": "rojo", "mufa": "MF A", "lat": 12.101, "lon": -86.298, "coordenada": "12.10100, -86.29800",
                          "splitter": "SPL A", "cable": None, "clientes": ["C10001", "C10002"], "texto": "MF A · SPL A"},
                         {"tipo": "splitter", "nivel": "naranja", "mufa": "MF Otra", "lat": 12.1, "lon": -86.301, "coordenada": "12.10000, -86.30100",
@@ -278,7 +278,8 @@ def test_live_outages_are_drawn_on_the_map_without_opening_a_tab(con_redes):
             await p.evaluar("document.querySelector('.uc-vivo-contador').click(); true")
             await p.esperar("!document.getElementById('uc-panel-vivo').hidden", 10)
             texto = await p.evaluar("document.getElementById('uc-panel-vivo').textContent")
-            for t in ("MF A", "SPL A", "Corte probable", "12.10100, -86.29800", "C10001", "C10004", "Sin confirmar", "C99999"):
+            for t in ("MF A", "SPL A", "Corte probable", "12.10100, -86.29800", "C10001", "C10004", "Sin confirmar", "C99999",
+                      "2 caídos desde hace más de 7 días no se muestran"):
                 assert t in texto, t
             await p.evaluar("window.__respuestas.caidas_en_vivo = () => ({ok: true, activo: true, actualizado_en: '2026-12-29T10:09:00+00:00', "
                             "ultima_consulta_ok: '2026-12-29T10:09:00+00:00', error: null, resumen: '', sospechosos: [], clientes: [], no_ubicados: []});"

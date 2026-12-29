@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from collections import defaultdict
 from typing import Any
 
@@ -105,6 +106,21 @@ def _coordenada(lat: float, lon: float) -> str:
     return f"{lat:.5f}, {lon:.5f}"
 
 
+JUNTOS_S = 30 * 60          # a cut takes its clients down at once (Jan): two down further apart than this are two separate problems
+
+
+def _cayeron_juntos(clientes: list[dict[str, Any]]) -> bool:
+    """True when at least two went down within JUNTOS_S of each other; without the times (a pasted list) only the count decides."""
+    horas = []
+    for c in clientes:
+        try:
+            horas.append(datetime.fromisoformat(str(c.get("desde"))).timestamp())
+        except (TypeError, ValueError):
+            return True
+    horas.sort()
+    return any(b - a <= JUNTOS_S for a, b in zip(horas, horas[1:]))
+
+
 def _sospechoso(punto: dict[str, Any] | None, clientes: list[dict[str, Any]]) -> dict[str, Any]:
     if punto is None:                                                  # a single client whose fibre goes nowhere: its own place
         c = clientes[0]
@@ -114,7 +130,7 @@ def _sospechoso(punto: dict[str, Any] | None, clientes: list[dict[str, Any]]) ->
     m = punto["mufa"]
     detalle = punto["splitter"] or punto["cable"]
     # ICMP alone cannot tell fibre from power or equipment (Jan): two or more converging on a splitter or fibre is a probable cut; one alone is not confirmed
-    nivel = "rojo" if len(clientes) >= 2 and punto["tipo"] in ("splitter", "fibra", "cable") else "naranja"
+    nivel = "rojo" if len(clientes) >= 2 and punto["tipo"] in ("splitter", "fibra", "cable") and _cayeron_juntos(clientes) else "naranja"
     return {"tipo": punto["tipo"], "nivel": nivel, "mufa": m["nombre"], "lat": m["lat"], "lon": m["lon"], "coordenada": _coordenada(m["lat"], m["lon"]),
             "splitter": punto["splitter"], "cable": punto["cable"] if punto["tipo"] != "splitter" else None,
             "clientes": [c["codigo"] for c in clientes], "texto": f"{m['nombre']} · {detalle}" if detalle else m["nombre"], "clave": punto["clave"]}

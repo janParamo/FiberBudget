@@ -408,6 +408,7 @@
       $("uc-vivo-estado").textContent = "La conexión con Zabbix está apagada (ZABBIX_ACTIVO).";
     } else {
       $("uc-vivo-estado").textContent = `${(r.clientes || []).length} clientes caídos ubicados${r.ultima_consulta_ok ? ` · última consulta ${horaCorta(r.ultima_consulta_ok)}` : ""}`
+        + (r.antiguos ? ` · ${r.antiguos} caídos desde hace más de ${r.max_dias} días no se muestran (ZABBIX_MAX_DIAS)` : "")
         + (r.error ? ` · ${r.error}` : "");
     }
     const porCodigo = {};

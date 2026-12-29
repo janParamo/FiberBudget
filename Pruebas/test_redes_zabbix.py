@@ -77,14 +77,73 @@ def test_only_hosts_named_with_a_client_code_are_clients():
 
 def test_wireless_hosts_are_not_fibre_clients_even_with_a_code():
     filas = zabbix.filas_de_hosts([
-        {"hostid": "13056", "nombre": "C22057-PBE-SAMUEL-SANTOS", "desde": "x"},
-        {"hostid": "13057", "nombre": "PTMP-PBE500-20109-AIRPAK-PALI-BELMONTE-GRUTA-XAVIER", "desde": "x"},
-        {"hostid": "13058", "nombre": "PBE-22753-NICA-TRANSPORT", "desde": "x"},
-        {"hostid": "13060", "nombre": "C29229-Cruz-Roja-Nica-Don Bosco", "desde": "x"},
-        {"hostid": "13061", "nombre": "SU-22559-ZERMAT-NUEVA-GUINEA", "desde": "x"},
-        {"hostid": "13062", "nombre": "C30001 Super Sur - SU sucursal", "desde": "x"},
-        {"hostid": "13063", "nombre": "C30002-AIRPAK-RIVAS", "desde": "x"}])
-    assert [f["codigo"] for f in filas] == ["C29229", "C30001"]
+        {"hostid": "13056", "nombre": "C90020-PBE-CLIENTE-J", "desde": "x"},
+        {"hostid": "13057", "nombre": "PTMP-PBE500-90021-AIRPAK-SITIO-K", "desde": "x"},
+        {"hostid": "13058", "nombre": "PBE-90022-CLIENTE-L", "desde": "x"},
+        {"hostid": "13060", "nombre": "C90023-Cliente-M-Sede Norte", "desde": "x"},
+        {"hostid": "13061", "nombre": "SU-90024-CLIENTE-N", "desde": "x"},
+        {"hostid": "13062", "nombre": "C90025 Comercial Sur - SU sucursal", "desde": "x"},
+        {"hostid": "13063", "nombre": "C90026-AIRPAK-SITIO-O", "desde": "x"}])
+    assert [f["codigo"] for f in filas] == ["C90023", "C90025"]
+
+
+def test_equipment_hosts_are_not_fibre_clients_either():
+    # Jan 2026-12-29, from the real list: firewalls, access points, wifi, masters, radios and other spellings of the wireless links are equipment
+    nombres = ["C90001-NANOSTATION_M3-AIRPACK_SITIO_A", "C90002-PBE5AC400ISO-CLIENTE-B", "C90003-PTP-PBE400ISO-CLIENTE-C-NODO",
+               "C90004-PTP-NSEL-CLIENTE-D", "C90004-AP-CLIENTE-D", "C90004-WIFI-CLIENTE-D-SEDE", "C90005-MASTER--CLIENTE-E",
+               "C90006-FGT100E-CLIENTE-F", "C90007-FGT60E-CLIENTE-G", "C90008 -FGT30E-CLIENTE-H", "C90009-FGT30E_CLIENTE_I",
+               "C90010-CLIENTE_UNO", "C90011-Cliente Residencial Dos", "C90012 Empresa Tres Sociedad Anónima"]
+    filas = zabbix.filas_de_hosts([{"hostid": str(i), "nombre": n, "desde": "x"} for i, n in enumerate(nombres)])
+    assert [f["codigo"] for f in filas] == ["C90010", "C90011", "C90012"]
+
+
+def test_outages_older_than_the_limit_are_left_out_and_counted(zona):
+    con, admin, p, ids = zona
+    con.execute("DELETE FROM redes.caidas_vivo; DELETE FROM redes.zabbix_caidas")
+    from datetime import datetime, timedelta, timezone
+    ahora = datetime.now(timezone.utc)
+    nuevo = {"hostid": "101", "nombre": "C10001 Uno", "desde": (ahora - timedelta(hours=2)).isoformat()}
+    viejo = {"hostid": "102", "nombre": "C10002 Dos", "desde": (ahora - timedelta(days=200)).isoformat()}
+    vivo = zabbix.ciclo(con, SISTEMA, [nuevo, viejo], kmz=VACIO, max_dias=7)
+    assert [c["codigo"] for c in vivo["clientes"]] == ["C10001"] and vivo["antiguos"] == 1 and vivo["max_dias"] == 7
+    assert zabbix.caidas_en_vivo(con, admin)["antiguos"] == 1
+    vivo = zabbix.ciclo(con, SISTEMA, [nuevo, viejo], kmz=VACIO, max_dias=0)    # 0: no limit
+    assert sorted(c["codigo"] for c in vivo["clientes"]) == ["C10001", "C10002"] and vivo["antiguos"] == 0
+
+
+def test_a_snapshot_of_an_older_version_is_recomputed_even_with_the_same_hosts(zona):
+    # Jan saw no grey pins: the snapshot came from the previous version (without the houses) and the same hosts were still down
+    con, admin, p, ids = zona
+    con.execute("DELETE FROM redes.caidas_vivo")
+    uno = {"hostid": "101", "nombre": "C10001 Uno", "desde": "2026-12-29T10:00:00+00:00"}
+    zabbix.ciclo(con, SISTEMA, [uno], kmz=VACIO)
+    con.execute("UPDATE redes.caidas_vivo SET resultado = '{\"sospechosos\": [], \"clientes\": [], \"no_ubicados\": [], \"resumen\": \"viejo\"}'::jsonb")
+    vivo = zabbix.ciclo(con, SISTEMA, [uno], kmz=VACIO)
+    assert [c["codigo"] for c in vivo["clientes"]] == ["C10001"] and vivo["formato"] == zabbix.FORMATO
+
+
+def test_with_the_same_hosts_the_snapshot_is_still_recomputed_every_ten_minutes(zona):
+    # the zone schemas change (a thread assigned to a client): the live map follows without waiting for the down hosts to change
+    con, admin, p, ids = zona
+    con.execute("DELETE FROM redes.caidas_vivo; DELETE FROM redes.caidas")
+    uno = {"hostid": "101", "nombre": "C10001 Uno", "desde": "2026-12-29T10:00:00+00:00"}
+    zabbix.ciclo(con, SISTEMA, [uno], kmz=VACIO)
+    con.execute("UPDATE redes.caidas_vivo SET resultado = jsonb_set(resultado, '{resumen}', '\"marca\"')")
+    assert zabbix.ciclo(con, SISTEMA, [uno], kmz=VACIO)["resumen"] == "marca"                  # recent: kept
+    con.execute("UPDATE redes.caidas_vivo SET actualizado_en = now() - interval '20 minutes'")
+    assert zabbix.ciclo(con, SISTEMA, [uno], kmz=VACIO)["resumen"] == "1 de 1 ubicados"        # old: recomputed
+    assert con.execute("SELECT count(*) AS n FROM redes.caidas").fetchone()["n"] == 1             # but not saved again: same hosts
+
+
+def test_switched_on_reads_the_age_limit(monkeypatch):
+    import config
+    monkeypatch.setenv("ZABBIX_ACTIVO", "0")
+    monkeypatch.delenv("ZABBIX_MAX_DIAS", raising=False)
+    assert config.zabbix_desde_entorno()["max_dias"] == 7
+    monkeypatch.setenv("ZABBIX_MAX_DIAS", "3")
+    assert config.zabbix_desde_entorno()["max_dias"] == 3
+    monkeypatch.setenv("ZABBIX_MAX_DIAS", "0")
+    assert config.zabbix_desde_entorno()["max_dias"] == 0
 
 
 def test_the_cycle_keeps_who_is_down_and_the_live_snapshot(zona):

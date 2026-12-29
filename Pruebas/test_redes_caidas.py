@@ -247,6 +247,16 @@ def test_levels_red_when_two_converge_orange_alone(zona):
     assert niveles == [("MF A · SPL A", "rojo"), ("MF Otra · SPL Q", "naranja")]
 
 
+def test_red_only_when_they_went_down_together(zona):
+    # Jan: a cut takes them all down at once; two on the same splitter down 8 months apart are two separate problems (orange)
+    con, admin, p, ids = zona
+    filas = caidas.leer_lista("C10001 Uno\nC10002 Dos")
+    juntos = [{**filas[0], "desde": "2026-12-29T10:00:00+00:00"}, {**filas[1], "desde": "2026-12-29T10:20:00+00:00"}]
+    assert [s["nivel"] for s in caidas.analizar(con, admin, juntos, VACIO)["sospechosos"]] == ["rojo"]
+    separados = [{**filas[0], "desde": "2025-03-10T18:15:00+00:00"}, {**filas[1], "desde": "2025-11-15T08:42:00+00:00"}]
+    assert [s["nivel"] for s in caidas.analizar(con, admin, separados, VACIO)["sospechosos"]] == ["naranja"]
+
+
 def test_a_site_name_picks_the_place_of_a_client_with_several(zona):
     # a client with several sites and no ID: the rest of its name («LEON») is matched with the names of its KMZ lines
     con, admin, p, ids = zona
