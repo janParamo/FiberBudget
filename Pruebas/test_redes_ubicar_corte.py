@@ -484,3 +484,15 @@ def test_a_choice_from_the_options_says_so(red_corte):
     elegido = next(o["id"] for o in r["opciones"] if o["tipo"] == "puerto")
     r = ubicar_corte.ubicar(con, admin, codigo="C12345", ubicacion=elegido, trazas=TRAZA, kmz=CERO)
     assert r["cliente"]["eleccion"] == "Elegido por usted entre 2 lugares"
+
+
+def test_the_drop_of_a_code_is_found_in_a_real_kmz_table(con_redes):
+    # the fakes did not run the SQL: in PostgreSQL «\b» is not a word boundary, so no drop was ever found by its code (Jan: the drops stayed blue)
+    con = con_redes
+    con.execute("CREATE TEMP TABLE red_lineas (id serial PRIMARY KEY, nombre text, descripcion text, geom geometry)")
+    con.execute("INSERT INTO red_lineas (nombre, descripcion, geom) VALUES "
+                "('C34650 Silvia Constanza Palacios', 'CLIENTE ORO', ST_SetSRID(ST_GeomFromText('LINESTRING(-86.0990 11.9890, -86.0986 11.9888)'), 4326)),"
+                "('C346501 Otro', NULL, ST_SetSRID(ST_GeomFromText('LINESTRING(-86.0986 11.9888, -86.0980 11.9880)'), 4326))")
+    linea = ubicar_corte._linea_del_codigo(con, "C34650", (11.9888, -86.0986))
+    assert linea is not None and linea["nombre"] == "Silvia Constanza Palacios"
+    assert linea["casa"] == (11.989, -86.099)
