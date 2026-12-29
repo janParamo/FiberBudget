@@ -131,3 +131,19 @@ After the test, clear the token from the terminal history (`history -d <number>`
 ## Switching it off
 
 Set `ZABBIX_ACTIVO=0`, or leave it empty, in `.env`, then run `docker compose up -d`. To cut access completely, disable the token in *Users → API tokens*.
+
+## Kayako confirms the cuts
+
+If the VM's `.env` has the Kayako connection (`KAYAKO_DB_*`, the same one the «Tickets» view uses), every 5 minutes the program reads, read-only, the **not closed** tickets with activity in the last 30 days of:
+- **Comunicaciones**, ticket type **«Fibra Óptica - Corte de Fibra»** (the new folder «Cortes de fibra» of the Tickets view);
+- **Incidencias Masivas**, any type.
+
+From the subject, the fields «Código de Cliente», «Diagnóstico», «Coordenadas» and «Service ID», the notes and every comment, it takes the client codes (C34960), the IDs (ID447050) and the coordinates.
+
+A down client becomes **«corte confirmado»** (magenta) when:
+- a ticket names its code or ID, or
+- a ticket coordinate is within 300 m of its house or of its suspect point.
+
+This happens even with a single client. «En vivo» shows each ticket, with a button that opens it in Tickets.
+
+The folders are in `business_rules.yaml`, `kayako.carpetas` and `kayako.confirman_cortes`. Without Kayako in `.env`, nothing changes.

@@ -163,11 +163,76 @@ def test_the_folders_read_their_department_incidencias_all_but_the_closed_and_in
     assert "ticketstatustitle NOT IN" in sql and params[1] == "Incidencias Masivas" and params[2] == "Cerrado"                          # every status but «Cerrado»
     with pytest.raises(KeyError):
         kayako.tickets_de_carpeta("presupuesto")                                    # the budget folder has its own read
-    assert set(kayako.carpetas_de_tickets()) == {"incidencias_masivas", "instalaciones"}
+    assert set(kayako.carpetas_de_tickets()) == {"incidencias_masivas", "instalaciones", "cortes_fibra"}
     # the budget query is the same as before: only the open ones, with the date
     assert "ticketstatustitle IN" in kayako.consulta("kayako_fusion", 1) and "NOT IN" not in kayako.consulta("kayako_fusion", 1)
 
 
+
+
+def test_the_cuts_folder_reads_only_its_ticket_type_of_comunicaciones():
+    # Jan: the fibre cuts are tickets of Comunicaciones of the type «Fibra Óptica - Corte de Fibra»; that department enters the viewer only with that type
+    con = Conexion()
+    kayako.tickets_de_carpeta("cortes_fibra", abrir=lambda: con)
+    sql, params = con.ejecutados[0]
+    assert "tickettypetitle LIKE %s" in sql and "ticketstatustitle NOT IN" in sql and sql.count("%s") == len(params)
+    assert params[1:4] == ("Comunicaciones", "Fibra Óptica - Corte de Fibra", "Cerrado")
+    clausula, parametros = kayako._clausula_departamentos("T")
+    assert "(T.departmenttitle = %s AND T.tickettypetitle = %s)" in clausula and parametros[-2:] == ["Comunicaciones", "Fibra Óptica - Corte de Fibra"]
+    assert "Comunicaciones" not in parametros[:-2]                                                     # never the whole department
+
+
+NOTA_MASIVA = """0/ 2/2 0 C34960- Cliente Uno - ID447050
+0/ 2/2 2 C35080 Cliente Dos/ID435630/Rivas-Tola
+0/ 2/2 9 C31276 Cliente Tres / ID546560 / Contiguo al hotel"""
+
+
+def test_the_references_of_a_ticket_are_its_codes_ids_and_coordinates():
+    r = kayako.referencias("C050000 EQUIPOS Y SISTEMAS -- CAIDA TOTAL DE FO PUERTO 0/2/2", NOTA_MASIVA,
+                           "Cliente indica caída\nIp wan:170.246.152.54 Mask:170.246.152.1\n12.628773, -87.119357 -> coordenadas", "C26560 Cliente Cuatro - ID003805")
+    assert r["codigos"] == ["C050000", "C26560", "C31276", "C34960", "C35080"]
+    assert r["ids"] == ["ID003805", "ID435630", "ID447050", "ID546560"]
+    assert r["coordenadas"] == [[12.628773, -87.119357]]                                        # an IP address is not a coordinate
+
+
+class CursorCortes(Cursor):
+    def execute(self, sql, params=None):
+        self.con.ejecutados.append((sql, params))
+        self.ultimo = sql
+
+    def fetchall(self):
+        if "FROM kayako_fusion.swtickets AS T" in self.ultimo:                    # the tickets of a folder (that query joins the posts too)
+            if "Comunicaciones" in str(self.con.ejecutados[-1][1]):
+                return [{**FILA, "id": 601, "ticket": "FTD-207-93940", "asunto": "C26560 Cliente Cuatro - Caida de servicio", "estado": "Abierto", "departamento": "Comunicaciones"}]
+            return [{**FILA, "id": 602, "ticket": "IDH-497-37062", "asunto": "C050000 -- CAIDA TOTAL DE FO PUERTO 0/2/2 OLT", "estado": "En Progreso", "departamento": "Incidencias Masivas"}]
+        if "swcustomfieldvalues AS V" in self.ultimo:
+            return [{"ticketid": 601, "titulo": "Diagnóstico", "valor": "Corte FO\n12.628773, -87.119357"}, {"ticketid": 601, "titulo": "Código de Cliente", "valor": "C26560"}]
+        if "swticketnotes" in self.ultimo:
+            return [{"ticketid": 602, "note": NOTA_MASIVA}]
+        if "swticketposts" in self.ultimo:
+            return [{"ticketid": 602, "contents": "<p>Se agrega C33387 - ID354080</p>", "ishtml": 1}]
+        return []
+
+
+class ConexionCortes(Conexion):
+    def cursor(self):
+        return CursorCortes(self)
+
+
+def test_the_cut_tickets_bring_what_their_fields_notes_and_comments_say():
+    # Jan: the list of a massive cut comes in a note, in the diagnosis or in a comment: all of them are read, in batch, read-only
+    con = ConexionCortes()
+    lista = kayako.tickets_de_corte(abrir=lambda: con, ahora=1_800_000_000)
+    por = {t["ticket"]: t for t in lista}
+    assert set(por) == {"FTD-207-93940", "IDH-497-37062"} and con.cerrada
+    assert por["FTD-207-93940"]["codigos"] == ["C26560"] and por["FTD-207-93940"]["coordenadas"] == [[12.628773, -87.119357]]
+    assert por["FTD-207-93940"]["carpeta"] == "Cortes de fibra" and por["FTD-207-93940"]["kayako_id"] == 601
+    assert por["IDH-497-37062"]["codigos"] == ["C050000", "C31276", "C33387", "C34960", "C35080"] and "ID354080" in por["IDH-497-37062"]["ids"]
+    for sql, params in con.ejecutados:
+        assert sql.strip().upper().startswith("SELECT") and not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b", sql, re.I)
+        assert sql.count("%s") == len(params)
+    primeras = [p for s, p in con.ejecutados if "FROM kayako_fusion.swtickets AS T" in s]
+    assert all(p[-2] == 1_800_000_000 - 30 * 86400 for p in primeras)                                # only the last 30 days of activity
 
 
 # --------------------------------------------------------------------------- the history of a ticket: its comments and its notes
@@ -213,7 +278,7 @@ def test_the_history_has_the_comments_and_the_notes_and_only_of_tickets_of_the_f
     assert h["notas"] == [{"id": 9, "fecha": kayako._fecha(1_794_325_063), "autor": "César Muñoz", "editada": True, "color": 1, "texto": "| MGA-ENT-OLT-001 | 0/2/1 | 20 | C29715 ILSE |"}]
     for sql, params in con.ejecutados:
         assert sql.strip().upper().startswith("SELECT") and sql.count("%s") == len(params)
-    assert con.ejecutados[0][1] == (270846, "%Fibra%Optica%", "Incidencias Masivas", "Instalaciones")      # the ticket must be of a department of the folders (or of the budget one)
+    assert con.ejecutados[0][1] == (270846, "%Fibra%Optica%", "Incidencias Masivas", "Instalaciones", "Comunicaciones", "Fibra Óptica - Corte de Fibra")      # a folder's (or the budget one)
     with pytest.raises(KeyError):
         kayako.historial(1, abrir=lambda: ConexionHistorial(False))                                       # any other ticket of Kayako is not read through here
 
@@ -280,8 +345,8 @@ def test_the_search_finds_a_ticket_by_its_number_in_any_status_and_department():
     assert sql.strip().upper().startswith("SELECT") and not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b", sql, re.I)
     assert "ticketmaskid LIKE" in sql and "ticketid = %s" in sql and sql.count("%s") == len(params)
     assert "ticketstatustitle" not in sql.split("FROM")[1]                                                # no status filter: a closed ticket is found too
-    assert "departmenttitle LIKE %s OR T.departmenttitle IN (%s, %s)" in sql                              # but only of the departments of the viewer's folders: nothing else of Kayako
-    assert params == (64, "%xkj-813-61728%", -1, "%Fibra%Optica%", "Incidencias Masivas", "Instalaciones", 20)      # a text: the mask; the internal id cannot match
+    assert "departmenttitle LIKE %s OR T.departmenttitle IN (%s, %s) OR (T.departmenttitle = %s AND T.tickettypetitle = %s)" in sql     # only the viewer's folders: nothing else of Kayako
+    assert params == (64, "%xkj-813-61728%", -1, "%Fibra%Optica%", "Incidencias Masivas", "Instalaciones", "Comunicaciones", "Fibra Óptica - Corte de Fibra", 20)      # a text: the mask
     con = Conexion()
     kayako.buscar_por_numero("501", abrir=lambda: con)
     assert con.ejecutados[0][1][1:3] == ("%501%", 501)                                                     # digits: the mask that contains them, or that internal id

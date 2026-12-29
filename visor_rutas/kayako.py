@@ -30,7 +30,12 @@ POR_DEFECTO = {"departamento_like": "%Fibra%Optica%", "tipo_like": "%", "estados
                # in every status except the ones in `excluir_estados`
                "carpetas": {"incidencias_masivas": {"titulo": "Incidencias masivas", "departamento": "Incidencias Masivas", "excluir_estados": ["Cerrado"]},
                             "instalaciones": {"titulo": "Instalaciones", "departamento": "Instalaciones",
-                                              "estados": ["Abierto", "Agendado", "Planificación", "En Progreso", "En Espera del Cliente"]}}}
+                                              "estados": ["Abierto", "Agendado", "Planificación", "En Progreso", "En Espera del Cliente"]},
+                            # a folder with `tipo` reads only that ticket type of its department (and the viewer can reach nothing else of that department)
+                            "cortes_fibra": {"titulo": "Cortes de fibra", "departamento": "Comunicaciones", "tipo": "Fibra Óptica - Corte de Fibra",
+                                             "excluir_estados": ["Cerrado"]}},
+               # the folders whose not closed tickets confirm the cuts of the live outages from Zabbix (visor_rutas/redes/zabbix.py)
+               "confirman_cortes": ["cortes_fibra", "incidencias_masivas"]}
 _RE_ETIQUETA = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -105,24 +110,21 @@ ORDER BY {_ULTIMA} DESC
 LIMIT %s"""
 
 
-def departamentos_permitidos() -> tuple[str, list[str]]:
-    """(LIKE pattern of the budget department, exact names of the departments of the other folders): the only tickets of Kayako the viewer can look up, read the history of or
-    take the attachments from. Nothing else of Kayako is reachable through the viewer."""
-    return str(configuracion()["departamento_like"]), [str(c["departamento"]) for c in carpetas_de_tickets().values()]
-
-
 def _clausula_departamentos(alias: str = "T") -> tuple[str, list[str]]:
-    patron, exactos = departamentos_permitidos()
-    texto = f"({alias}.departmenttitle LIKE %s" + (f" OR {alias}.departmenttitle IN ({', '.join(['%s'] * len(exactos))})" if exactos else "") + ")"
-    return texto, [patron, *exactos]
+    """The only tickets of Kayako the viewer can look up, read the history of or take the attachments from: the budget department (LIKE pattern), the departments of the
+    other folders, and for a folder with a `tipo` only that ticket type of its department. Nothing else of Kayako is reachable through the viewer."""
+    carpetas = list(carpetas_de_tickets().values())
+    exactos = [str(c["departamento"]) for c in carpetas if not c.get("tipo")]
+    con_tipo = [(str(c["departamento"]), str(c["tipo"])) for c in carpetas if c.get("tipo")]
+    texto = f"({alias}.departmenttitle LIKE %s" + (f" OR {alias}.departmenttitle IN ({', '.join(['%s'] * len(exactos))})" if exactos else "")
+    texto += "".join(f" OR ({alias}.departmenttitle = %s AND {alias}.tickettypetitle = %s)" for _ in con_tipo)
+    return texto + ")", [str(configuracion()["departamento_like"]), *exactos, *[x for par in con_tipo for x in par]]
 
 
-def consulta_busqueda(base: str, departamentos: int = 0) -> str:
+def consulta_busqueda(base: str, clausula: str) -> str:
     """The SELECT to find a ticket by its number: the mask written on the ticket («ABC-123-45678», or part of it) or the internal id; any status, any date, but only in the
-    departments of the viewer's folders (`departamentos`: how many exact names follow the LIKE pattern of the budget department)."""
-    marcas = ", ".join(["%s"] * departamentos)
-    donde = "(T.departmenttitle LIKE %s" + (f" OR T.departmenttitle IN ({marcas})" if departamentos else "") + ")"
-    return _desde(base) + f"""WHERE (T.ticketmaskid LIKE %s OR T.ticketid = %s) AND {donde}
+    departments of the viewer's folders (`clausula`, from _clausula_departamentos)."""
+    return _desde(base) + f"""WHERE (T.ticketmaskid LIKE %s OR T.ticketid = %s) AND {clausula}
 ORDER BY {_ULTIMA} DESC
 LIMIT %s"""
 
@@ -140,7 +142,7 @@ WHERE V.typeid IN ({", ".join(["%s"] * tickets)}) AND F.title IN ({", ".join(["%
 
 
 def tickets(desde_unix: int, limite: int = 500, abrir: Callable[[], Any] = conectar, *, departamento_like: str | None = None, estados: list[str] | None = None,
-            excluir: bool = False) -> list[dict[str, Any]]:
+            excluir: bool = False, tipo: str | None = None) -> list[dict[str, Any]]:
     """The tickets of the filters (business_rules.yaml, `kayako`) with activity since `desde_unix`, newest activity first. Read only.
     `departamento_like`, `estados` and `excluir` replace the configured department and statuses (the other folders of the «Tickets» view, which have no type filter);
     with `excluir` the statuses are the ones left out.
@@ -154,9 +156,10 @@ def tickets(desde_unix: int, limite: int = 500, abrir: Callable[[], Any] = conec
     con = abrir()
     try:
         with con.cursor() as cur:
-            con_tipo = departamento_like is None and str(cfg["tipo_like"] or "%").strip() not in ("", "%")          # the type filter is the budget folder's
+            # the type filter is the budget folder's, or the one of a folder with `tipo` (only that ticket type of its department)
+            con_tipo = bool(tipo) or (departamento_like is None and str(cfg["tipo_like"] or "%").strip() not in ("", "%"))
             cur.execute(consulta(_entorno()["base"], len(estados), con_tipo, excluir),
-                        (int(cfg["campo_ejecutivo_id"]), departamento, *([cfg["tipo_like"]] if con_tipo else []), *estados, int(desde_unix), max(1, min(int(limite), 5000))))
+                        (int(cfg["campo_ejecutivo_id"]), departamento, *([tipo or cfg["tipo_like"]] if con_tipo else []), *estados, int(desde_unix), max(1, min(int(limite), 5000))))
             filas = list(cur.fetchall())
             _con_personalizados(cur, filas, cfg)
             return filas
@@ -193,9 +196,9 @@ def buscar_por_numero(texto: Any, limite: int = 20, abrir: Callable[[], Any] = c
     con = abrir()
     try:
         with con.cursor() as cur:
-            patron, exactos = departamentos_permitidos()
-            cur.execute(consulta_busqueda(_entorno()["base"], len(exactos)), (int(cfg["campo_ejecutivo_id"]), f"%{limpio}%", int(limpio) if limpio.isdigit() else -1, patron, *exactos,
-                                                                            max(1, min(int(limite), 100))))
+            clausula, parametros = _clausula_departamentos("T")
+            cur.execute(consulta_busqueda(_entorno()["base"], clausula), (int(cfg["campo_ejecutivo_id"]), f"%{limpio}%", int(limpio) if limpio.isdigit() else -1, *parametros,
+                                                                         max(1, min(int(limite), 100))))
             filas = list(cur.fetchall())
             _con_personalizados(cur, filas, cfg)
     finally:
@@ -357,11 +360,75 @@ def tickets_de_carpeta(clave: str, limite: int = 1000, abrir: Callable[[], Any] 
     """The tickets of the department of a folder (any date, any type) in its wanted statuses (`estados`) or, without that list, in every status but its excluded ones
     (the closed), parsed like the budget ones. KeyError when the folder does not exist. Reads only."""
     carpeta = carpetas_de_tickets()[clave]
+    tipo = str(carpeta["tipo"]) if carpeta.get("tipo") else None
     if estado:                                                          # one status chosen by the person (or all): closed ones included, but only the recent ones (`plazo_max_dias`)
-        return [datos_del_ticket(f) for f in tickets(desde_plazo(), min(limite, MAX_POR_ESTADO), abrir, departamento_like=str(carpeta["departamento"]), **_estados_de(estado))]
+        return [datos_del_ticket(f) for f in tickets(desde_plazo(), min(limite, MAX_POR_ESTADO), abrir, departamento_like=str(carpeta["departamento"]), tipo=tipo,
+                                                      **_estados_de(estado))]
+    return [datos_del_ticket(f) for f in tickets(0, limite, abrir, departamento_like=str(carpeta["departamento"]), tipo=tipo, **_estados_de_carpeta(carpeta))]
+
+
+def _estados_de_carpeta(carpeta: dict[str, Any]) -> dict[str, Any]:
+    """The statuses a folder shows by default: its wanted ones (`estados`), or every status but its excluded ones (the closed)."""
     quiere = [str(e) for e in carpeta.get("estados") or []]
-    return [datos_del_ticket(f) for f in tickets(0, limite, abrir, departamento_like=str(carpeta["departamento"]),
-                                                  estados=quiere or [str(e) for e in carpeta.get("excluir_estados") or ["Cerrado"]], excluir=not quiere)]
+    return {"estados": quiere or [str(e) for e in carpeta.get("excluir_estados") or ["Cerrado"]], "excluir": not quiere}
+
+
+# --------------------------------------------------------------------------- the tickets that confirm the cuts of the live outages (Zabbix)
+_RE_CODIGO = re.compile(r"(?<![A-Za-z0-9])C\d{4,7}(?!\d)", re.I)
+_RE_ID = re.compile(r"(?<![A-Za-z0-9])ID\s?(\d{5,7})(?!\d)", re.I)
+CAMPOS_CORTE = ["Código de Cliente", "Diagnóstico", "Coordenadas", "Service ID"]
+MAX_TEXTOS_CORTE = 5000                                               # comments and notes read in one batch for every cut ticket
+
+
+def referencias(*textos: Any) -> dict[str, Any]:
+    """The client codes (C34960), the service IDs (ID447050) and the coordinates written in the texts of a ticket, each list sorted and without repeats."""
+    texto = "\n".join(str(t or "") for t in textos)
+    coordenadas = sorted({(round(lat, 6), round(lon, 6)) for lat, lon in _coordenadas_de(texto)})
+    return {"codigos": sorted({c.upper() for c in _RE_CODIGO.findall(texto)}), "ids": sorted({f"ID{d}" for d in _RE_ID.findall(texto)}),
+            "coordenadas": [[lat, lon] for lat, lon in coordenadas]}
+
+
+def tickets_de_corte(abrir: Callable[[], Any] = conectar, ahora: float | None = None, dias: int = 30) -> list[dict[str, Any]]:
+    """The not closed tickets of the folders of `confirman_cortes` (Comunicaciones «Fibra Óptica - Corte de Fibra», Incidencias Masivas) with activity in the last `dias` days,
+    each with the codes, IDs and coordinates of its subject, its additional fields, its notes and every comment (Jan: the list of a massive cut can be in any of them).
+    [{kayako_id, ticket, asunto, estado, carpeta, creado, codigos, ids, coordenadas}]. Reads only, in batch."""
+    desde = int((time.time() if ahora is None else ahora) - dias * 86400)
+    carpetas = carpetas_de_tickets()
+    filas: list[tuple[str, dict[str, Any]]] = []
+    for clave in configuracion().get("confirman_cortes") or []:
+        carpeta = carpetas.get(str(clave))
+        if not carpeta:
+            continue
+        for f in tickets(desde, 1000, abrir, departamento_like=str(carpeta["departamento"]), tipo=str(carpeta["tipo"]) if carpeta.get("tipo") else None,
+                         **_estados_de_carpeta(carpeta)):
+            filas.append((str(carpeta.get("titulo") or clave), f))
+    if not filas:
+        return []
+    ids = list(dict.fromkeys(int(f["id"]) for _, f in filas))
+    textos: dict[int, list[str]] = {i: [] for i in ids}
+    base, marcas = _base(), ", ".join(["%s"] * len(ids))
+    con = abrir()
+    try:
+        with con.cursor() as cur:
+            cur.execute(consulta_personalizados(base, len(ids), len(CAMPOS_CORTE)), (*ids, *CAMPOS_CORTE))
+            for v in cur.fetchall():
+                textos.setdefault(int(v["ticketid"]), []).append(str(v.get("valor") or ""))
+            cur.execute(f"SELECT linktypeid AS ticketid, note FROM {base}.swticketnotes WHERE linktype = 1 AND linktypeid IN ({marcas}) LIMIT %s", (*ids, MAX_TEXTOS_CORTE))
+            for n in cur.fetchall():
+                textos.setdefault(int(n["ticketid"]), []).append(a_texto(n.get("note"), False))
+            cur.execute(f"SELECT ticketid, contents, ishtml FROM {base}.swticketposts WHERE ticketid IN ({marcas}) LIMIT %s", (*ids, MAX_TEXTOS_CORTE))
+            for p in cur.fetchall():
+                textos.setdefault(int(p["ticketid"]), []).append(a_texto(p.get("contents"), p.get("ishtml")))
+    finally:
+        con.close()
+    salida, vistos = [], set()
+    for titulo, f in filas:
+        if int(f["id"]) in vistos:
+            continue
+        vistos.add(int(f["id"]))
+        salida.append({"kayako_id": int(f["id"]), "ticket": str(f.get("ticket") or ""), "asunto": str(f.get("asunto") or ""), "estado": str(f.get("estado") or ""),
+                       "carpeta": titulo, "creado": _fecha(f.get("creado")), **referencias(f.get("asunto"), *textos.get(int(f["id"]), []))})
+    return salida
 
 
 MAX_HISTORIAL = 300                                                  # comments (and notes) of a ticket that are read

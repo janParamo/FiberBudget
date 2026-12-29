@@ -17,10 +17,12 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from visor_rutas.redes import caidas, lienzo, proyectos
+from visor_rutas import kayako
+from visor_rutas.redes import caidas, enlace_kmz, lienzo, proyectos
 
 log = logging.getLogger(__name__)
 CLIENTE = re.compile(r"^\s*C\d{3,7}\b", re.I)
@@ -141,6 +143,99 @@ def ciclo(con: Any, actor: dict[str, Any], actuales: list[dict[str, Any]], *, km
     return resultado
 
 
+# --------------------------------------------------------------------------- Kayako confirms the cuts
+CERCA_M = 300               # a coordinate of a cut ticket this close to a down client's house or to its suspect point confirms it
+TICKETS_CADA_S = 5 * 60     # Kayako is read this often, not every Zabbix round
+
+
+def _cerca(punto: Any, ticket: dict[str, Any]) -> bool:
+    if not punto:
+        return False
+    try:
+        p = (float(punto[0]), float(punto[1]))
+    except (TypeError, ValueError, IndexError):
+        return False
+    return any(enlace_kmz.distancia_m(p, (float(c[0]), float(c[1]))) <= CERCA_M for c in ticket.get("coordenadas") or [])
+
+
+def _referencia(t: dict[str, Any], por: str) -> dict[str, Any]:
+    return {"ticket": t.get("ticket"), "asunto": t.get("asunto"), "carpeta": t.get("carpeta"), "estado": t.get("estado"), "por": por}
+
+
+def _tickets_de(cliente: dict[str, Any], tickets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cut tickets that name the down client (its code, else its service ID) or have a coordinate near its house."""
+    salida = []
+    codigo, ident = str(cliente.get("codigo") or "").upper(), str(cliente.get("id_servicio") or "").upper().replace(" ", "")
+    for t in tickets:
+        if codigo and codigo in t.get("codigos", []):
+            salida.append(_referencia(t, "código"))
+        elif ident and ident in t.get("ids", []):
+            salida.append(_referencia(t, "ID"))
+        elif _cerca(cliente.get("casa"), t):
+            salida.append(_referencia(t, "cercanía"))
+    return salida
+
+
+def confirmar(resultado: dict[str, Any], tickets: list[dict[str, Any]]) -> dict[str, Any]:
+    """A copy of the live snapshot where the down clients named by a not closed cut ticket of Kayako (code, ID, or a coordinate ≤ CERCA_M from the house) are «confirmado»,
+    and so are their suspect points (or a suspect point with a ticket coordinate near it). The stored snapshot is not changed."""
+    import copy
+    r = copy.deepcopy(resultado or {})
+    if not tickets:
+        return r
+    por_sospecha: dict[int, list[dict[str, Any]]] = {}
+    for c in r.get("clientes") or []:
+        propios = _tickets_de(c, tickets)
+        if propios:
+            c["tickets"], c["nivel"] = propios, "confirmado"
+            if c.get("sospecha") is not None:
+                por_sospecha.setdefault(int(c["sospecha"]), []).extend(propios)
+    for n in r.get("no_ubicados") or []:
+        propios = _tickets_de(n, tickets)
+        if propios:
+            n["tickets"] = propios
+    for i, s in enumerate(r.get("sospechosos") or []):
+        propios = por_sospecha.get(i, []) + [_referencia(t, "cercanía") for t in tickets if _cerca((s.get("lat"), s.get("lon")), t)]
+        unicos = list({t["ticket"]: t for t in propios}.values())
+        if unicos:
+            s["tickets"], s["nivel"] = unicos, "confirmado"
+    return r
+
+
+def guardar_tickets(con: Any, tickets: list[dict[str, Any]]) -> None:
+    """The cut tickets just read from Kayako replace the previous ones (the live row is created if Zabbix has not answered yet)."""
+    from psycopg.types.json import Jsonb
+    con.execute("INSERT INTO redes.caidas_vivo (id, resultado, tickets, tickets_en, tickets_error) VALUES "
+                "(1, '{\"sospechosos\": [], \"clientes\": [], \"no_ubicados\": []}'::jsonb, %s, now(), NULL) "
+                "ON CONFLICT (id) DO UPDATE SET tickets = EXCLUDED.tickets, tickets_en = now(), tickets_error = NULL", (Jsonb(tickets),))
+
+
+def marcar_error_tickets(con: Any, mensaje: str) -> None:
+    """Kayako failed: the last tickets read stay, with the error."""
+    con.execute("INSERT INTO redes.caidas_vivo (id, resultado, tickets_error) VALUES (1, '{\"sospechosos\": [], \"clientes\": [], \"no_ubicados\": []}'::jsonb, %s) "
+                "ON CONFLICT (id) DO UPDATE SET tickets_error = EXCLUDED.tickets_error", (str(mensaje)[:300],))
+
+
+def tickets_una_vez(con_conexion: Callable[[Callable[[Any], Any]], Any], *, leer: Callable[[], list[dict[str, Any]]] | None = None) -> None:
+    """One reading of the cut tickets of Kayako (only with KAYAKO_DB_* in the .env); a failure is logged and kept, never stops the Zabbix thread."""
+    if not kayako.configurada():
+        return
+    try:
+        tickets = (leer or kayako.tickets_de_corte)()
+    except Exception as exc:                                           # noqa: BLE001 - Kayako down must not stop the live outages
+        mensaje = f"Kayako no responde ({type(exc).__name__}: {str(exc)[:150]})"
+        log.warning("Zabbix: %s", mensaje)
+        try:
+            con_conexion(lambda con: marcar_error_tickets(con, mensaje))
+        except Exception as otro:                                      # noqa: BLE001
+            log.warning("Zabbix: the Kayako error could not be kept (%s)", type(otro).__name__)
+        return
+    try:
+        con_conexion(lambda con: guardar_tickets(con, tickets))
+    except Exception as exc:                                           # noqa: BLE001
+        log.warning("Zabbix: the Kayako tickets could not be kept (%s)", type(exc).__name__)
+
+
 def marcar_error(con: Any, mensaje: str) -> None:
     """Zabbix failed: the last snapshot stays, with the error (the map says since when there is no data)."""
     con.execute("INSERT INTO redes.caidas_vivo (id, resultado, error) VALUES (1, '{\"sospechosos\": [], \"clientes\": [], \"no_ubicados\": []}'::jsonb, %s) "
@@ -154,12 +249,12 @@ def caidas_en_vivo(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
         activo = bool(config.zabbix_desde_entorno()["activo"])
     except RuntimeError:
         activo = False
-    f = con.execute("SELECT resultado, actualizado_en, ultima_consulta_ok, error FROM redes.caidas_vivo WHERE id = 1").fetchone()
+    f = con.execute("SELECT resultado, actualizado_en, ultima_consulta_ok, error, tickets, tickets_en, tickets_error FROM redes.caidas_vivo WHERE id = 1").fetchone()
     vacio = {"activo": activo, "actualizado_en": None, "ultima_consulta_ok": None, "error": None, "sospechosos": [], "clientes": [], "no_ubicados": [],
-             "resumen": "", "antiguos": 0}
+             "resumen": "", "antiguos": 0, "tickets_en": None, "tickets_error": None}
     if f is None:
         return vacio
-    r = f["resultado"] or {}
+    r = confirmar(f["resultado"] or {}, f["tickets"] or [])
     vistos: dict[int, bool] = {}
 
     def ve(pid: Any) -> bool:
@@ -183,7 +278,8 @@ def caidas_en_vivo(con: Any, actor: dict[str, Any]) -> dict[str, Any]:
     return {**vacio, "actualizado_en": f["actualizado_en"].isoformat() if f["actualizado_en"] else None,
             "ultima_consulta_ok": f["ultima_consulta_ok"].isoformat() if f["ultima_consulta_ok"] else None, "error": f["error"],
             "sospechosos": sospechosos, "clientes": clientes, "no_ubicados": r.get("no_ubicados") or [], "resumen": r.get("resumen") or "",
-            "antiguos": int(r.get("antiguos") or 0), "max_dias": int(r.get("max_dias") or 0)}
+            "antiguos": int(r.get("antiguos") or 0), "max_dias": int(r.get("max_dias") or 0),
+            "tickets_en": f["tickets_en"].isoformat() if f["tickets_en"] else None, "tickets_error": f["tickets_error"]}
 
 
 # --------------------------------------------------------------------------- the thread of the service
@@ -215,16 +311,21 @@ def una_vez(cfg: dict[str, Any], con_conexion: Callable[[Callable[[Any], Any]], 
         log.warning("Zabbix: the outages could not be placed (%s: %s)", type(exc).__name__, _sin_token(exc, cfg["token"])[:200])
 
 
-def arrancar(cfg: dict[str, Any], con_conexion: Callable[[Callable[[Any], Any]], Any], *, consultar: Callable[..., list[dict[str, Any]]] = problemas
-             ) -> threading.Thread | None:
+def arrancar(cfg: dict[str, Any], con_conexion: Callable[[Callable[[Any], Any]], Any], *, consultar: Callable[..., list[dict[str, Any]]] = problemas,
+             leer_tickets: Callable[[], list[dict[str, Any]]] | None = None) -> threading.Thread | None:
     """Starts the thread that asks Zabbix every `intervalo_s` seconds (None when ZABBIX_ACTIVO is off)."""
     if not cfg.get("activo"):
         return None
     _parar.clear()
 
     def bucle() -> None:
-        log.info("Zabbix: live outages on, asking every %ss for «%s»", cfg["intervalo_s"], cfg["trigger"])
+        log.info("Zabbix: live outages on, asking every %ss for «%s»%s", cfg["intervalo_s"], cfg["trigger"],
+                 "; Kayako confirms the cuts" if kayako.configurada() else "")
+        ultima_kayako = 0.0
         while not _parar.is_set():
+            if time.monotonic() - ultima_kayako >= TICKETS_CADA_S or not ultima_kayako:
+                ultima_kayako = time.monotonic()
+                tickets_una_vez(con_conexion, leer=leer_tickets)
             una_vez(cfg, con_conexion, consultar=consultar)
             _parar.wait(cfg["intervalo_s"])
     hilo = threading.Thread(target=bucle, name="zabbix-caidas", daemon=True)
