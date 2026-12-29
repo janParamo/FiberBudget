@@ -116,7 +116,12 @@ async def lifespan(app: FastAPI):
     await anyio.to_thread.run_sync(lambda: mfa.comprobar_al_arrancar(web_auth.servicio().con_conexion))      # MFA on without a usable key: the app does not start; MFA off: warning + audit
     if settings.campo_url_publica:
         log.info("Field app: %s/campo/ (needs HTTPS for the GPS and the offline mode)", settings.campo_url_publica)
+    from visor_rutas.redes import zabbix as zabbix_vivo                 # live outages from Zabbix (read-only), only with ZABBIX_ACTIVO=1
+    zabbix_vivo.arrancar({"activo": settings.zabbix_activo, "url": settings.zabbix_url, "token": settings.zabbix_token,
+                          "intervalo_s": settings.zabbix_intervalo_s, "trigger": settings.zabbix_trigger},
+                         lambda funcion: web_auth.servicio().con_conexion(funcion))
     yield
+    zabbix_vivo.detener()
 
 
 app = FastAPI(title="Fiber budget service", lifespan=lifespan)
